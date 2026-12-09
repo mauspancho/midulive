@@ -1,7 +1,9 @@
 //! Interacción real con el ratón: los eventos pasan por el hit-testing y el
 //! despacho de GPUI, igual que en la app, sobre una ventana headless.
 
-use super::main_view::{HOLD_TO_TOGGLE, Shell};
+#[cfg(target_os = "macos")]
+use super::main_view::HOLD_TO_TOGGLE;
+use super::main_view::Shell;
 use crate::config::{Canvas, Config, Source, SourceKind};
 use gpui_kit::{
     AppContext as _, Bounds, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext,
@@ -103,6 +105,7 @@ fn dragging_in_the_preview_selects_moves_and_resizes(cx: &mut TestAppContext) {
     main.update(&mut cx, |m, _| m.engine.shutdown());
 }
 
+#[cfg(target_os = "macos")]
 #[gpui_kit::test]
 fn stream_shortcut_starts_and_stops_the_broadcast(cx: &mut TestAppContext) {
     use crate::config::{Destination, Platform};
@@ -142,6 +145,7 @@ fn stream_shortcut_starts_and_stops_the_broadcast(cx: &mut TestAppContext) {
     main.update(&mut cx, |m, _| m.engine.shutdown());
 }
 
+#[cfg(target_os = "macos")]
 #[gpui_kit::test]
 #[cfg_attr(not(debug_assertions), ignore = "los selectores de depuración sólo existen en debug")]
 fn holding_the_stream_button_starts_and_stops_the_broadcast(cx: &mut TestAppContext) {

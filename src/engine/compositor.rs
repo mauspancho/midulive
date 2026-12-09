@@ -774,7 +774,7 @@ impl Compositor {
 
     /// Las escenas intermedias, el fundido y su preview comparten un envío. Las
     /// capas mantienen vivos los buffers del pool hasta que termina la GPU.
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "macos"))]
     pub fn render_transition(
         &mut self,
         first: &[Layer],
@@ -1439,7 +1439,7 @@ struct ChatCardLine {
 }
 
 /// Tamaño de la tarjeta de un mensaje (para pruebas).
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 pub fn chat_size(chat: &ChatHighlight, style: &ChatOverlayStyle, max_width: f32) -> Option<(f32, f32)> {
     appkit_text(|| chat_card(chat, style, max_width).map(|card| card.pixel_size()))
 }
@@ -1501,11 +1501,13 @@ mod chat_tests {
     use super::*;
 
     /// Capas de la tarjeta del chat: (sombra, tarjeta).
+    #[cfg(target_os = "macos")]
     fn chat_layers(comp: &mut Compositor, scene: &Scene) -> (Layer, Layer) {
         let mut layers = comp.compose(scene, |_| None).into_iter();
         (layers.next().expect("sombra"), layers.next().expect("tarjeta"))
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn chat_enters_animated_and_centers_on_vertical() {
         platform::system::with_pool(|| {
@@ -1592,6 +1594,7 @@ mod chat_tests {
         assert_eq!(wrap_lines("aa bb cc", 5.0, |s| s.len() as f64), ["aa bb", "cc"]);
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn chat_card_wraps_to_width() {
         let style = ChatOverlayStyle::default();
@@ -1628,7 +1631,7 @@ mod chat_tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 mod countdown_tests {
     use super::*;
 
@@ -1780,7 +1783,7 @@ mod core_image_parity {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 mod preview_tests {
     use super::*;
 
@@ -1839,7 +1842,6 @@ mod preview_tests {
     /// Un fondo de un solo color en la salida de programa (NV12 rango vídeo
     /// BT.709): plano Y uniforme e igual al de antes de sacar Metal del compositor.
     #[test]
-    #[cfg(target_os = "macos")]
     fn compose_and_render_solid_color_matches_golden() {
         platform::system::with_pool(|| {
             let mut comp = Compositor::new(Gpu::prepare().expect("Metal"));
@@ -1950,6 +1952,7 @@ mod image_cache_tests {
         frame.expect("sin imagen").buffer().clone()
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn clearing_a_highlight_releases_both_wrapped_cards() {
         platform::system::with_pool(|| {
@@ -1973,6 +1976,7 @@ mod image_cache_tests {
         });
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn raster_texture_is_shared_and_released_on_idle() {
         platform::system::with_pool(|| {
@@ -2012,6 +2016,7 @@ mod image_cache_tests {
 
     /// Los dos lienzos comparten las imágenes rasterizadas; al cambiar la fuente
     /// se rehace y la versión anterior se suelta.
+    #[cfg(target_os = "macos")]
     #[test]
     fn canvases_share_rasterized_images() {
         platform::system::with_pool(|| {
@@ -2034,6 +2039,7 @@ mod image_cache_tests {
         });
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn images_of_another_scene_stay_rasterized_within_a_budget() {
         platform::system::with_pool(|| {
@@ -2069,6 +2075,7 @@ mod image_cache_tests {
         });
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn file_images_load_off_the_compositor_thread() {
         platform::system::with_pool(|| {

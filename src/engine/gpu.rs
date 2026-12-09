@@ -314,6 +314,7 @@ mod tests {
         assert!(f.iter().any(|f| f.why.contains("12 frames")));
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn lee_el_uso_de_gpu() {
         // En cualquier Mac con GPU hay un IOAccelerator con estadísticas.

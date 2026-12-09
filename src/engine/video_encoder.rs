@@ -489,13 +489,13 @@ impl VideoEncoder {
     }
 
     /// Veces que se ha recreado la sesión de VideoToolbox.
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "macos"))]
     fn rebuilds(&self) -> u64 {
         self.shared.rebuilds.load(Ordering::Relaxed)
     }
 
     /// Simula que el sistema pierde la sesión.
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "macos"))]
     fn invalidate_session(&self) {
         self.shared.live.lock().session.invalidate();
     }
@@ -564,6 +564,7 @@ fn on_output(ctx: &CallbackCtx, generation: u64, sample: Result<EncodedFrame, En
     }
 }
 
+#[cfg(target_os = "macos")]
 #[cfg(test)]
 #[test]
 fn warmup_never_publishes_a_sample_or_consumes_the_first_keyframe() {
@@ -587,6 +588,7 @@ fn warmup_never_publishes_a_sample_or_consumes_the_first_keyframe() {
     assert_eq!(packets[1].ts_ms, 123);
 }
 
+#[cfg(target_os = "macos")]
 #[cfg(test)]
 #[test]
 fn encoders_emit_periodic_keyframes_in_media_time() {
@@ -609,6 +611,7 @@ fn encoders_emit_periodic_keyframes_in_media_time() {
     }
 }
 
+#[cfg(target_os = "macos")]
 #[cfg(test)]
 #[test]
 fn a_lost_session_is_recreated_and_resumes_with_a_keyframe() {
@@ -662,6 +665,7 @@ fn a_session_that_accepts_frames_but_never_answers_is_lost() {
     assert!(!stalled(100 * S, 0, 0, 0));
 }
 
+#[cfg(target_os = "macos")]
 #[cfg(test)]
 #[test]
 fn keyframes_align_across_tracks_and_recovery_waits_for_the_next_gop() {

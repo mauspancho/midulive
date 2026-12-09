@@ -417,6 +417,7 @@ mod tests {
         ChatMessage { platform, content }
     }
 
+    #[cfg(target_os = "macos")]
     fn twitch(keys: std::ops::Range<u64>) -> Vec<ChatMessage> {
         keys.map(|key| message(key, Platform::Twitch, "hola")).collect()
     }
@@ -427,6 +428,7 @@ mod tests {
         platform::system::with_pool(|| build(style.clone(), (400, 300), messages, live, shown, rows))
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn column_shows_the_latest_messages_of_the_chosen_platforms() {
         let mut messages = twitch(1..40);
@@ -444,6 +446,7 @@ mod tests {
         assert_eq!(next(None, &style, &messages, true).keys.first(), Some(&39));
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn new_messages_enter_and_old_ones_leave() {
         let style = ChatFeed::default();
@@ -462,6 +465,7 @@ mod tests {
         assert!(third.entering == 0.0 && third.leaving == 0.0 && !third.keys.contains(&39));
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn deleted_messages_leave_at_once() {
         let style = ChatFeed::default();
@@ -474,6 +478,7 @@ mod tests {
         assert!(column.lost(&[]), "chat vaciado");
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn samples_never_go_live() {
         let style = ChatFeed::default();
@@ -496,6 +501,7 @@ mod tests {
     }
 
     /// Espera a que llegue la columna que se prepara en segundo plano.
+    #[cfg(target_os = "macos")]
     fn settle(feed: &mut Feed, messages: &Arc<Vec<ChatMessage>>, live: bool) {
         let start = Instant::now();
         while !feed.update(messages, live, false) {
@@ -504,6 +510,7 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn idle_feed_does_not_ask_for_frames() {
         let style = ChatFeed::default();

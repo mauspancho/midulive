@@ -212,12 +212,12 @@ fn alert_card(alert: &TwitchAlert, style: &TwitchAlertStyle, max_width: f32) -> 
 }
 
 /// Tamaño de la tarjeta de una alerta (para pruebas).
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 pub fn alert_size(alert: &TwitchAlert, style: &TwitchAlertStyle, max_width: f32) -> Option<(f32, f32)> {
     appkit_text(|| alert_card(alert, style, max_width).map(|card| card.pixel_size()))
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
     use crate::config::Scene;

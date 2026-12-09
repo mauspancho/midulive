@@ -250,6 +250,7 @@ mod tests {
     }
 
     /// La rejilla de luma da exactamente lo mismo que muestrear píxel a píxel.
+    #[cfg(target_os = "macos")]
     #[test]
     fn luma_grid_matches_per_pixel_sampling() {
         let mut columns = LumaColumns::default();

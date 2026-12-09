@@ -4,6 +4,10 @@
 //! Midulive: alternativa nativa a OBS para macOS. Todo el código `unsafe` (FFI con
 //! los frameworks del sistema) vive en `crates/platform`, tras APIs seguras.
 #![forbid(unsafe_code)]
+// Fuera de macOS el backend de `platform` es el stub, cuyos tipos (frames, GPU,
+// sesiones) no tienen valores: el compilador ve inalcanzable todo lo que viene
+// después de crearlos. Es esperado hasta que exista un backend real.
+#![cfg_attr(not(target_os = "macos"), allow(unreachable_code, unused_variables, unused_mut, clippy::drop_non_drop))]
 
 #[macro_use]
 mod i18n;
@@ -54,6 +58,7 @@ fn main() {
 
 /// Reemplaza el proceso por el mismo ejecutable, con los mismos argumentos y
 /// `key=value` en el entorno. Sólo vuelve si no se pudo (y se sigue sin ella).
+#[cfg(unix)]
 fn relaunch_with_env(key: &str, value: &str) {
     use std::os::unix::process::CommandExt;
     let Ok(exe) = std::env::current_exe() else { return };
@@ -62,3 +67,7 @@ fn relaunch_with_env(key: &str, value: &str) {
     let error = std::process::Command::new(&exe).arg0(arg0).args(args).env(key, value).exec();
     eprintln!("[WARN] No se pudo relanzar con {key}={value}: {error}");
 }
+
+/// Sin `exec` (Windows) no hay nada que relanzar: el asignador de WebKit es cosa de macOS.
+#[cfg(not(unix))]
+fn relaunch_with_env(_key: &str, _value: &str) {}

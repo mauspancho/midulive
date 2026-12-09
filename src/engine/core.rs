@@ -2173,6 +2173,7 @@ fn compositor_loop(weak: Weak<Inner>, adapt_tx: crossbeam_channel::Sender<()>) {
     }
 }
 
+#[cfg(target_os = "macos")]
 #[cfg(test)]
 #[test]
 fn recording_quality_uses_dedicated_high_bitrate_encoder_and_releases_cleanly() {
@@ -2267,6 +2268,7 @@ fn repeated_publications_release_native_sessions() {
     engine.shutdown();
 }
 
+#[cfg(target_os = "macos")]
 #[cfg(test)]
 #[test]
 fn only_visible_inputs_and_completed_masks_invalidate_each_canvas() {
@@ -2301,6 +2303,7 @@ fn only_visible_inputs_and_completed_masks_invalidate_each_canvas() {
     assert!(!main.changed(0) && vertical.changed(0));
 }
 
+#[cfg(target_os = "macos")]
 #[cfg(test)]
 #[test]
 fn covered_capture_only_invalidates_on_resize_and_resumes_on_reveal() {
@@ -2500,6 +2503,7 @@ impl CpuSampler {
     }
 }
 
+#[cfg(target_os = "macos")]
 #[cfg(test)]
 #[test]
 fn live_keeps_captures_of_other_scenes_open() {

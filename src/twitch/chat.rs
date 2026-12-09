@@ -504,6 +504,7 @@ fn to_event(msg: &IrcMessage, channel: &str) -> Option<ChatEvent> {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn idle_connection_sleeps_until_data_or_wake() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

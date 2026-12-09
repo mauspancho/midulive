@@ -513,6 +513,7 @@ mod tests {
         assert_eq!(with_config_id("live_x", "live_x", ""), "live_x");
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn el_cuerpo_lleva_los_lienzos() {
         let body = post_body("k", &canvases());
