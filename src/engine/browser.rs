@@ -8,12 +8,11 @@
 //! pasa por la cola principal de GCD.
 
 use super::capture::FrameSlot;
-use super::sys::{BufferPool, ColorMatrix, PixelBuffer};
+use super::sys::{BufferPool, ColorMatrix, PixelBuffer, PixelFormat};
 use crate::config::BrowserSource;
 use dispatch2::{DispatchQoS, DispatchQueue, GlobalQueueIdentifier};
 use objc2::MainThreadMarker;
 use objc2_core_graphics::CGImage;
-use objc2_core_video::kCVPixelFormatType_32BGRA;
 use platform::web::WebPage;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -220,7 +219,7 @@ fn open_page(id: u64, source: &BrowserSource, slot: Arc<FrameSlot>, health: Page
     let Some(url) = source.resolved_url() else { return };
     let (w, h) = (source.width.clamp(16, 4096) as f64, source.height.clamp(16, 4096) as f64);
     let size = (w as usize, h as usize);
-    let pool = BufferPool::new(size.0 as u32, size.1 as u32, kCVPixelFormatType_32BGRA, ColorMatrix::Bt709).map(Arc::new);
+    let pool = BufferPool::new(size.0 as u32, size.1 as u32, PixelFormat::Bgra8, ColorMatrix::Bt709).map(Arc::new);
     let last = Arc::new(Mutex::new(None::<PixelBuffer>));
     let script = (!source.css.trim().is_empty()).then(|| css_script(&source.css));
     // WebKit conserva el bloque hasta terminar la instantánea, incluso si se cierra la página.

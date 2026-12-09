@@ -11,7 +11,7 @@ mod chat_feed;
 mod twitch_alerts;
 
 
-use super::sys::{BufferPool, ColorMatrix, PixelBuffer};
+use super::sys::{BufferPool, ColorMatrix, PixelBuffer, PixelFormat};
 use crate::config::{
     ChatHighlight, ChatMessage, ChatOverlayStyle, Countdown, CountdownFont, CountdownStyle, CountdownWeight, Mask, Scene, Source,
     SourceKind, TwitchAlert, contain,
@@ -25,9 +25,8 @@ use objc2_core_foundation::{CFRetained, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{CGBitmapContextCreateImage, CGColor, CGContext, CGImage, CGInterpolationQuality};
 use objc2_core_image::CIImage;
 use objc2_core_video::{
-    CVPixelBufferGetHeightOfPlane, CVPixelBufferGetIOSurface, CVPixelBufferGetPixelFormatType,
-    CVPixelBufferGetWidthOfPlane, kCVPixelFormatType_32BGRA, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
-    kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+    CVPixelBufferGetHeightOfPlane, CVPixelBufferGetIOSurface,
+    CVPixelBufferGetWidthOfPlane,
 };
 use objc2_foundation::{NSAttributedString, NSString, ns_string};
 use platform::ci::ImageExt;
@@ -1169,7 +1168,7 @@ fn rasterize_on(device: &ProtocolObject<dyn MTLDevice>, image: Retained<CIImage>
         return None;
     }
     // `ci::render` vacía las cachés de CoreImage al acabar (retiene cientos de MB).
-    let pool = BufferPool::new(w as u32, h as u32, kCVPixelFormatType_32BGRA, ColorMatrix::Bt709)?;
+    let pool = BufferPool::new(w as u32, h as u32, PixelFormat::Bgra8, ColorMatrix::Bt709)?;
     let mut buffer = pool.next_mut()?;
     let color_space = platform::cg::srgb()?;
     platform::ci::render(device, &image, &mut buffer, extent, &color_space);
@@ -1269,7 +1268,7 @@ impl Compositor {
                 let (w, h) = self.canvas;
                 if self.out_pool.as_ref().is_none_or(|p| (p.width, p.height) != (w, h)) {
                     self.out_pool =
-                        BufferPool::new(w, h, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, ColorMatrix::Bt709);
+                        BufferPool::new(w, h, PixelFormat::Nv12Video, ColorMatrix::Bt709);
                 }
                 self.out_pool.as_ref()?.next()?
             }
@@ -1318,7 +1317,7 @@ impl Compositor {
     fn preview_buffer(&mut self, pw: u32, ph: u32) -> Option<PixelBuffer> {
         let (pw, ph) = (pw.max(16) & !1, ph.max(16) & !1);
         if self.preview_pool.as_ref().is_none_or(|p| (p.width, p.height) != (pw, ph)) {
-            self.preview_pool = BufferPool::new(pw, ph, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, ColorMatrix::Bt601);
+            self.preview_pool = BufferPool::new(pw, ph, PixelFormat::Nv12Full, ColorMatrix::Bt601);
         }
         self.preview_pool.as_ref()?.next()
     }
@@ -1355,8 +1354,8 @@ impl Compositor {
     }
 
     fn plane_texture(&mut self, buffer: &PixelBuffer, plane: usize, format: MTLPixelFormat, usage: MTLTextureUsage) -> Option<Texture> {
-        let width = CVPixelBufferGetWidthOfPlane(&buffer.0, plane);
-        let height = CVPixelBufferGetHeightOfPlane(&buffer.0, plane);
+        let width = CVPixelBufferGetWidthOfPlane(buffer.as_cv(), plane);
+        let height = CVPixelBufferGetHeightOfPlane(buffer.as_cv(), plane);
         // Los buffers no planares (BGRA) devuelven 0 en las consultas por plano.
         let (width, height) = if width == 0 { (buffer.width(), buffer.height()) } else { (width, height) };
         if let Some(cache) = &self.tex_cache
@@ -1378,7 +1377,7 @@ impl Compositor {
         height: usize,
         usage: MTLTextureUsage,
     ) -> Option<Texture> {
-        let surface = CVPixelBufferGetIOSurface(Some(&buffer.0))?;
+        let surface = CVPixelBufferGetIOSurface(Some(buffer.as_cv()))?;
         let layout = (format, width, height, usage);
         let descriptor = if let Some((_, hit)) = self.descriptors.iter().find(|(key, _)| *key == layout) {
             hit
@@ -1492,24 +1491,22 @@ impl Compositor {
                     prepared.push((uniforms, Some(texture), None, person));
                 }
                 LayerContent::Frame(LayerFrame::Live(frame)) => {
-                    let format = CVPixelBufferGetPixelFormatType(&frame.0);
+                    let format = frame.pixel_format();
                     let p3 = frame.is_p3();
-                    if format == kCVPixelFormatType_32BGRA {
+                    if format == Some(PixelFormat::Bgra8) {
                         let Some(tex) = self.plane_texture(frame, 0, MTLPixelFormat::BGRA8Unorm, MTLTextureUsage::ShaderRead) else {
                             continue;
                         };
                         uniforms.modes[0] = 1;
                         uniforms.modes[1] = 1 | (i32::from(p3) << 1);
                         prepared.push((uniforms, Some(tex), None, person));
-                    } else if format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
-                        || format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
-                    {
+                    } else if matches!(format, Some(PixelFormat::Nv12Video | PixelFormat::Nv12Full)) {
                         let Some([y, c]) = self.nv12_textures(frame, MTLTextureUsage::ShaderRead) else { continue };
-                        uniforms.set_nv12(is_bt601(frame), format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, p3);
+                        uniforms.set_nv12(is_bt601(frame), format == Some(PixelFormat::Nv12Video), p3);
                         prepared.push((uniforms, Some(y), Some(c), person));
                     } else if !self.warned_format {
                         self.warned_format = true;
-                        log::warn!("Formato de píxel no soportado en una fuente: {format:#x}");
+                        log::warn!("Formato de píxel no soportado en una fuente: {format:?}");
                     }
                 }
             }
@@ -1897,7 +1894,7 @@ fn rasterize_card_with_pool(card: &Card, cached_pool: &mut Option<BufferPool>) -
     let (w32, h32) = (wu as u32, hu as u32);
     let reuse = cached_pool.as_ref().is_some_and(|p| (p.width, p.height) == (w32, h32));
     if !reuse {
-        *cached_pool = Some(BufferPool::new(w32, h32, kCVPixelFormatType_32BGRA, ColorMatrix::Bt709)?);
+        *cached_pool = Some(BufferPool::new(w32, h32, PixelFormat::Bgra8, ColorMatrix::Bt709)?);
     }
     let mut buffer = cached_pool.as_ref()?.next_mut()?;
     let color_space = platform::cg::srgb()?;
@@ -2534,7 +2531,7 @@ mod preview_tests {
         use super::super::sys::{BufferPool, ColorMatrix};
         platform::system::with_pool(|| {
             let (sw, sh) = (3840usize, 64usize);
-            let pool = BufferPool::new(sw as u32, sh as u32, kCVPixelFormatType_32BGRA, ColorMatrix::Bt709).unwrap();
+            let pool = BufferPool::new(sw as u32, sh as u32, PixelFormat::Bgra8, ColorMatrix::Bt709).unwrap();
             let mut buffer = pool.next_mut().unwrap();
             {
                 let mut lock = buffer.lock().unwrap();

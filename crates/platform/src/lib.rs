@@ -17,7 +17,7 @@
 
 mod types;
 pub use types::Unsupported;
-pub use backend::system;
+pub use backend::{frame, system};
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -30,6 +30,7 @@ use stub as backend;
 
 // Se compila también en macOS para que corran los tests del stub.
 #[cfg(all(test, target_os = "macos"))]
+#[allow(dead_code)]
 #[path = "stub/mod.rs"]
 mod stub_on_host;
 
@@ -37,5 +38,5 @@ mod stub_on_host;
 // módulos neutrales.
 #[cfg(target_os = "macos")]
 pub use backend::{
-    aac, av, capture, cf, cg, ci, cm, consts, cv, input, metal, text, vision, vt, web,
+    aac, av, capture, cf, cg, ci, cm, consts, input, metal, text, vision, vt, web,
 };

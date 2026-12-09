@@ -1,10 +1,10 @@
 //! Vision: máscara de la persona (segmentación) en el Neural Engine.
 
-use crate::macos::cv::PixelBuffer;
+use crate::macos::frame::PixelBuffer;
 use objc2::AnyThread;
 use objc2_core_foundation::Type;
 use objc2::rc::Retained;
-use objc2_core_video::{CVPixelBuffer, kCVPixelFormatType_OneComponent8};
+use objc2_core_video::CVPixelBuffer;
 use objc2_foundation::{NSArray, NSError};
 use objc2_vision::{
     VNGeneratePersonSegmentationRequest, VNGeneratePersonSegmentationRequestQualityLevel, VNRequest,
@@ -31,7 +31,7 @@ impl PersonSegmenter {
                 } else {
                     VNGeneratePersonSegmentationRequestQualityLevel::Balanced
                 });
-                request.setOutputPixelFormat(kCVPixelFormatType_OneComponent8);
+                request.setOutputPixelFormat(crate::types::PixelFormat::OneComponent8.to_cv());
                 let as_request: &VNRequest = &request;
                 let requests = NSArray::from_slice(&[as_request]);
                 Self { handler, request, requests }

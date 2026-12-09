@@ -17,6 +17,26 @@ impl fmt::Display for Unsupported {
 
 impl std::error::Error for Unsupported {}
 
+/// Formato de píxeles de un frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PixelFormat {
+    /// BGRA de 8 bits por canal.
+    Bgra8,
+    /// NV12 (4:2:0 biplanar) de rango de vídeo.
+    Nv12Video,
+    /// NV12 (4:2:0 biplanar) de rango completo.
+    Nv12Full,
+    /// Un solo canal de 8 bits (máscara de segmentación).
+    OneComponent8,
+}
+
+/// Matriz de color que declara un buffer YCbCr.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ColorMatrix {
+    Bt601,
+    Bt709,
+}
+
 /// Clase de calidad de servicio (QoS) de un hilo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ThreadQos {

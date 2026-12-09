@@ -86,10 +86,10 @@ impl CompressionSession {
         height: i32,
         codec: u32,
         encoder_spec: Option<&CFDictionary>,
-        source: Option<(u32, u32, u32)>,
+        source: Option<(u32, u32, crate::types::PixelFormat)>,
         on_output: impl Fn(Result<&CMSampleBuffer, i32>) + Send + Sync + 'static,
     ) -> Result<Self, i32> {
-        let source = source.map(|(w, h, format)| crate::macos::cv::buffer_attributes(w, h, format));
+        let source = source.map(|(w, h, format)| crate::macos::frame::buffer_attributes(w, h, format));
         let output: Arc<Output> = Arc::new(on_output);
         let output = NonNull::from(Box::leak(Box::new(output)));
         let mut session: *mut VTCompressionSession = std::ptr::null_mut();

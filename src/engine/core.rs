@@ -2270,8 +2270,7 @@ fn repeated_publications_release_native_sessions() {
 #[cfg(test)]
 #[test]
 fn only_visible_inputs_and_completed_masks_invalidate_each_canvas() {
-    use super::sys::{BufferPool, ColorMatrix};
-    use objc2_core_video::kCVPixelFormatType_32BGRA;
+    use super::sys::{BufferPool, ColorMatrix, PixelFormat};
 
     let size = (1280, 720);
     let mut scene = Scene::new("Captura compartida");
@@ -2290,7 +2289,7 @@ fn only_visible_inputs_and_completed_masks_invalidate_each_canvas() {
     let slots = HashMap::from([(CaptureKey::Window(1), CaptureSlot { raw: raw.clone(), mask: Some(mask.clone()) })]);
     let mut main = RenderScene::resolve(&scene, Canvas::Main, size, &slots);
     let mut vertical = RenderScene::resolve(&scene, Canvas::Vertical, size, &slots);
-    let frame = BufferPool::new(16, 16, kCVPixelFormatType_32BGRA, ColorMatrix::Bt709).unwrap().next().unwrap();
+    let frame = BufferPool::new(16, 16, PixelFormat::Bgra8, ColorMatrix::Bt709).unwrap().next().unwrap();
     raw.publish(frame.clone());
     assert!(main.changed(0) && vertical.changed(0), "hasta la primera máscara ambos usan el original");
     assert!(!main.changed(0) && !vertical.changed(0));
@@ -2305,8 +2304,7 @@ fn only_visible_inputs_and_completed_masks_invalidate_each_canvas() {
 #[cfg(test)]
 #[test]
 fn covered_capture_only_invalidates_on_resize_and_resumes_on_reveal() {
-    use super::sys::{BufferPool, ColorMatrix};
-    use objc2_core_video::kCVPixelFormatType_32BGRA;
+    use super::sys::{BufferPool, ColorMatrix, PixelFormat};
 
     let size = (128, 72);
     let mut scene = Scene::new("Cartela sobre vídeo");
@@ -2316,7 +2314,7 @@ fn covered_capture_only_invalidates_on_resize_and_resumes_on_reveal() {
     let slots = HashMap::from([(CaptureKey::Window(1), CaptureSlot { raw: raw.clone(), mask: None })]);
     let mut scene = Arc::new(scene);
     let mut render = RenderScene::resolve(&scene, Canvas::Main, size, &slots);
-    let frame = |w| BufferPool::new(w, 16, kCVPixelFormatType_32BGRA, ColorMatrix::Bt709).unwrap().next().unwrap();
+    let frame = |w| BufferPool::new(w, 16, PixelFormat::Bgra8, ColorMatrix::Bt709).unwrap().next().unwrap();
     raw.publish(frame(16));
     assert!(render.changed(0));
     raw.publish(frame(16));

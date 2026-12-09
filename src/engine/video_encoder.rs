@@ -1,12 +1,11 @@
 //! Codificador de vídeo con VideoToolbox (H.264 / HEVC, hardware o software).
 
 use super::flv::{self, MediaPacket};
-use super::sys::{BufferPool, ColorMatrix, PixelBuffer, as_cfdict, dict, set_bool};
+use super::sys::{BufferPool, ColorMatrix, PixelBuffer, PixelFormat, as_cfdict, dict, set_bool};
 use crate::config::{EncoderKind, H264Profile, RateControl};
 use anyhow::{Result, bail};
 use objc2_core_foundation::{CFArray, CFBoolean, CFNumber, CFType};
 use objc2_core_media::{CMSampleBuffer, CMTime, CMTimeFlags, kCMVideoCodecType_H264, kCMVideoCodecType_HEVC};
-use objc2_core_video::kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
 use parking_lot::Mutex;
 use platform::cm::SampleBufferExt;
 use platform::consts::*;
@@ -261,7 +260,7 @@ fn open_session(cfg: &VideoEncoderConfig, input_size: (u32, u32), kbps: u32, ctx
         codec,
         Some(as_cfdict(&spec)),
         // Los frames salen del pool NV12 del compositor con este tamaño.
-        Some((input_size.0, input_size.1, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)),
+        Some((input_size.0, input_size.1, PixelFormat::Nv12Video)),
         move |sample| on_output(&callback_ctx, generation, sample),
     );
     let session = match session {
@@ -468,7 +467,7 @@ impl VideoEncoder {
             d
         });
         let session = shared.live.lock().session.clone();
-        let status = session.encode(&frame.0, pts, duration, props.as_ref().map(as_cfdict));
+        let status = session.encode(frame.as_cv(), pts, duration, props.as_ref().map(as_cfdict));
         let stalled = status == 0 && self.output_stalled();
         let rejected = if status == 0 {
             shared.rejected.store(0, Ordering::Relaxed);
@@ -588,7 +587,7 @@ impl VideoEncoder {
 /// El primer envío puede inicializar el Media Engine incluso después de
 /// PrepareToEncodeFrames. Lo hacemos antes de publicar la sesión al compositor.
 fn warm_up(session: &CompressionSession, (w, h): (u32, u32), fps: i32) {
-    let frame = BufferPool::new(w, h, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, ColorMatrix::Bt709)
+    let frame = BufferPool::new(w, h, PixelFormat::Nv12Video, ColorMatrix::Bt709)
         .and_then(|pool| pool.next());
     let Some(frame) = frame else {
         log::warn!("No se pudo reservar el frame de precalentamiento de VideoToolbox");
@@ -598,7 +597,7 @@ fn warm_up(session: &CompressionSession, (w, h): (u32, u32), fps: i32) {
     // envío real seguirá forzando un keyframe.
     let pts = CMTime { value: -1, timescale: fps, flags: CMTimeFlags::Valid, epoch: 0 };
     let duration = CMTime { value: 1, ..pts };
-    let status = session.warm_up(&frame.0, pts, duration);
+    let status = session.warm_up(frame.as_cv(), pts, duration);
     if status != 0 {
         log::warn!("VideoToolbox no pudo precalentar el codificador ({status})");
     }
@@ -673,7 +672,7 @@ fn warmup_never_publishes_a_sample_or_consumes_the_first_keyframe() {
     assert_eq!((encoder.frames_encoded(), encoder.frames_failed()), (0, 0));
     assert!(rx.try_recv().is_err());
 
-    let pool = BufferPool::new(640, 360, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, ColorMatrix::Bt709).unwrap();
+    let pool = BufferPool::new(640, 360, PixelFormat::Nv12Video, ColorMatrix::Bt709).unwrap();
     assert!(encoder.encode(&pool.next().unwrap(), 123, 17));
     drop(encoder); // drena los callbacks pendientes
     let packets: Vec<_> = rx.into_iter().collect();
@@ -686,7 +685,7 @@ fn warmup_never_publishes_a_sample_or_consumes_the_first_keyframe() {
 #[cfg(test)]
 #[test]
 fn encoders_emit_periodic_keyframes_in_media_time() {
-    let pool = BufferPool::new(320, 180, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, ColorMatrix::Bt709).unwrap();
+    let pool = BufferPool::new(320, 180, PixelFormat::Nv12Video, ColorMatrix::Bt709).unwrap();
     let frame = pool.next().unwrap();
     for kind in [EncoderKind::H264Hardware, EncoderKind::HevcHardware] {
         let cfg = VideoEncoderConfig {
@@ -715,7 +714,7 @@ fn a_lost_session_is_recreated_and_resumes_with_a_keyframe() {
     };
     let (tx, rx) = std::sync::mpsc::channel();
     let encoder = VideoEncoder::new(&cfg, Box::new(move |pkt| tx.send(pkt).unwrap())).unwrap();
-    let pool = BufferPool::new(320, 180, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, ColorMatrix::Bt709).unwrap();
+    let pool = BufferPool::new(320, 180, PixelFormat::Nv12Video, ColorMatrix::Bt709).unwrap();
     let frame = pool.next().unwrap();
     for i in 0..5 {
         assert!(encoder.encode(&frame, i * 33, 33));

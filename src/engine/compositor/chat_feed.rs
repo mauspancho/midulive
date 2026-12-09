@@ -281,7 +281,7 @@ fn build(
 
 /// Una imagen con las de `rows`, la primera abajo del todo.
 fn stack(rows: &[(Arc<Bitmap>, usize)], width: usize, height: usize, gap: usize) -> Option<PixelBuffer> {
-    let pool = BufferPool::new(width as u32, height as u32, kCVPixelFormatType_32BGRA, ColorMatrix::Bt709)?;
+    let pool = BufferPool::new(width as u32, height as u32, PixelFormat::Bgra8, ColorMatrix::Bt709)?;
     let mut buffer = pool.next_mut()?;
     {
         let mut lock = buffer.lock()?;

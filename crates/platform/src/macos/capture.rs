@@ -17,10 +17,8 @@ use objc2_av_foundation::{
     AVMediaType, AVMediaTypeAudio, AVMediaTypeVideo,
 };
 use objc2_core_media::{CMAudioFormatDescriptionGetStreamBasicDescription, CMClock, CMSampleBuffer, CMTime, CMTimeFlags, CMVideoFormatDescriptionGetDimensions};
-use objc2_core_video::{
-    kCVPixelBufferPixelFormatTypeKey, kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
-    kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-};
+use crate::types::PixelFormat;
+use objc2_core_video::kCVPixelBufferPixelFormatTypeKey;
 use objc2_foundation::{NSArray, NSError, NSNumber, NSString};
 use objc2_screen_capture_kit::{
     SCCaptureResolutionType, SCContentFilter, SCShareableContent, SCStream, SCStreamConfiguration, SCStreamDelegate,
@@ -253,7 +251,7 @@ pub struct StreamOptions {
     /// Frames por segundo cuando se usan los frames (el intervalo puede ser
     /// más lento al crearla y acelerarse después con `set_frame_interval`).
     pub max_fps: u32,
-    pub pixel_format: u32,
+    pub pixel_format: PixelFormat,
     /// Con audio: frecuencia de muestreo (estéreo).
     pub audio_rate: Option<u32>,
     /// Sólo la pantalla pedida: sin ella no se captura otra (al reabrir una
@@ -354,13 +352,12 @@ impl ScreenStream {
                     config.setHeight(((ph * fit).round() as usize).clamp(2, 16384) & !1);
                     config.setMinimumFrameInterval(options.interval);
                 }
-                config.setPixelFormat(options.pixel_format);
+                config.setPixelFormat(options.pixel_format.to_cv());
                 if !audio_only {
                     // Convierte pantallas con gama amplia (Display P3 / OLED) a sRGB
                     // (= primarios BT.709): evita colores lavados o desaturados.
                     config.setColorSpaceName(crate::macos::consts::kCGColorSpaceSRGB());
-                    if options.pixel_format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
-                        || options.pixel_format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+                    if matches!(options.pixel_format, PixelFormat::Nv12Video | PixelFormat::Nv12Full)
                     {
                         config.setColorMatrix(crate::macos::consts::kCGDisplayStreamYCbCrMatrix_ITU_R_709_2());
                     }
@@ -659,7 +656,7 @@ impl CaptureSession {
         video: bool,
         canvas: Option<(u32, u32)>,
         device_id: Option<&str>,
-        pixel_format: u32,
+        pixel_format: PixelFormat,
         audio_rate: u32,
         handler: Arc<dyn SampleHandler>,
         debug: bool,
@@ -704,10 +701,10 @@ impl CaptureSession {
                 let data_output = if video {
                     let output = AVCaptureVideoDataOutput::new();
                     let supported = output.availableVideoCVPixelFormatTypes();
-                    let format = if supported.iter().any(|n| n.unsignedIntValue() == pixel_format) {
-                        Some(pixel_format)
-                    } else if supported.iter().any(|n| n.unsignedIntValue() == objc2_core_video::kCVPixelFormatType_32BGRA) {
-                        Some(objc2_core_video::kCVPixelFormatType_32BGRA)
+                    let format = if supported.iter().any(|n| n.unsignedIntValue() == pixel_format.to_cv()) {
+                        Some(pixel_format.to_cv())
+                    } else if supported.iter().any(|n| n.unsignedIntValue() == PixelFormat::Bgra8.to_cv()) {
+                        Some(PixelFormat::Bgra8.to_cv())
                     } else {
                         None
                     };

@@ -2478,7 +2478,7 @@ impl Render for PreviewView {
                             move |_, rects, window, cx| {
                                 for (canvas, rect) in &rects {
                                     if let Some((_, frame)) = frames.iter().find(|(c, _)| c == canvas) {
-                                        window.paint_surface(*rect, frame.0.clone());
+                                        window.paint_surface(*rect, frame.to_cv());
                                     }
                                 }
                                 if rects.len() > 1 {

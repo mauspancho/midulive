@@ -12,7 +12,7 @@ pub mod cg;
 pub mod ci;
 pub mod cm;
 pub mod consts;
-pub mod cv;
+pub mod frame;
 pub mod input;
 pub mod metal;
 pub mod system;

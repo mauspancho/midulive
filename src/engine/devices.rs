@@ -3,12 +3,12 @@
 
 use super::audio::{AudioInput, SAMPLE_RATE};
 use super::capture::FrameSlot;
+use super::sys::PixelFormat;
 use crate::config::VideoSettings;
 use objc2::MainThreadMarker;
 use objc2_app_kit::NSScreen;
 use objc2_core_graphics::{CGMainDisplayID, CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess};
 use objc2_core_media::{CMClock, CMSampleBuffer, CMTime, CMTimeFlags};
-use objc2_core_video::{kCVPixelFormatType_32BGRA, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange};
 use objc2_foundation::{NSNumber, NSString};
 use parking_lot::Mutex;
 use platform::capture::{
@@ -457,9 +457,9 @@ fn build_stream(
         // BGRA 4:4:4 evita un doble submuestreo 4:2:0 (pantalla → NV12 → compositor → NV12)
         // que difumina el texto y los bordes de color de las ventanas.
         pixel_format: if audio_only {
-            kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+            PixelFormat::Nv12Video
         } else {
-            kCVPixelFormatType_32BGRA
+            PixelFormat::Bgra8
         },
         audio_rate: audio.is_some().then_some(SAMPLE_RATE),
         // Nunca otra pantalla en lugar de la elegida: podría enseñar en directo
@@ -751,7 +751,7 @@ impl AvCapture {
                         video,
                         canvas,
                         device_id.as_deref(),
-                        kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                        PixelFormat::Nv12Video,
                         SAMPLE_RATE,
                         sink,
                         debug_capture(),

@@ -12,9 +12,9 @@ use objc2_av_foundation::{
 };
 use objc2_core_foundation::{CGAffineTransform, CGSize};
 use objc2_core_media::{CMSampleBuffer, CMTime, CMTimeFlags, CMTimeRange, kCMTimePositiveInfinity};
+use crate::types::PixelFormat;
 use objc2_core_video::{
     kCVPixelBufferIOSurfacePropertiesKey, kCVPixelBufferMetalCompatibilityKey, kCVPixelBufferPixelFormatTypeKey,
-    kCVPixelFormatType_32BGRA, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
 };
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, NSURL, ns_string};
 use std::time::Duration;
@@ -122,7 +122,7 @@ impl Asset {
                         // orientación. Sale en BGRA, el formato que admite sin sorpresas.
                         let output = AVAssetReaderVideoCompositionOutput::assetReaderVideoCompositionOutputWithVideoTracks_videoSettings(
                             &video_tracks,
-                            Some(&settings(kCVPixelFormatType_32BGRA)),
+                            Some(&settings(PixelFormat::Bgra8.to_cv())),
                         );
                         output.setVideoComposition(Some(&composition));
                         output.setAlwaysCopiesSampleData(false);
@@ -131,7 +131,7 @@ impl Asset {
                         // NV12 directo del decodificador: el compositor lo lee sin conversiones.
                         let output = AVAssetReaderTrackOutput::assetReaderTrackOutputWithTrack_outputSettings(
                             &track,
-                            Some(&settings(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)),
+                            Some(&settings(PixelFormat::Nv12Video.to_cv())),
                         );
                         output.setAlwaysCopiesSampleData(false);
                         Retained::into_super(output)

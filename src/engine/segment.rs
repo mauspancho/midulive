@@ -4,8 +4,7 @@
 //! visible lo pide.
 
 use super::capture::{FrameSlot, MaskedSlot};
-use super::sys::{BufferPool, ColorMatrix, PixelBuffer};
-use objc2_core_video::{kCVPixelFormatType_32BGRA, kCVPixelFormatType_OneComponent8};
+use super::sys::{BufferPool, ColorMatrix, PixelBuffer, PixelFormat};
 use platform::vision::PersonSegmenter;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -58,7 +57,7 @@ fn run(input: Arc<FrameSlot>, output: Arc<MaskedSlot>, stop: Arc<AtomicBool>, fa
             continue;
         }
         platform::system::with_pool(|| {
-            let mask = match segmenter.segment(&frame.0) {
+            let mask = match segmenter.segment(frame.as_cv()) {
                 Ok(mask) => mask,
                 Err(error) => {
                     if !warned {
@@ -129,7 +128,7 @@ impl Matte {
         }
 
         if self.pool.is_none() {
-            self.pool = BufferPool::new(w as u32, h as u32, kCVPixelFormatType_OneComponent8, ColorMatrix::Bt709);
+            self.pool = BufferPool::new(w as u32, h as u32, PixelFormat::OneComponent8, ColorMatrix::Bt709);
         }
         let mut target = self.pool.as_ref()?.next_mut()?;
         if let Some(mut lock) = target.lock()
@@ -192,7 +191,7 @@ fn sample_luma(frame: &PixelBuffer, w: usize, h: usize, out: &mut Vec<u8>, colum
     }
     out.resize(w * h, 0);
     let planar = frame.is_planar();
-    let bgra = frame.pixel_format() == kCVPixelFormatType_32BGRA;
+    let bgra = frame.pixel_format() == Some(PixelFormat::Bgra8);
     let Some(lock) = frame.lock_read() else { return false };
     let Some(plane) = lock.plane(0) else { return false };
     let stride = plane.stride;
@@ -253,12 +252,11 @@ mod tests {
     /// La rejilla de luma da exactamente lo mismo que muestrear píxel a píxel.
     #[test]
     fn luma_grid_matches_per_pixel_sampling() {
-        use objc2_core_video::kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
         let mut columns = LumaColumns::default();
-        for format in [kCVPixelFormatType_32BGRA, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange] {
+        for format in [PixelFormat::Bgra8, PixelFormat::Nv12Video] {
             let (fw, fh) = (643, 361);
             let mut fresh = BufferPool::new(fw as u32, fh as u32, format, ColorMatrix::Bt709).unwrap().next_mut().unwrap();
-            let planar = format != kCVPixelFormatType_32BGRA;
+            let planar = format != PixelFormat::Bgra8;
             let (bytes, stride) = {
                 let mut lock = fresh.lock().unwrap();
                 let plane = lock.plane_mut(0).unwrap();
@@ -288,7 +286,7 @@ mod tests {
                     for x in 0..w {
                         let fx = ((2 * x + 1) * fw / (2 * w)).min(fw - 2);
                         let sum = at(fx, fy) + at(fx + 1, fy) + at(fx, fy + 1) + at(fx + 1, fy + 1);
-                        assert_eq!(out[y * w + x], (sum / 4) as u8, "{format:#x} {w}×{h} en ({x}, {y})");
+                        assert_eq!(out[y * w + x], (sum / 4) as u8, "{format:?} {w}×{h} en ({x}, {y})");
                     }
                 }
             }
