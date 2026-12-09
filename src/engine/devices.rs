@@ -369,7 +369,7 @@ pub fn list_shareable() -> ShareableContent {
 /// `CGDirectDisplayID`. AppKit sólo se consulta en el hilo principal; fuera de él, vacío.
 pub fn display_names() -> HashMap<u32, String> {
     let Some(mtm) = MainThreadMarker::new() else { return HashMap::new() };
-    objc2::rc::autoreleasepool(|_| {
+    platform::system::with_pool(|| {
         let key = NSString::from_str("NSScreenNumber");
         NSScreen::screens(mtm)
             .iter()
@@ -735,7 +735,7 @@ impl AvCapture {
             let (seen, settled, paused) = (seen2.clone(), settled2.clone(), paused2.clone());
             let (device_id, slot, audio, active) = (device_id.clone(), slot.clone(), audio.clone(), active.clone());
             // startRunning bloquea: fuera del hilo que llama.
-            platform::process::spawn_detached("midulive-av-capture", move || {
+            platform::system::spawn_detached("midulive-av-capture", move || {
                 if cancelled.load(Ordering::Relaxed) {
                     return;
                 }
@@ -746,7 +746,7 @@ impl AvCapture {
                 let stall = if video { take_fault("camera-stall", &CAMERA_STALL) } else { take_fault("mic-stall", &MIC_STALL) };
                 let stall_at = stall.map(|after| Instant::now() + after);
                 let sink = Arc::new(Sink { slot, audio, seen: Some(seen.clone()), cancelled: cancelled.clone(), stall_at, health: None });
-                let session = objc2::rc::autoreleasepool(|_| {
+                let session = platform::system::with_pool(|| {
                     CaptureSession::build(
                         video,
                         canvas,
@@ -866,7 +866,7 @@ impl Drop for AvCapture {
             // stopRunning bloquea; se hace en segundo plano (tras una posible
             // reanudación en curso, para que no quede encendida).
             let switching = self.switching.clone();
-            platform::process::spawn_detached("midulive-av-stop", move || {
+            platform::system::spawn_detached("midulive-av-stop", move || {
                 let _switching = switching.lock();
                 running.stop();
             });

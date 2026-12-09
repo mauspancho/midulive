@@ -16,3 +16,54 @@ impl fmt::Display for Unsupported {
 }
 
 impl std::error::Error for Unsupported {}
+
+/// Clase de calidad de servicio (QoS) de un hilo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThreadQos {
+    /// Plazos de cada frame o bloque de audio: núcleos de rendimiento y
+    /// temporizadores sin holgura (un `sleep` despierta a su hora).
+    UserInteractive,
+    /// Trabajo que alguien espera (decodificar vídeo, enviar a la red).
+    UserInitiated,
+    /// Trabajo de fondo sin plazo estricto.
+    Utility,
+    /// Trabajo que puede esperar sin que nadie lo note.
+    Background,
+}
+
+/// Estado térmico del sistema.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Thermal {
+    #[default]
+    Nominal,
+    Fair,
+    Serious,
+    Critical,
+}
+
+/// Datos del equipo que la app comunica al servicio de Twitch.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HardwareInfo {
+    /// Nombre del procesador (vacío si no se conoce).
+    pub model: String,
+    /// Núcleos físicos.
+    pub cpu_cores: u32,
+    /// Núcleos lógicos.
+    pub logical_cores: u32,
+    /// Memoria física total, en bytes.
+    pub memory_bytes: u64,
+    /// Memoria libre, en bytes.
+    pub memory_free_bytes: u64,
+}
+
+/// Pantalla conectada.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Display {
+    pub id: u32,
+    /// UUID estable entre reconexiones (vacío si no lo tiene).
+    pub uuid: String,
+    /// Tamaño en píxeles del modo actual.
+    pub width: u32,
+    pub height: u32,
+    pub refresh_hz: f64,
+}

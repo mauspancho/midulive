@@ -946,7 +946,7 @@ impl Drop for CaptureSession {
             teardown.run();
         } else {
             // Soltada desde una muestra: esperar a la cola desde ella la bloquearía.
-            crate::macos::process::spawn_detached("midulive-capture-teardown", move || teardown.run());
+            crate::macos::system::spawn_detached("midulive-capture-teardown", move || teardown.run());
         }
     }
 }

@@ -35,8 +35,8 @@ fn main() {
     log::info!(
         "Midulive {} · macOS {} · {}",
         env!("CARGO_PKG_VERSION"),
-        platform::process::sysctl_string("kern.osproductversion").unwrap_or_default(),
-        platform::process::sysctl_string("machdep.cpu.brand_string").unwrap_or_default(),
+        platform::system::os_version(),
+        platform::system::cpu_brand(),
     );
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--import-obs") {
@@ -47,12 +47,7 @@ fn main() {
         // (AVFoundation lo necesita para entregar muestras).
         std::thread::spawn(move || std::process::exit(selftest::run(&args)));
         // Las fuentes de navegador necesitan NSApplication (sin icono en el Dock).
-        if let Some(mtm) = objc2::MainThreadMarker::new() {
-            let app = objc2_app_kit::NSApplication::sharedApplication(mtm);
-            app.setActivationPolicy(objc2_app_kit::NSApplicationActivationPolicy::Accessory);
-        }
-        objc2_core_foundation::CFRunLoop::run();
-        return;
+        platform::system::run_headless();
     }
     ui::run();
 }

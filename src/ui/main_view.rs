@@ -325,7 +325,7 @@ impl MainView {
         if !self.probing.swap(true, std::sync::atomic::Ordering::AcqRel) {
             let (engine, slot, probing) = (self.engine.clone(), self.device_probe.clone(), self.probing.clone());
             cx.background_spawn(async move {
-                objc2::rc::autoreleasepool(|_| {
+                ::platform::system::with_pool(|| {
                     // Sigue al micro elegido cuando se enchufa y vuelve al predeterminado si se desenchufa.
                     engine.check_audio_devices();
                     *slot.lock() = Some((devices::list_microphones(), devices::default_microphone()));
@@ -641,11 +641,12 @@ impl MainView {
     /// antes, sin UUID, lo toman de la pantalla que tienen si está conectada.
     /// No es una edición: no deja paso de deshacer.
     fn sync_displays(&mut self, cx: &mut Context<Self>) {
-        let ids = ::platform::cg::active_displays();
+        let found = ::platform::system::displays();
+        let ids: Vec<u32> = found.iter().map(|d| d.id).collect();
         if ids == self.displays_seen {
             return;
         }
-        let displays: Vec<(u32, String)> = ids.iter().map(|&id| (id, ::platform::cg::display_uuid(id))).collect();
+        let displays: Vec<(u32, String)> = found.into_iter().map(|d| (d.id, d.uuid)).collect();
         self.displays_seen = ids;
         let mut changed = false;
         for source in self.config.scenes.iter_mut().flat_map(|s| &mut s.sources) {

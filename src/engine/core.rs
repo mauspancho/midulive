@@ -415,7 +415,7 @@ impl Inner {
         };
         let inner = Arc::downgrade(self);
         let key = key.clone();
-        platform::process::spawn_detached("midulive-reopen", move || {
+        platform::system::spawn_detached("midulive-reopen", move || {
             drop(old);
             let Some(inner) = inner.upgrade() else { return };
             let video = inner.video.lock().clone();
@@ -464,7 +464,7 @@ impl Inner {
         if !removed.is_empty() {
             // Cerrar una cámara o una captura puede tardar: nunca en el hilo de
             // composición (al acabar una transición) ni en el de la interfaz.
-            platform::process::spawn_detached("midulive-close-capture", move || drop(removed));
+            platform::system::spawn_detached("midulive-close-capture", move || drop(removed));
         }
         for key in needed {
             if captures.contains_key(&key) {
@@ -689,7 +689,7 @@ impl Engine {
         if restart_captures {
             let old: Vec<_> = self.inner.captures.lock().drain().map(|(_, v)| v).collect();
             if !old.is_empty() {
-                platform::process::spawn_detached("midulive-close-capture", move || drop(old));
+                platform::system::spawn_detached("midulive-close-capture", move || drop(old));
             }
             self.inner.sync_captures();
         }
@@ -730,7 +730,7 @@ impl Engine {
     pub fn restart_capture(&self, kind: &SourceKind) {
         if let Some(key) = CaptureKey::for_source(kind) {
             if let Some(removed) = self.inner.captures.lock().remove(&key) {
-                platform::process::spawn_detached("midulive-close-capture", move || drop(removed));
+                platform::system::spawn_detached("midulive-close-capture", move || drop(removed));
             }
             self.inner.sync_captures();
         }
@@ -749,7 +749,7 @@ impl Engine {
         let have_mic = sessions.mic.as_ref().map(|(device, _)| device.clone());
         if want_mic != have_mic {
             if let Some((_, old)) = sessions.mic.take() {
-                platform::process::spawn_detached("midulive-close-capture", move || drop(old));
+                platform::system::spawn_detached("midulive-close-capture", move || drop(old));
             }
             mixer.mic.clear();
             if let Some(device) = want_mic
@@ -761,7 +761,7 @@ impl Engine {
         // Audio del sistema
         if audio.system_enabled != sessions.system.is_some() {
             if let Some(old) = sessions.system.take() {
-                platform::process::spawn_detached("midulive-close-capture", move || drop(old));
+                platform::system::spawn_detached("midulive-close-capture", move || drop(old));
             }
             mixer.system.clear();
             if audio.system_enabled {
@@ -795,7 +795,7 @@ impl Engine {
                 }
                 drop(sessions);
                 if let Some((_, old)) = old {
-                    platform::process::spawn_detached("midulive-close-capture", move || drop(old));
+                    platform::system::spawn_detached("midulive-close-capture", move || drop(old));
                 }
             }
         }
@@ -1720,18 +1720,13 @@ fn time_stage<T>(enabled: bool, elapsed: &mut Duration, work: impl FnOnce() -> T
 /// apague la pantalla: apagada, la captura se queda en negro o congelada (y
 /// muchos monitores externos se desconectan y paran la captura).
 struct LiveActivity {
-    _activity: platform::process::Activity,
+    _activity: platform::system::KeepAwake,
     keeps_display: bool,
 }
 
 impl LiveActivity {
     fn start(keep_display: bool) -> Self {
-        use objc2_foundation::{NSActivityOptions, ns_string};
-        let mut options = NSActivityOptions::UserInitiated | NSActivityOptions::LatencyCritical;
-        if keep_display {
-            options |= NSActivityOptions::IdleDisplaySleepDisabled;
-        }
-        let activity = platform::process::Activity::begin(options, ns_string!("Grabación o transmisión en curso"));
+        let activity = platform::system::KeepAwake::begin("Grabación o transmisión en curso", keep_display);
         Self { _activity: activity, keeps_display: keep_display }
     }
 }
@@ -1739,7 +1734,7 @@ impl LiveActivity {
 fn compositor_loop(weak: Weak<Inner>, adapt_tx: crossbeam_channel::Sender<()>) {
     // Cada frame tiene plazo: sin QoS interactiva el `sleep` hasta el siguiente
     // tick despierta ~2 ms tarde por la holgura de temporizadores de macOS.
-    platform::process::set_thread_qos(platform::process::ThreadQos::UserInteractive);
+    platform::system::set_thread_qos(platform::system::ThreadQos::UserInteractive);
     // Prepara los pipelines una vez, antes de poner en marcha el reloj.
     // El vertical comparte Metal y sólo reserva sus buffers cuando se usa.
     let metal = loop {
@@ -1747,7 +1742,7 @@ fn compositor_loop(weak: Weak<Inner>, adapt_tx: crossbeam_channel::Sender<()>) {
         if !inner.running.load(Ordering::Relaxed) {
             return;
         }
-        if let Some(metal) = objc2::rc::autoreleasepool(|_| MetalResources::prepare()) {
+        if let Some(metal) = platform::system::with_pool(MetalResources::prepare) {
             break metal;
         }
         *inner.renderer.lock() = Renderer::Failed;
@@ -1801,7 +1796,7 @@ fn compositor_loop(weak: Weak<Inner>, adapt_tx: crossbeam_channel::Sender<()>) {
             || live_activity.as_ref().is_some_and(|a: &LiveActivity| a.keeps_display != keep_display)
         {
             // La nueva antes de soltar la anterior: el sistema no ve un hueco.
-            let next = objc2::rc::autoreleasepool(|_| any_live.then(|| LiveActivity::start(keep_display)));
+            let next = platform::system::with_pool(|| any_live.then(|| LiveActivity::start(keep_display)));
             live_activity = next;
         }
         let now_ns = super::sys::now_ns();
@@ -1923,7 +1918,7 @@ fn compositor_loop(weak: Weak<Inner>, adapt_tx: crossbeam_channel::Sender<()>) {
 
         // Sin este pool, los objetos autoliberados de CoreImage (y con ellos los
         // frames que referencian) se acumularían para siempre en este hilo.
-        objc2::rc::autoreleasepool(|_| {
+        platform::system::with_pool(|| {
             let wall_ms = crate::config::now_ms();
             enum Submitted {
                 None,
@@ -2492,7 +2487,7 @@ impl CpuSampler {
         if self.last.is_some_and(|(t, _)| now.saturating_duration_since(t) < Duration::from_millis(900)) {
             return (self.cpu, self.mem);
         }
-        let total = platform::process::cpu_time_secs();
+        let total = platform::system::cpu_time_secs();
         if let Some((t, prev)) = self.last {
             let dt = now.saturating_duration_since(t).as_secs_f64();
             if dt > 0.0 {
@@ -2500,7 +2495,7 @@ impl CpuSampler {
             }
         }
         self.last = Some((now, total));
-        if let Some(footprint) = platform::process::phys_footprint() {
+        if let Some(footprint) = platform::system::memory_footprint() {
             self.mem = footprint as f32 / (1024.0 * 1024.0);
         }
         (self.cpu, self.mem)

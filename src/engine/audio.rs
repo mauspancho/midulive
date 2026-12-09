@@ -715,7 +715,7 @@ impl Mixer {
             .name("midulive-audio".into())
             .spawn(move || {
                 // Un bloque cada 21 ms: QoS interactiva para despertar a tiempo.
-                platform::process::set_thread_qos(platform::process::ThreadQos::UserInteractive);
+                platform::system::set_thread_qos(platform::system::ThreadQos::UserInteractive);
                 let origin = Instant::now();
                 let block_ns = BLOCK_FRAMES as u128 * 1_000_000_000;
                 let boundary = |i: u64| {

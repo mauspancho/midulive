@@ -28,7 +28,7 @@ impl Segmenter {
         if let Err(e) = std::thread::Builder::new()
             .name("midulive-segment".into())
             .spawn(move || {
-                platform::process::set_thread_qos(platform::process::ThreadQos::UserInitiated);
+                platform::system::set_thread_qos(platform::system::ThreadQos::UserInitiated);
                 run(input, out, flag, fast, active)
             })
         {
@@ -57,7 +57,7 @@ fn run(input: Arc<FrameSlot>, output: Arc<MaskedSlot>, stop: Arc<AtomicBool>, fa
         if !active.load(Ordering::Relaxed) {
             continue;
         }
-        objc2::rc::autoreleasepool(|_| {
+        platform::system::with_pool(|| {
             let mask = match segmenter.segment(&frame.0) {
                 Ok(mask) => mask,
                 Err(error) => {

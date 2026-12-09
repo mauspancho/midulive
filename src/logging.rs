@@ -61,7 +61,7 @@ fn log_dir() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("MIDULIVE_LOG_DIR") {
         return Some(PathBuf::from(dir));
     }
-    Some(dirs::home_dir()?.join("Library/Logs/Midulive"))
+    platform::system::log_dir()
 }
 
 /// Ruta del registro, si se pudo abrir.
@@ -119,7 +119,7 @@ pub fn init() {
             let spawned = std::thread::Builder::new()
                 .name("midulive-log".into())
                 .spawn(move || {
-                    platform::process::set_thread_qos(platform::process::ThreadQos::Utility);
+                    platform::system::set_thread_qos(platform::system::ThreadQos::Utility);
                     writer(rx, file)
                 });
             spawned.is_ok().then_some(tx)

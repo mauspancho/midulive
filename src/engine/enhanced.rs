@@ -90,20 +90,15 @@ pub fn request(key: &str, canvases: &[CanvasInfo]) -> Result<Plan> {
 }
 
 fn post_body(key: &str, canvases: &[CanvasInfo]) -> serde_json::Value {
-    let cpu = sysctl_string("machdep.cpu.brand_string").unwrap_or_else(|| "Apple Silicon".into());
-    let total = sysctl_u64("hw.memsize").unwrap_or(0);
-    let free = sysctl_u64("vm.page_free_count").unwrap_or(0).saturating_mul(sysctl_u64("hw.pagesize").unwrap_or(16384));
-    let (os_version_string, release) = objc2::rc::autoreleasepool(|_| {
-        let info = objc2_foundation::NSProcessInfo::processInfo();
-        let version = info.operatingSystemVersion();
-        let release = match version.majorVersion {
-            14 => "Sonoma",
-            15 => "Sequoia",
-            26 => "Tahoe",
-            _ => "unknown",
-        };
-        (info.operatingSystemVersionString().to_string(), release)
-    });
+    let hardware = platform::system::hardware_info();
+    let cpu = if hardware.model.is_empty() { "Apple Silicon".to_string() } else { hardware.model };
+    let release = match platform::system::os_major_version() {
+        14 => "Sonoma",
+        15 => "Sequoia",
+        26 => "Tahoe",
+        _ => "unknown",
+    };
+    let os_version_string = platform::system::os_description();
     json!({
         "service": "IVS",
         "schema_version": "2025-01-25",
@@ -115,12 +110,12 @@ fn post_body(key: &str, canvases: &[CanvasInfo]) -> serde_json::Value {
         },
         "capabilities": {
             "cpu": {
-                "physical_cores": sysctl_u64("hw.physicalcpu").unwrap_or(1),
-                "logical_cores": sysctl_u64("hw.logicalcpu").unwrap_or(1),
+                "physical_cores": hardware.cpu_cores,
+                "logical_cores": hardware.logical_cores,
                 "speed": null,
                 "name": cpu,
             },
-            "memory": { "total": total, "free": free },
+            "memory": { "total": hardware.memory_bytes, "free": hardware.memory_free_bytes },
             "gaming_features": null,
             "system": {
                 "version": os_version_string,
@@ -350,14 +345,6 @@ fn with_config_id(key: &str, user_key: &str, config_id: &str) -> String {
         params.push(&id_param);
     }
     if params.is_empty() { base.to_string() } else { format!("{base}?{}", params.join("&")) }
-}
-
-fn sysctl_string(name: &str) -> Option<String> {
-    platform::process::sysctl_string(name)
-}
-
-fn sysctl_u64(name: &str) -> Option<u64> {
-    platform::process::sysctl_u64(name)
 }
 
 // ---------- Intercalado ----------

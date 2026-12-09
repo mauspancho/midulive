@@ -4,6 +4,8 @@
 //! Backend de reserva para sistemas sin implementación: nunca entra en
 //! pánico, devuelve `None`, vacío o `Err(Unsupported)`.
 
+pub mod system;
+
 #[cfg(test)]
 mod tests {
     #[test]

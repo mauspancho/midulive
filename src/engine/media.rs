@@ -4,7 +4,6 @@
 
 use super::audio::{AudioInput, BLOCK_FRAMES, SAMPLE_RATE};
 use super::capture::FrameSlot;
-use objc2::rc::autoreleasepool;
 use objc2_core_media::CMSampleBuffer;
 use platform::av::{Asset, Reader};
 use platform::cm::{SampleBufferExt, seconds};
@@ -51,7 +50,7 @@ impl VideoPlayer {
         let spawned = std::thread::Builder::new()
             .name("midulive-video".into())
             .spawn(move || {
-                platform::process::set_thread_qos(platform::process::ThreadQos::UserInitiated);
+                platform::system::set_thread_qos(platform::system::ThreadQos::UserInitiated);
                 play(&path, &slot, &ctl, &stop, &active, fps)
             });
         if let Err(e) = spawned {
@@ -128,7 +127,7 @@ fn play(path: &str, slot: &FrameSlot, control: &VideoControl, cancelled: &Atomic
         } else if !with_video && !has_audio {
             wait_inactive(origin, duration, active, cancelled)
         } else {
-            autoreleasepool(|_| match open(&asset, start, with_video) {
+            platform::system::with_pool(|| match open(&asset, start, with_video) {
                 Some(pass) => run_pass(&pass, origin, audio_from, slot, control, cancelled, active, with_video),
                 None => PassEnd::Finished { produced: false },
             })
@@ -260,7 +259,7 @@ fn run_pass(
         }
         // Un pool por vuelta: lo que AVFoundation autolibera al leer muestras se
         // suelta enseguida y no se acumula durante toda la pasada (vídeos largos).
-        let Some(wake) = autoreleasepool(|_| {
+        let Some(wake) = platform::system::with_pool(|| {
             let elapsed = origin.elapsed();
             // Audio: se entrega lo que cae antes de `elapsed + AUDIO_LEAD`.
             let horizon = elapsed + AUDIO_LEAD;

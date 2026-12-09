@@ -216,7 +216,7 @@ impl Drop for CompressionSession {
         } else {
             // Soltada desde un callback de VideoToolbox: drenar aquí esperaría a
             // ese mismo callback. Se cierra en otro hilo cuando termine.
-            crate::macos::process::spawn_detached("midulive-vt-teardown", move || teardown.run());
+            crate::macos::system::spawn_detached("midulive-vt-teardown", move || teardown.run());
         }
     }
 }
