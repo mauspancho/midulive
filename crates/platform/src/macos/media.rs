@@ -181,6 +181,26 @@ pub struct VideoReader {
     audio: Option<Retained<AVAssetReaderOutput>>,
 }
 
+/// Un bloque de audio leído del archivo.
+pub struct AudioChunk(Retained<CMSampleBuffer>);
+
+impl AudioChunk {
+    /// Hora de presentación.
+    pub fn pts(&self) -> Duration {
+        pts(&self.0)
+    }
+
+    /// Número de fotogramas de audio del bloque.
+    pub fn frames(&self) -> usize {
+        self.0.sample_count()
+    }
+
+    /// PCM float32 intercalado, en `into` (se reutiliza su memoria).
+    pub fn copy_into(&self, into: &mut Vec<f32>) {
+        self.0.copy_f32(into);
+    }
+}
+
 fn next(reader: &AVAssetReader, output: &Option<Retained<AVAssetReaderOutput>>) -> Option<Retained<CMSampleBuffer>> {
     // SAFETY: `copyNextSampleBuffer` lanza NSInternalInconsistencyException si el
     // lector ya se canceló o falló; se comprueba antes que sigue en `Reading`.
@@ -202,23 +222,15 @@ impl VideoReader {
     }
 
     /// Siguiente fotograma con su hora de presentación (`None` al acabar o sin
-    /// vídeo). Una muestra sin imagen se salta.
-    pub fn next_video(&self) -> Option<(PixelBuffer, Duration)> {
-        loop {
-            let sample = next(&self.reader, &self.video)?;
-            if let Some(image) = sample.image() {
-                return Some((image, pts(&sample)));
-            }
-        }
+    /// vídeo). La imagen es `None` si la muestra no la trae.
+    pub fn next_video(&self) -> Option<(Option<PixelBuffer>, Duration)> {
+        let sample = next(&self.reader, &self.video)?;
+        Some((sample.image(), pts(&sample)))
     }
 
-    /// Siguiente bloque de audio: deja en `into` el PCM float32 intercalado
-    /// (se reutiliza su memoria) y devuelve su hora de presentación (`None` al
-    /// acabar o sin audio).
-    pub fn next_audio(&self, into: &mut Vec<f32>) -> Option<Duration> {
-        let sample = next(&self.reader, &self.audio)?;
-        sample.copy_f32(into);
-        Some(pts(&sample))
+    /// Siguiente bloque de audio (`None` al acabar o sin audio).
+    pub fn next_audio(&self) -> Option<AudioChunk> {
+        next(&self.reader, &self.audio).map(AudioChunk)
     }
 
     /// Termina la pasada: cancela la lectura si sigue en curso y devuelve el

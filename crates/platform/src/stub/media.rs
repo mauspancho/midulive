@@ -41,16 +41,33 @@ impl VideoReader {
         false
     }
 
-    pub fn next_video(&self) -> Option<(PixelBuffer, Duration)> {
+    pub fn next_video(&self) -> Option<(Option<PixelBuffer>, Duration)> {
         None
     }
 
-    pub fn next_audio(&self, _into: &mut Vec<f32>) -> Option<Duration> {
+    pub fn next_audio(&self) -> Option<AudioChunk> {
         None
     }
 
     pub fn finish(&self) -> Option<String> {
         None
+    }
+}
+
+/// Un bloque de audio (nunca se llega a crear en este sistema).
+pub struct AudioChunk(());
+
+impl AudioChunk {
+    pub fn pts(&self) -> Duration {
+        Duration::ZERO
+    }
+
+    pub fn frames(&self) -> usize {
+        0
+    }
+
+    pub fn copy_into(&self, into: &mut Vec<f32>) {
+        into.clear();
     }
 }
 
@@ -64,7 +81,7 @@ mod tests {
         let reader = VideoReader(());
         assert!(!reader.has_audio() && !reader.has_video());
         assert!(reader.next_video().is_none());
-        assert!(reader.next_audio(&mut Vec::new()).is_none());
+        assert!(reader.next_audio().is_none());
         assert!(reader.finish().is_none());
     }
 }

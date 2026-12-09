@@ -256,17 +256,16 @@ fn run_pass(
             let horizon = elapsed + AUDIO_LEAD;
             while !audio_done {
                 if audio_pos >= audio.len() {
-                    match pass.next_audio(&mut audio) {
-                        Some(pts) => {
-                            audio_at = pts;
-                            // Ya está copiado en `audio`; si se salta, se da por consumido.
-                            audio_pos = audio.len();
+                    match pass.next_audio() {
+                        Some(sample) => {
+                            audio_at = sample.pts();
                             let keep_from = elapsed.saturating_sub(Duration::from_secs_f64(BLOCK_FRAMES as f64 * frame_secs))
                                 .max(audio_from);
-                            let length = ((audio.len() / CHANNELS) as f64 * frame_secs).min(MAX_DURATION_SECS);
+                            let length = (sample.frames() as f64 * frame_secs).min(MAX_DURATION_SECS);
                             if audio_at.saturating_add(Duration::from_secs_f64(length)) <= keep_from {
                                 continue;
                             }
+                            sample.copy_into(&mut audio);
                             audio_pos = 0;
                             if audio_at < keep_from {
                                 let frames = ((keep_from - audio_at).as_secs_f64() / frame_secs) as usize;
@@ -305,6 +304,7 @@ fn run_pass(
                 }
                 next_frame = pass.next_video();
                 if next_frame.as_ref().is_none_or(|(_, next)| *next > origin.elapsed())
+                    && let Some(image) = image
                     && let Some(when) = origin.checked_add(time)
                 {
                     slot.schedule(when, image);
