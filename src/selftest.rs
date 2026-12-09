@@ -226,16 +226,23 @@ pub fn run(args: &[String]) -> i32 {
     // dependen del reloj y de la carga de la máquina.
     let mut chat_shown = std::collections::VecDeque::new();
     if let Some(path) = chat_ms.and(snapshot.as_ref()) {
-        let blank = settled_frame(&engine, preview_canvas, None);
+        let settled = |from: Option<&[u8]>| {
+            let png = settled_frame(&engine, preview_canvas, from);
+            if png.is_none() {
+                eprintln!("FALLO: el preview no se estabilizó");
+            }
+            png
+        };
+        let Some(blank) = settled(None) else { return 1 };
         chat_shown.push_back(test_chat_message(1));
         engine.set_chat_messages(chat_shown.iter().cloned().collect());
-        let first = settled_frame(&engine, preview_canvas, blank.as_deref());
-        save_png_bytes(first.as_deref(), &path.replace(".png", "-antes.png"));
+        let Some(first) = settled(Some(&blank)) else { return 1 };
+        save_png_bytes(&first, &path.replace(".png", "-antes.png"));
         // Entran cinco más de golpe: el estado final es fijo, no depende de los tiempos.
         chat_shown.extend((2..=6).map(test_chat_message));
         engine.set_chat_messages(chat_shown.iter().cloned().collect());
-        let last = settled_frame(&engine, preview_canvas, first.as_deref());
-        save_png_bytes(last.as_deref(), path);
+        let Some(last) = settled(Some(&first)) else { return 1 };
+        save_png_bytes(&last, path);
     }
     if let Some(ms) = chat_ms.filter(|ms| *ms > 0) {
         let engine = engine.clone();
@@ -377,11 +384,12 @@ fn test_chat_message(key: u64) -> crate::config::ChatMessage {
 
 /// Espera a que el preview cambie respecto a `from` (si lo hay) y deje de moverse: un
 /// segundo seguido con el mismo frame, más que lo que tarda la entrada de los mensajes.
-/// Devuelve el PNG de ese frame. Sin cambio en 20 s, devuelve el último que vio.
+/// Devuelve el PNG de ese frame, o None si en 20 s no hubo frame, cambio o calma.
 fn settled_frame(engine: &Engine, canvas: crate::config::Canvas, from: Option<&[u8]>) -> Option<Vec<u8>> {
     let path = std::env::temp_dir().join(format!("midulive-selftest-{}.png", std::process::id()));
     let mut last: Option<Vec<u8>> = None;
     let mut stable = 0;
+    let mut settled = None;
     for _ in 0..200 {
         engine.preview_seen();
         std::thread::sleep(Duration::from_millis(100));
@@ -390,21 +398,21 @@ fn settled_frame(engine: &Engine, canvas: crate::config::Canvas, from: Option<&[
         let Some(png) = ok.then(|| std::fs::read(&path).ok()).flatten() else { continue };
         stable = if last.as_deref() == Some(&png) { stable + 1 } else { 0 };
         let changed = from.is_none_or(|from| from != png.as_slice());
-        last = Some(png);
         if changed && stable >= 10 {
+            settled = Some(png);
             break;
         }
+        last = Some(png);
     }
     let _ = std::fs::remove_file(&path);
-    last
+    settled
 }
 
 /// Guarda un PNG ya codificado (el de `settled_frame`).
-fn save_png_bytes(png: Option<&[u8]>, path: &str) {
-    match png.map(|png| std::fs::write(path, png)) {
-        Some(Ok(())) => println!("PNG {path}"),
-        Some(Err(e)) => eprintln!("no se pudo guardar {path}: {e}"),
-        None => eprintln!("sin frame para {path}"),
+fn save_png_bytes(png: &[u8], path: &str) {
+    match std::fs::write(path, png) {
+        Ok(()) => println!("PNG {path}"),
+        Err(e) => eprintln!("no se pudo guardar {path}: {e}"),
     }
 }
 
