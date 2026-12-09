@@ -13,12 +13,13 @@ pub mod ci;
 pub mod cm;
 pub mod consts;
 pub mod encode;
+pub mod exec;
 pub mod frame;
 pub mod input;
 pub mod metal;
+pub mod segment;
 pub mod system;
 pub mod text;
-pub mod vision;
 pub mod vt;
 pub mod web;
 

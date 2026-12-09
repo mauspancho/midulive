@@ -44,7 +44,6 @@ use objc2_metal::{
     MTLSamplerState, MTLStoreAction, MTLTexture, MTLTextureDescriptor, MTLTextureUsage,
     MTLViewport,
 };
-use dispatch2::{DispatchQueue, DispatchRetained};
 use std::collections::HashMap;
 
 const SHADERS: &str = r#"
@@ -1042,8 +1041,8 @@ impl Compositor {
     /// coma frames del directo. Mientras tanto no se dibuja (aparece unos
     /// frames después) y `waiting_for_images` pide seguir componiendo.
     fn file_image(&mut self, source: &Source, path: &str) -> Option<std::rc::Rc<Raster>> {
-        static IMAGE_QUEUE: std::sync::LazyLock<DispatchRetained<DispatchQueue>> =
-            std::sync::LazyLock::new(|| DispatchQueue::new("dev.midu.midulive.images", None));
+        static IMAGE_QUEUE: std::sync::LazyLock<platform::exec::SerialQueue> =
+            std::sync::LazyLock::new(|| platform::exec::SerialQueue::new("dev.midu.midulive.images"));
         let mut cache = self.cache.borrow_mut();
         let mut finished = false;
         let out = 'lookup: {
@@ -1068,7 +1067,7 @@ impl Compositor {
             entries.clear();
             let (tx, rx) = std::sync::mpsc::sync_channel(1);
             let path = path.to_string();
-            IMAGE_QUEUE.exec_async(move || {
+            IMAGE_QUEUE.run(move || {
                 let buffer = platform::system::with_pool(|| {
                     let device = MTLCreateSystemDefaultDevice()?;
                     rasterize_on(&device, load_image(&path)?)

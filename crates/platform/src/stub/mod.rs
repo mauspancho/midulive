@@ -6,9 +6,12 @@
 
 pub mod capture;
 pub mod encode;
+pub mod exec;
 pub mod frame;
 pub mod media;
+pub mod segment;
 pub mod system;
+pub mod web;
 
 #[cfg(test)]
 mod tests {

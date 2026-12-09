@@ -10,9 +10,7 @@
 use super::capture::FrameSlot;
 use super::sys::{BufferPool, ColorMatrix, PixelBuffer, PixelFormat};
 use crate::config::BrowserSource;
-use dispatch2::{DispatchQoS, DispatchQueue, GlobalQueueIdentifier};
-use objc2::MainThreadMarker;
-use objc2_core_graphics::CGImage;
+use platform::exec::{MainThread, Qos, run_on_main, spawn_on_background};
 use platform::web::WebPage;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -84,9 +82,9 @@ impl BrowserCapture {
         let mut health = PageHealth::new(drawn.clone());
         let (first_source, first_slot, first_health, first_stop) =
             (source.clone(), slot.clone(), health.clone(), stop.clone());
-        DispatchQueue::main().exec_async(move || {
+        run_on_main(move |main| {
             if !first_stop.load(Ordering::Relaxed) {
-                open_page(id, &first_source, first_slot, first_health);
+                open_page(main, id, &first_source, first_slot, first_health);
             }
         });
 
@@ -114,7 +112,7 @@ impl BrowserCapture {
                 let consuming = active.load(Ordering::Relaxed);
                 if consuming != awake {
                     awake = consuming;
-                    DispatchQueue::main().exec_async(move || set_page_awake(id, consuming));
+                    run_on_main(move |_| set_page_awake(id, consuming));
                 }
                 let now = Instant::now();
                 if !consuming {
@@ -153,13 +151,13 @@ impl BrowserCapture {
                     let fresh = PageHealth::new(drawn.clone());
                     health = fresh.clone();
                     let (source, slot, stop) = (page_source.clone(), slot.clone(), stop_ticker.clone());
-                    DispatchQueue::main().exec_async(move || {
+                    run_on_main(move |main| {
                         if stop.load(Ordering::Relaxed) {
                             close_page(id);
                             return;
                         }
                         close_page(id);
-                        open_page(id, &source, slot, fresh);
+                        open_page(main, id, &source, slot, fresh);
                     });
                     continue;
                 }
@@ -180,7 +178,7 @@ impl BrowserCapture {
                 }
                 requested_at = now;
                 let busy = health.busy.clone();
-                DispatchQueue::main().exec_async(move || snapshot(id, busy));
+                run_on_main(move |_| snapshot(id, busy));
             }
         });
         if let Err(e) = spawned {
@@ -194,7 +192,7 @@ impl Drop for BrowserCapture {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
         let id = self.id;
-        DispatchQueue::main().exec_async(move || close_page(id));
+        run_on_main(move |_| close_page(id));
     }
 }
 
@@ -214,8 +212,7 @@ fn css_script(css: &str) -> String {
     )
 }
 
-fn open_page(id: u64, source: &BrowserSource, slot: Arc<FrameSlot>, health: PageHealth) {
-    let Some(mtm) = MainThreadMarker::new() else { return };
+fn open_page(main: MainThread, id: u64, source: &BrowserSource, slot: Arc<FrameSlot>, health: PageHealth) {
     let Some(url) = source.resolved_url() else { return };
     let (w, h) = (source.width.clamp(16, 4096) as f64, source.height.clamp(16, 4096) as f64);
     let size = (w as usize, h as usize);
@@ -227,7 +224,7 @@ fn open_page(id: u64, source: &BrowserSource, slot: Arc<FrameSlot>, health: Page
     let alive_cb = alive.clone();
     let terminated_out = Arc::new(Mutex::new(None::<Arc<AtomicBool>>));
     let terminated_cb = terminated_out.clone();
-    let page = WebPage::open(mtm, (w, h), script.as_deref(), move |cg| {
+    let opened = WebPage::open(main, (w, h), script.as_deref(), move |snapshot| {
         if !alive_cb.load(Ordering::Acquire) {
             return;
         }
@@ -240,7 +237,7 @@ fn open_page(id: u64, source: &BrowserSource, slot: Arc<FrameSlot>, health: Page
             busy.store(false, Ordering::Release);
             return;
         };
-        let Some(cg) = cg else {
+        let Some(snapshot) = snapshot else {
             failures.fetch_add(1, Ordering::Relaxed);
             busy.store(false, Ordering::Release);
             return;
@@ -249,26 +246,32 @@ fn open_page(id: u64, source: &BrowserSource, slot: Arc<FrameSlot>, health: Page
         drawn.fetch_add(1, Ordering::Relaxed);
         // Volcar y comparar la imagen, fuera del hilo principal (el de la interfaz).
         let (slot, last, busy, alive) = (slot.clone(), last.clone(), busy.clone(), alive_cb.clone());
-        DispatchQueue::global_queue(GlobalQueueIdentifier::QualityOfService(DispatchQoS::UserInitiated))
-            .exec_async(move || {
-                platform::system::with_pool(|| {
-                    if alive.load(Ordering::Acquire)
-                        && let Some(frame) = draw(&cg, &pool)
+        spawn_on_background(Qos::UserInitiated, move || {
+            platform::system::with_pool(|| {
+                if alive.load(Ordering::Acquire)
+                    && let Some(frame) = snapshot.render_into(&pool)
+                {
+                    // Una página quieta da la misma imagen: no se publica y el
+                    // compositor no recompone ni repinta el preview por ella.
+                    let mut last = last.lock();
+                    if !last.as_ref().is_some_and(|previous| same_pixels(previous, &frame, size))
+                        && alive.load(Ordering::Acquire)
                     {
-                        // Una página quieta da la misma imagen: no se publica y el
-                        // compositor no recompone ni repinta el preview por ella.
-                        let mut last = last.lock();
-                        if !last.as_ref().is_some_and(|previous| same_pixels(previous, &frame, size))
-                            && alive.load(Ordering::Acquire)
-                        {
-                            *last = Some(frame.clone());
-                            slot.publish(frame);
-                        }
+                        *last = Some(frame.clone());
+                        slot.publish(frame);
                     }
-                    busy.store(false, Ordering::Release);
-                });
+                }
+                busy.store(false, Ordering::Release);
             });
+        });
     });
+    let page = match opened {
+        Ok(page) => page,
+        Err(e) => {
+            log::warn!("No se pudo abrir la fuente de navegador de {}: {e}", host_of(&url));
+            return;
+        }
+    };
     *terminated_out.lock() = Some(page.terminated_flag());
     if !page.load(&url) {
         log::warn!("URL no válida en una fuente de navegador: {url}");
@@ -305,17 +308,6 @@ fn snapshot(id: u64, busy: Arc<AtomicBool>) {
         }
         page.snapshot();
     });
-}
-
-/// Vuelca la instantánea en un buffer BGRA premultiplicado con IOSurface.
-fn draw(cg: &CGImage, pool: &BufferPool) -> Option<PixelBuffer> {
-    let mut buffer = pool.next_mut()?;
-    // WebKit entrega sRGB: en un contexto sRGB se copia sin convertir el color
-    // (con DeviceRGB, CoreGraphics convertía cada píxel para dar lo mismo).
-    // Copia (sin mezclar): la instantánea cubre todo el buffer, así que no
-    // hace falta borrar antes lo que quedara del frame anterior del pool.
-    let color_space = platform::cg::srgb()?;
-    buffer.draw_image(cg, &color_space).then(|| buffer.into_shared())
 }
 
 /// ¿Los dos buffers (BGRA del mismo pool) tienen los mismos píxeles?

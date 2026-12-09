@@ -4,8 +4,7 @@ use crate::macos::frame::PixelBuffer;
 use objc2::AnyThread;
 use objc2_core_foundation::Type;
 use objc2::rc::Retained;
-use objc2_core_video::CVPixelBuffer;
-use objc2_foundation::{NSArray, NSError};
+use objc2_foundation::NSArray;
 use objc2_vision::{
     VNGeneratePersonSegmentationRequest, VNGeneratePersonSegmentationRequestQualityLevel, VNRequest,
     VNSequenceRequestHandler,
@@ -39,13 +38,16 @@ impl PersonSegmenter {
         })
     }
 
-    /// Máscara (OneComponent8) de la persona en `frame`.
-    pub fn segment(&self, frame: &CVPixelBuffer) -> Result<Option<PixelBuffer>, Retained<NSError>> {
+    /// Máscara (OneComponent8) de la persona en `frame`. El error es el texto
+    /// que da Vision.
+    pub fn segment(&self, frame: &PixelBuffer) -> Result<Option<PixelBuffer>, String> {
         objc2::rc::autoreleasepool(|_| {
             // SAFETY: el buffer es válido mientras dura la llamada; petición y
             // manejador sólo se usan en este hilo.
             unsafe {
-                self.handler.performRequests_onCVPixelBuffer_error(&self.requests, frame)?;
+                self.handler
+                    .performRequests_onCVPixelBuffer_error(&self.requests, frame.as_cv())
+                    .map_err(|error| error.localizedDescription().to_string())?;
                 Ok(self
                     .request
                     .results()

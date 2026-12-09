@@ -10,7 +10,6 @@ use crate::config::{ChatBackground, ChatFeed, Platform};
 use crate::i18n::{is_english, tr};
 use platform::cg::Bitmap;
 use platform::consts::NSFontDescriptorSystemDesignMonospaced;
-use dispatch2::{DispatchQoS, GlobalQueueIdentifier};
 use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -134,7 +133,7 @@ impl Feed {
         }
         let (tx, rx) = sync_channel(1);
         self.job = Some(rx);
-        DispatchQueue::global_queue(GlobalQueueIdentifier::QualityOfService(DispatchQoS::Utility)).exec_async(move || {
+        platform::exec::spawn_on_background(platform::exec::Qos::Utility, move || {
             let _ = tx.send(platform::system::with_pool(|| build(style, size, &messages, live, shown, rows)));
         });
     }

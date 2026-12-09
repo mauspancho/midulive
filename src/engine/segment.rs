@@ -5,7 +5,7 @@
 
 use super::capture::{FrameSlot, MaskedSlot};
 use super::sys::{BufferPool, ColorMatrix, PixelBuffer, PixelFormat};
-use platform::vision::PersonSegmenter;
+use platform::segment::PersonSegmenter;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -57,12 +57,12 @@ fn run(input: Arc<FrameSlot>, output: Arc<MaskedSlot>, stop: Arc<AtomicBool>, fa
             continue;
         }
         platform::system::with_pool(|| {
-            let mask = match segmenter.segment(frame.as_cv()) {
+            let mask = match segmenter.segment(&frame) {
                 Ok(mask) => mask,
                 Err(error) => {
                     if !warned {
                         warned = true;
-                        log::warn!("Vision no pudo segmentar el frame: {}", error.localizedDescription());
+                        log::warn!("Vision no pudo segmentar el frame: {error}");
                     }
                     return;
                 }
@@ -298,5 +298,15 @@ mod tests {
         let (mut value, mut luma) = (vec![0.0], vec![50]);
         smooth(&mut value, &mut luma, &[255], Some(&[54]));
         assert!((value[0] - STILL_WEIGHT).abs() < 1e-6);
+    }
+
+    /// Vision devuelve una máscara de un componente de 8 bits para un frame BGRA.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn person_mask_is_one_component_8() {
+        let pool = BufferPool::new(256, 256, PixelFormat::Bgra8, ColorMatrix::Bt709).unwrap();
+        let frame = pool.next_mut().unwrap().into_shared();
+        let mask = PersonSegmenter::new(true).segment(&frame).unwrap().expect("sin observación");
+        assert_eq!(mask.pixel_format(), Some(PixelFormat::OneComponent8));
     }
 }
