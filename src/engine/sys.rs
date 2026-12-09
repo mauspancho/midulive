@@ -1,6 +1,5 @@
 //! Utilidades comunes sobre CoreFoundation / CoreVideo.
 
-pub use platform::cf::{as_cfdict, dict, set_bool};
 pub use platform::frame::{BufferPool, ColorMatrix, PixelBuffer, PixelFormat};
 
 /// Rejilla común de presentación. Calcula cada límite desde el origen para que

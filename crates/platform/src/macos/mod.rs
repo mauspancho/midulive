@@ -12,6 +12,7 @@ pub mod cg;
 pub mod ci;
 pub mod cm;
 pub mod consts;
+pub mod encode;
 pub mod frame;
 pub mod input;
 pub mod metal;

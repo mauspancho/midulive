@@ -556,7 +556,7 @@ fn soft_clip(s: f32) -> f32 {
 
 // ---------- AAC ----------
 
-pub use platform::aac::AacEncoder;
+pub use platform::encode::AacEncoder;
 
 /// Codificador AAC-LC a `rate` Hz para bloques de `BLOCK_FRAMES` frames estéreo a 48 kHz.
 fn aac_encoder(rate: u32, bitrate_kbps: u32) -> Result<AacEncoder> {

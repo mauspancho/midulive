@@ -10,6 +10,7 @@ publish = false
 name = "platform"
 
 [dependencies]
+bytes = "1.12.1"
 log = "0.4.35"
 
 [target.'cfg(target_os = "macos")'.dependencies]
