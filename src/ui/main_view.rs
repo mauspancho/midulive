@@ -2478,7 +2478,11 @@ impl Render for PreviewView {
                             move |_, rects, window, cx| {
                                 for (canvas, rect) in &rects {
                                     if let Some((_, frame)) = frames.iter().find(|(c, _)| c == canvas) {
-                                        window.paint_surface(*rect, frame.to_cv());
+                                        // La superficie nativa de GPUI sólo existe en macOS.
+                                        #[cfg(target_os = "macos")]
+                                        window.paint_surface(*rect, frame.gpui_surface());
+                                        #[cfg(not(target_os = "macos"))]
+                                        let _ = (rect, frame);
                                     }
                                 }
                                 if rects.len() > 1 {
@@ -2490,6 +2494,20 @@ impl Render for PreviewView {
                         )
                         .absolute()
                         .size_full()
+                    })
+                    .when(!empty && cfg!(not(target_os = "macos")), |el| {
+                        el.child(
+                            v_flex()
+                                .absolute()
+                                .size_full()
+                                .items_center()
+                                .justify_center()
+                                .text_color(muted)
+                                .child(div().text_sm().child(tr(
+                                    "Vista previa no disponible en este sistema",
+                                    "Preview not available on this system",
+                                ))),
+                        )
                     })
                     .when(empty, |el| {
                         el.child(

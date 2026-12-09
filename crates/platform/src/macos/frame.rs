@@ -84,15 +84,9 @@ impl PixelBuffer {
         CVPixelBufferGetPixelFormatType(&self.0)
     }
 
-    /// TEMPORAL: acceso al `CVPixelBuffer` para el compositor, el codificador y
-    /// la vista, que aún hablan con CoreVideo/Metal directamente. Las tareas 4,
-    /// 7, 9 y 10 eliminan sus usos.
-    pub fn as_cv(&self) -> &CVPixelBuffer {
-        &self.0
-    }
-
-    /// TEMPORAL: igual que `as_cv`, pero con una referencia retenida propia.
-    pub fn to_cv(&self) -> CFRetained<CVPixelBuffer> {
+    /// Superficie para `paint_surface` de GPUI (sólo macOS): una referencia
+    /// retenida propia al `CVPixelBuffer`.
+    pub fn gpui_surface(&self) -> CFRetained<CVPixelBuffer> {
         self.0.clone()
     }
 

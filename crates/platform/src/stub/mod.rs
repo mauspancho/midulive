@@ -9,6 +9,7 @@ pub mod draw;
 pub mod encode;
 pub mod exec;
 pub mod frame;
+pub mod input;
 pub mod media;
 pub mod render;
 pub mod segment;

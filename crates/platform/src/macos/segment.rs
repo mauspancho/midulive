@@ -46,7 +46,7 @@ impl PersonSegmenter {
             // manejador sólo se usan en este hilo.
             unsafe {
                 self.handler
-                    .performRequests_onCVPixelBuffer_error(&self.requests, frame.as_cv())
+                    .performRequests_onCVPixelBuffer_error(&self.requests, &frame.0)
                     .map_err(|error| error.localizedDescription().to_string())?;
                 Ok(self
                     .request

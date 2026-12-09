@@ -129,8 +129,8 @@ fn panel_body(main: &Entity<MainView>, cx: &App) -> Div {
                 .text_xs()
                 .text_color(theme.muted_foreground)
                 .child(tr(
-                    "Captura, composición, preview y codificación comparten buffers de GPU (IOSurface): el vídeo no pasa por la CPU mientras todo esté en verde.",
-                    "Capture, compositing, preview and encoding share GPU buffers (IOSurface): video never goes through the CPU while everything is green.",
+                    "Captura, composición, preview y codificación usan buffers de GPU compartidos: el vídeo no pasa por la CPU mientras todo esté en verde.",
+                    "Capture, compositing, preview and encoding use shared GPU buffers: video never goes through the CPU while everything is green.",
                 )),
         )
 }

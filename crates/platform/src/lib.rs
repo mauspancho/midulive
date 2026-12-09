@@ -17,7 +17,7 @@
 
 mod types;
 pub use types::{MediaError, Unsupported, VideoGeometry};
-pub use backend::{capture, draw, encode, exec, frame, media, render, segment, system, web};
+pub use backend::{capture, draw, encode, exec, frame, input, media, render, segment, system, web};
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -33,10 +33,3 @@ use stub as backend;
 #[allow(dead_code)]
 #[path = "stub/mod.rs"]
 mod stub_on_host;
-
-// Rutas actuales que usa la app; las tareas siguientes las sustituyen por
-// módulos neutrales.
-#[cfg(target_os = "macos")]
-pub use backend::{
-    cf, input,
-};

@@ -674,8 +674,8 @@ impl Renderer {
     }
 
     fn plane_texture(&mut self, buffer: &PixelBuffer, plane: usize, format: MTLPixelFormat, usage: MTLTextureUsage) -> Option<Texture> {
-        let width = CVPixelBufferGetWidthOfPlane(buffer.as_cv(), plane);
-        let height = CVPixelBufferGetHeightOfPlane(buffer.as_cv(), plane);
+        let width = CVPixelBufferGetWidthOfPlane(&buffer.0, plane);
+        let height = CVPixelBufferGetHeightOfPlane(&buffer.0, plane);
         // Los buffers no planares (BGRA) devuelven 0 en las consultas por plano.
         let (width, height) = if width == 0 { (buffer.width(), buffer.height()) } else { (width, height) };
         if let Some(cache) = &self.tex_cache
@@ -697,7 +697,7 @@ impl Renderer {
         height: usize,
         usage: MTLTextureUsage,
     ) -> Option<Texture> {
-        let surface = CVPixelBufferGetIOSurface(Some(buffer.as_cv()))?;
+        let surface = CVPixelBufferGetIOSurface(Some(&buffer.0))?;
         let layout = (format, width, height, usage);
         let descriptor = if let Some((_, hit)) = self.descriptors.iter().find(|(key, _)| *key == layout) {
             hit
