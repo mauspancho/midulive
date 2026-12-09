@@ -16,8 +16,8 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 mod types;
-pub use types::Unsupported;
-pub use backend::{capture, encode, frame, system};
+pub use types::{MediaError, Unsupported, VideoGeometry};
+pub use backend::{capture, encode, frame, media, system};
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -38,5 +38,5 @@ mod stub_on_host;
 // módulos neutrales.
 #[cfg(target_os = "macos")]
 pub use backend::{
-    av, cf, cg, ci, cm, consts, input, metal, text, vision, web,
+    cf, cg, ci, consts, input, metal, text, vision, web,
 };

@@ -335,3 +335,31 @@ pub trait SampleHandler: Send + Sync + 'static {
     fn video_idle(&self);
     fn audio(&self, block: AudioBlock<'_>);
 }
+
+/// Tamaño mostrado (ya girado) y giro en grados (0, 90, 180 o 270) de un vídeo.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VideoGeometry {
+    pub width: f64,
+    pub height: f64,
+    pub rotation_degrees: i32,
+}
+
+/// Fallo al abrir o leer un archivo de vídeo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MediaError {
+    /// Este sistema no lee archivos de vídeo.
+    Unsupported,
+    /// El sistema no pudo abrirlo; explica el motivo.
+    Open(String),
+}
+
+impl fmt::Display for MediaError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unsupported => fmt::Display::fmt(&Unsupported, f),
+            Self::Open(reason) => f.write_str(reason),
+        }
+    }
+}
+
+impl std::error::Error for MediaError {}

@@ -73,10 +73,9 @@ impl Machine for System {
             return None;
         }
         platform::system::with_pool(|| {
-            let (size, turn) = platform::av::Asset::open(path).video_geometry()?;
-            // Vídeos grabados en vertical: la transformación gira 90°.
-            let rotated = turn.b.abs() > 0.5 && turn.c.abs() > 0.5;
-            let (w, h) = if rotated { (size.height, size.width) } else { (size.width, size.height) };
+            // El tamaño ya viene girado (vídeos grabados en vertical).
+            let geometry = platform::media::VideoFile::open(path).ok()?.geometry()?;
+            let (w, h) = (geometry.width, geometry.height);
             (w > 0.0 && h > 0.0).then_some((w as f32, h as f32))
         })
     }

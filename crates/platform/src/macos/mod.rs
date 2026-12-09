@@ -5,7 +5,7 @@
 //! VideoToolbox, ScreenCaptureKit…) detrás de APIs seguras.
 
 pub mod aac;
-pub mod av;
+pub mod media;
 pub mod capture;
 pub mod cf;
 pub mod cg;

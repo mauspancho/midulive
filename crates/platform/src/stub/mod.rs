@@ -7,6 +7,7 @@
 pub mod capture;
 pub mod encode;
 pub mod frame;
+pub mod media;
 pub mod system;
 
 #[cfg(test)]
