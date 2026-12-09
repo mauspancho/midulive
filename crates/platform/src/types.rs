@@ -3,7 +3,9 @@
 // section 7 of the license (attribution, trademarks): see NOTICE.md.
 //! Tipos neutrales compartidos por todos los backends.
 
+use crate::frame::PixelBuffer;
 use std::fmt;
+use std::time::Instant;
 
 /// La operación no está disponible en este sistema operativo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -194,3 +196,142 @@ impl fmt::Display for EncodeError {
 }
 
 impl std::error::Error for EncodeError {}
+
+// ---------- Captura ----------
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct DisplayInfo {
+    pub id: u32,
+    /// Vacío si el sistema no lo da.
+    pub uuid: String,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct WindowInfo {
+    pub id: u32,
+    pub title: String,
+    pub app: String,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeviceInfo {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ShareableContent {
+    pub displays: Vec<DisplayInfo>,
+    pub windows: Vec<WindowInfo>,
+}
+
+/// Pantalla capturable.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShareDisplay {
+    pub id: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Ventana capturable, con lo necesario para filtrarla.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShareWindow {
+    pub id: u32,
+    pub title: String,
+    /// Nombre y PID de la aplicación (si se conoce).
+    pub app: Option<(String, i32)>,
+    pub layer: isize,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// Qué capturar.
+#[derive(Clone, Debug)]
+pub enum StreamTarget {
+    Display { id: u32, cursor: bool },
+    Window(u32),
+    /// Sólo audio del sistema (vídeo mínimo descartado).
+    SystemAudio,
+}
+
+/// Intervalo entre frames como fracción exacta: `value / timescale` segundos.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FrameInterval {
+    pub value: i64,
+    pub timescale: i32,
+}
+
+/// Ajustes de una captura de pantalla.
+#[derive(Clone, Copy, Debug)]
+pub struct StreamOptions {
+    /// Tamaño del lienzo: la captura nunca es mayor.
+    pub canvas: (f64, f64),
+    /// Intervalo mínimo entre frames.
+    pub interval: FrameInterval,
+    /// Frames por segundo cuando se usan los frames (el intervalo puede ser
+    /// más lento al crearla y acelerarse después con `set_frame_interval`).
+    pub max_fps: u32,
+    pub pixel_format: PixelFormat,
+    /// Con audio: frecuencia de muestreo (estéreo).
+    pub audio_rate: Option<u32>,
+    /// Sólo la pantalla pedida: sin ella no se captura otra (al reabrir una
+    /// captura en directo, cambiar de pantalla podría enseñar otra cosa).
+    pub exact_display: bool,
+}
+
+/// Por qué se detuvo una captura de pantalla sin que la app lo pidiera.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StopReason {
+    /// El usuario la paró desde el sistema (p. ej. la barra de menús).
+    User,
+    /// Otra causa, con el código del sistema.
+    System(i64),
+}
+
+/// Permiso de cámara o micrófono.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Permission {
+    Authorized,
+    NotDetermined,
+    Denied,
+}
+
+/// Muestras de audio PCM, prestadas mientras dura la llamada.
+pub enum AudioSamples<'a> {
+    /// Float32 en dos planos (izquierda, derecha).
+    F32Planar { left: &'a [f32], right: &'a [f32] },
+    /// Float32 intercalado con `channels` canales.
+    F32Interleaved { data: &'a [f32], channels: usize },
+    /// Int16 intercalado con `channels` canales.
+    I16Interleaved { data: &'a [i16], channels: usize },
+    /// Llegó un bloque pero sin nada que leer (sin formato, vacío o no admitido).
+    Empty,
+    /// No se pudo leer el bloque (código del sistema, tamaño pedido).
+    Unreadable { status: i32, needed: usize },
+}
+
+/// Bloque de audio capturado.
+pub struct AudioBlock<'a> {
+    pub samples: AudioSamples<'a>,
+    /// Muestras por canal.
+    pub frames: usize,
+    /// Frecuencia de muestreo (0 si no la declara).
+    pub rate: u32,
+    /// Instante en que debe sonar.
+    pub at: Instant,
+}
+
+/// Recibe las muestras de una captura (en la cola de la captura). Lo
+/// implementa la app; el backend se lo entrega sin dejar escapar pánicos.
+pub trait SampleHandler: Send + Sync + 'static {
+    /// Un frame con imagen y el instante en que debe presentarse.
+    fn video(&self, frame: PixelBuffer, at: Instant);
+    /// Llamada de vídeo sin imagen (con la pantalla quieta, ScreenCaptureKit
+    /// sigue llamando a cada intervalo): sólo indica que la captura vive.
+    fn video_idle(&self);
+    fn audio(&self, block: AudioBlock<'_>);
+}

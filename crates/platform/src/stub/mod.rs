@@ -4,6 +4,7 @@
 //! Backend de reserva para sistemas sin implementación: nunca entra en
 //! pánico, devuelve `None`, vacío o `Err(Unsupported)`.
 
+pub mod capture;
 pub mod encode;
 pub mod frame;
 pub mod system;

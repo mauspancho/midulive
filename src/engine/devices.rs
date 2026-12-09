@@ -5,17 +5,16 @@ use super::audio::{AudioInput, SAMPLE_RATE};
 use super::capture::FrameSlot;
 use super::sys::PixelFormat;
 use crate::config::VideoSettings;
-use objc2::MainThreadMarker;
-use objc2_app_kit::NSScreen;
-use objc2_core_graphics::{CGMainDisplayID, CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess};
-use objc2_core_media::{CMClock, CMSampleBuffer, CMTime, CMTimeFlags};
-use objc2_foundation::{NSNumber, NSString};
 use parking_lot::Mutex;
 use platform::capture::{
-    CaptureSession, Permission, SampleHandler, ScreenStream, Shareable, StreamOptions, StreamTarget,
+    AudioBlock, AudioSamples, CaptureSession, FrameInterval, Permission, SampleHandler, ScreenStream, Shareable,
+    StopReason, StreamOptions, StreamTarget,
 };
-use platform::cm::{AudioPcm, Pcm, SampleBufferExt, host_age_secs, seconds};
-use std::collections::HashMap;
+pub use platform::capture::{
+    DeviceInfo, DisplayInfo, ShareableContent, WindowInfo, display_names, main_display_id, request_screen_permission,
+    screen_permission,
+};
+use platform::frame::PixelBuffer;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -45,29 +44,6 @@ fn fault_after(name: &str) -> Option<Duration> {
 /// La primera vez que se pregunta por el fallo `name` (si está configurado).
 fn take_fault(name: &str, once: &AtomicBool) -> Option<Duration> {
     fault_after(name).filter(|_| !once.swap(true, Ordering::Relaxed))
-}
-
-/// Margen compartido para absorber variaciones en la entrega de ambas pistas.
-const CAPTURE_PLAYOUT: Duration = Duration::from_millis(50);
-
-fn capture_presentation(sample: &CMSampleBuffer, clock: Option<&CMClock>) -> Instant {
-    let now = Instant::now();
-    let duration = seconds(sample.duration_time());
-    let duration = if (0.0..1.0).contains(&duration) { Duration::from_secs_f64(duration) } else { Duration::ZERO };
-    let arrival = now.checked_sub(duration).unwrap_or(now);
-    let Some(clock) = clock else { return arrival + CAPTURE_PLAYOUT };
-    let age = host_age_secs(sample.pts(), clock);
-    if !(-0.1..5.0).contains(&age) {
-        return arrival + CAPTURE_PLAYOUT;
-    }
-    capture_deadline(now, age, arrival)
-}
-
-fn capture_deadline(received: Instant, age_secs: f64, earliest: Instant) -> Instant {
-    let delta = Duration::from_secs_f64(age_secs.abs());
-    let captured = if age_secs >= 0.0 { received.checked_sub(delta).unwrap_or(received) } else { received + delta };
-    // Un dispositivo que entrega bloques muy tarde debe seguir siendo audible.
-    (captured + CAPTURE_PLAYOUT).max(earliest)
 }
 
 /// Huecos de silencio que se repiten al compás del búfer del dispositivo de salida.
@@ -141,16 +117,14 @@ struct ScreenHealth {
 }
 
 impl ScreenHealth {
-    fn check_audio(&self, sample: &CMSampleBuffer) {
-        let _ = sample.audio_pcm(|pcm| {
-            let Pcm::F32Planar(left, right) = pcm.data else { return };
-            if left.iter().chain(right).any(|s| *s != 0.0) {
-                self.heard.store(super::sys::now_ns(), Ordering::Relaxed);
-            }
-            if self.gaps.lock().push(left) {
-                self.torn.store(true, Ordering::Relaxed);
-            }
-        });
+    fn check_audio(&self, block: &AudioBlock<'_>) {
+        let AudioSamples::F32Planar { left, right } = block.samples else { return };
+        if left.iter().chain(right).any(|s| *s != 0.0) {
+            self.heard.store(super::sys::now_ns(), Ordering::Relaxed);
+        }
+        if self.gaps.lock().push(left) {
+            self.torn.store(true, Ordering::Relaxed);
+        }
     }
 }
 
@@ -182,26 +156,33 @@ impl Sink {
 }
 
 impl SampleHandler for Sink {
-    fn video(&self, sample: &CMSampleBuffer, clock: Option<&CMClock>) {
+    fn video(&self, frame: PixelBuffer, at: Instant) {
         let Some(slot) = &self.slot else { return };
         if self.stalled() {
             return;
         }
         self.mark_alive();
-        // Los frames "idle" de ScreenCaptureKit no traen imagen: se ignoran.
-        let image = sample.image();
         if debug_capture() {
-            eprintln!("[captura] muestra de vídeo, con imagen: {}", image.is_some());
+            eprintln!("[captura] muestra de vídeo, con imagen: true");
         }
-        if let Some(image) = image {
-            if let Some(seen) = &self.seen {
-                seen.store(super::sys::now_ns(), Ordering::Relaxed);
-            }
-            slot.schedule(capture_presentation(sample, clock), image);
+        if let Some(seen) = &self.seen {
+            seen.store(super::sys::now_ns(), Ordering::Relaxed);
+        }
+        slot.schedule(at, frame);
+    }
+
+    // Los frames "idle" de ScreenCaptureKit no traen imagen: sólo cuentan como vida.
+    fn video_idle(&self) {
+        if self.slot.is_none() || self.stalled() {
+            return;
+        }
+        self.mark_alive();
+        if debug_capture() {
+            eprintln!("[captura] muestra de vídeo, con imagen: false");
         }
     }
 
-    fn audio(&self, sample: &CMSampleBuffer, clock: Option<&CMClock>) {
+    fn audio(&self, block: AudioBlock<'_>) {
         if self.stalled() {
             return;
         }
@@ -214,9 +195,9 @@ impl SampleHandler for Sink {
                 eprintln!("[captura] muestra de audio");
             }
             if let Some(health) = &self.health {
-                health.check_audio(sample);
+                health.check_audio(&block);
             }
-            push_audio_sample(sample, input, capture_presentation(sample, clock));
+            push_audio_block(&block, input);
         }
     }
 }
@@ -230,54 +211,43 @@ fn warn_audio_once(status: i32, needed: usize) {
     }
 }
 
-/// Convierte un CMSampleBuffer PCM (float32 o int16, intercalado o planar) y lo
-/// envía al mezclador.
-fn push_audio_sample(sample: &CMSampleBuffer, input: &AudioInput, at: Instant) {
-    let pushed = sample.audio_pcm(|AudioPcm { frames, rate, data }| {
-        let same_rate = rate == SAMPLE_RATE || rate == 0;
-        match data {
-            Pcm::F32Planar(left, right) => {
-                if same_rate {
-                    input.push_planar(left, right, at);
-                } else {
-                    input.push_resampled(frames, rate, Some(at), |i| [left[i], right[i]]);
-                }
-            }
-            Pcm::F32Interleaved(data, ch) => {
-                if same_rate {
-                    input.push_interleaved(data, ch, Some(at));
-                } else {
-                    let right = ch.min(2) - 1;
-                    input.push_resampled(frames, rate, Some(at), |i| [data[i * ch], data[i * ch + right]]);
-                }
-            }
-            Pcm::I16Interleaved(data, ch) => {
-                if same_rate {
-                    input.push_i16_interleaved(data, ch, Some(at));
-                } else {
-                    let right = ch.min(2) - 1;
-                    input.push_resampled(frames, rate, Some(at), |i| {
-                        [data[i * ch], data[i * ch + right]].map(|v| v as f32 / 32768.0)
-                    });
-                }
+/// Envía al mezclador un bloque PCM (float32 o int16, intercalado o planar).
+fn push_audio_block(block: &AudioBlock<'_>, input: &AudioInput) {
+    let AudioBlock { samples, frames, rate, at } = block;
+    let (frames, rate, at) = (*frames, *rate, *at);
+    let same_rate = rate == SAMPLE_RATE || rate == 0;
+    match *samples {
+        AudioSamples::F32Planar { left, right } => {
+            if same_rate {
+                input.push_planar(left, right, at);
+            } else {
+                input.push_resampled(frames, rate, Some(at), |i| [left[i], right[i]]);
             }
         }
-    });
-    if let Err(error) = pushed {
-        warn_audio_once(error.status, error.needed);
+        AudioSamples::F32Interleaved { data, channels: ch } => {
+            if same_rate {
+                input.push_interleaved(data, ch, Some(at));
+            } else {
+                let right = ch.min(2) - 1;
+                input.push_resampled(frames, rate, Some(at), |i| [data[i * ch], data[i * ch + right]]);
+            }
+        }
+        AudioSamples::I16Interleaved { data, channels: ch } => {
+            if same_rate {
+                input.push_i16_interleaved(data, ch, Some(at));
+            } else {
+                let right = ch.min(2) - 1;
+                input.push_resampled(frames, rate, Some(at), |i| {
+                    [data[i * ch], data[i * ch + right]].map(|v| v as f32 / 32768.0)
+                });
+            }
+        }
+        AudioSamples::Empty => {}
+        AudioSamples::Unreadable { status, needed } => warn_audio_once(status, needed),
     }
 }
 
 // ---------- Permisos ----------
-
-pub fn screen_permission() -> bool {
-    CGPreflightScreenCaptureAccess()
-}
-
-/// Muestra el diálogo del sistema (sólo la primera vez).
-pub fn request_screen_permission() -> bool {
-    CGRequestScreenCaptureAccess()
-}
 
 /// Ejecuta `then(true)` cuando hay permiso de cámara/micrófono (pidiéndolo si hace falta).
 fn with_av_permission(video: bool, then: impl Fn(bool) + Send + 'static) {
@@ -296,36 +266,6 @@ fn with_av_permission(video: bool, then: impl Fn(bool) + Send + 'static) {
 
 // ---------- Enumeración ----------
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct DisplayInfo {
-    pub id: u32,
-    /// Vacío si macOS no lo da.
-    pub uuid: String,
-    pub width: u32,
-    pub height: u32,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct WindowInfo {
-    pub id: u32,
-    pub title: String,
-    pub app: String,
-    pub width: u32,
-    pub height: u32,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct DeviceInfo {
-    pub id: String,
-    pub name: String,
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct ShareableContent {
-    pub displays: Vec<DisplayInfo>,
-    pub windows: Vec<WindowInfo>,
-}
-
 /// Lista pantallas y ventanas capturables. Bloquea como mucho ~3 s; llamar fuera del hilo de UI.
 pub fn list_shareable() -> ShareableContent {
     let (tx, rx) = crossbeam_channel::bounded(1);
@@ -335,7 +275,7 @@ pub fn list_shareable() -> ShareableContent {
             for display in content.displays() {
                 out.displays.push(DisplayInfo {
                     id: display.id,
-                    uuid: platform::cg::display_uuid(display.id),
+                    uuid: platform::capture::display_uuid(display.id),
                     width: display.width,
                     height: display.height,
                 });
@@ -365,42 +305,17 @@ pub fn list_shareable() -> ShareableContent {
     rx.recv_timeout(Duration::from_secs(3)).unwrap_or_default()
 }
 
-/// Nombre que macOS da a cada pantalla («Pantalla integrada», «DELL U2723QE»…) por
-/// `CGDirectDisplayID`. AppKit sólo se consulta en el hilo principal; fuera de él, vacío.
-pub fn display_names() -> HashMap<u32, String> {
-    let Some(mtm) = MainThreadMarker::new() else { return HashMap::new() };
-    platform::system::with_pool(|| {
-        let key = NSString::from_str("NSScreenNumber");
-        NSScreen::screens(mtm)
-            .iter()
-            .filter_map(|screen| {
-                let number = screen.deviceDescription().objectForKey(&key)?.downcast::<NSNumber>().ok()?;
-                Some((number.unsignedIntValue(), screen.localizedName().to_string()))
-            })
-            .collect()
-    })
-}
-
-/// Pantalla principal (la de la barra de menús).
-pub fn main_display_id() -> u32 {
-    CGMainDisplayID()
-}
-
-fn to_info(device: platform::capture::Device) -> DeviceInfo {
-    DeviceInfo { id: device.id, name: device.name }
-}
-
 pub fn list_cameras() -> Vec<DeviceInfo> {
-    platform::capture::list_devices(true).into_iter().map(to_info).collect()
+    platform::capture::list_devices(true)
 }
 
 pub fn list_microphones() -> Vec<DeviceInfo> {
-    platform::capture::list_devices(false).into_iter().map(to_info).collect()
+    platform::capture::list_devices(false)
 }
 
 /// Micrófono que usa el sistema por defecto (el de Ajustes del Sistema → Sonido).
 pub fn default_microphone() -> Option<DeviceInfo> {
-    platform::capture::default_device(false).map(to_info)
+    platform::capture::default_device(false)
 }
 
 /// Nombre aproximado de un dispositivo que no está conectado, sacado de su uniqueID
@@ -430,7 +345,7 @@ impl ScreenTarget {
         Some(match self {
             ScreenTarget::Display { display, cursor } => {
                 let ids = content.displays().into_iter().map(|d| d.id);
-                StreamTarget::Display { id: display.resolve(ids, platform::cg::display_uuid)?, cursor: *cursor }
+                StreamTarget::Display { id: display.resolve(ids, platform::capture::display_uuid)?, cursor: *cursor }
             }
             ScreenTarget::Window(id) => StreamTarget::Window(*id),
             ScreenTarget::SystemAudio => StreamTarget::SystemAudio,
@@ -444,7 +359,7 @@ fn build_stream(
     slot: Option<Arc<FrameSlot>>,
     audio: Option<Arc<AudioInput>>,
     canvas: (f64, f64),
-    (interval, max_fps): (CMTime, u32),
+    (interval, max_fps): (FrameInterval, u32),
     cancelled: Arc<AtomicBool>,
     health: Arc<ScreenHealth>,
     stall_at: Option<Instant>,
@@ -475,9 +390,9 @@ fn build_stream(
 /// nadie usa los frames (ventana oculta y sin emisión ni grabación), 1 por
 /// segundo. Así no se capturan 30-60 frames por segundo para nada, y al volver
 /// a usarse hay una imagen reciente desde el primer momento.
-fn frame_interval(fps: u32, active: bool) -> CMTime {
+fn frame_interval(fps: u32, active: bool) -> FrameInterval {
     let (value, timescale) = if active { (1, fps.max(1) as i32) } else { (1, 1) };
-    CMTime { value, timescale, flags: CMTimeFlags::Valid, epoch: 0 }
+    FrameInterval { value, timescale }
 }
 
 /// Sin ninguna llamada de ScreenCaptureKit (ni siquiera sin imagen) durante
@@ -577,16 +492,19 @@ impl ScreenCapture {
                                 log::warn!("Fallo simulado: el sistema detiene la captura de {target:?}");
                             }
                             let stop = running2.lock().as_ref().and_then(ScreenStream::stopped_by_system)
-                                .or(simulated.then_some(-3805));
-                            if let Some(code) = stop {
-                                if code == platform::capture::USER_STOPPED {
-                                    // Lo ha parado el usuario: se respeta (se puede recargar la fuente).
-                                    if !user_stopped {
-                                        user_stopped = true;
-                                        log::warn!("Captura de {target:?} detenida por el usuario");
+                                .or(simulated.then_some(StopReason::System(-3805)));
+                            if let Some(reason) = stop {
+                                let code = match reason {
+                                    StopReason::System(code) => code,
+                                    StopReason::User => {
+                                        // Lo ha parado el usuario: se respeta (se puede recargar la fuente).
+                                        if !user_stopped {
+                                            user_stopped = true;
+                                            log::warn!("Captura de {target:?} detenida por el usuario");
+                                        }
+                                        continue;
                                     }
-                                    continue;
-                                }
+                                };
                                 log::warn!("La captura de {target:?} se detuvo ({code}); se vuelve a abrir");
                                 if let Some(stream) = running2.lock().take() {
                                     stream.stop();
@@ -915,19 +833,6 @@ mod tests {
     }
 
     #[test]
-    fn simultaneous_capture_uses_one_deadline_despite_different_callback_latency() {
-        let capture = Instant::now();
-        for lag_ms in [2, 17, 38] {
-            let lag = Duration::from_millis(lag_ms);
-            let arrived = capture + lag;
-            assert_eq!(capture_deadline(arrived, lag.as_secs_f64(), arrived), capture + CAPTURE_PLAYOUT);
-        }
-        let late = capture + Duration::from_millis(150);
-        let first_sample = late - Duration::from_millis(21);
-        assert_eq!(capture_deadline(late, 0.15, first_sample), first_sample);
-    }
-
-    #[test]
     fn names_disconnected_usb_devices() {
         let id = "AppleUSBAudioEngine:Focusrite:Vocaster One USB:V1AB12C3456D7E:1,2";
         assert_eq!(name_from_unique_id(id).as_deref(), Some("Vocaster One USB"));
@@ -935,4 +840,15 @@ mod tests {
         assert_eq!(name_from_unique_id("AppleUSBAudioEngine:Focusrite"), None);
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "necesita permiso de micrófono"]
+    fn dropping_capture_on_compositor_thread_returns_fast() {
+        let capture = AvCapture::microphone(None, Arc::new(AudioInput::default()));
+        // Margen para que la sesión llegue a abrirse antes de soltarla.
+        std::thread::sleep(Duration::from_secs(2));
+        let started = Instant::now();
+        drop(capture);
+        assert!(started.elapsed() < Duration::from_millis(50), "soltarla tardó {:?}", started.elapsed());
+    }
 }
