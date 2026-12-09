@@ -641,12 +641,11 @@ impl MainView {
     /// antes, sin UUID, lo toman de la pantalla que tienen si está conectada.
     /// No es una edición: no deja paso de deshacer.
     fn sync_displays(&mut self, cx: &mut Context<Self>) {
-        let found = ::platform::system::displays();
-        let ids: Vec<u32> = found.iter().map(|d| d.id).collect();
+        let ids = ::platform::system::display_ids();
         if ids == self.displays_seen {
             return;
         }
-        let displays: Vec<(u32, String)> = found.into_iter().map(|d| (d.id, d.uuid)).collect();
+        let displays: Vec<(u32, String)> = ::platform::system::displays().into_iter().map(|d| (d.id, d.uuid)).collect();
         self.displays_seen = ids;
         let mut changed = false;
         for source in self.config.scenes.iter_mut().flat_map(|s| &mut s.sources) {

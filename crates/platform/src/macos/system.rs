@@ -197,6 +197,12 @@ pub fn preferred_languages() -> Vec<String> {
     with_pool(|| NSLocale::preferredLanguages().iter().map(|l| l.to_string()).collect())
 }
 
+/// Identificadores de las pantallas activas: una consulta barata para detectar
+/// cambios sin resolver UUID ni modo (ver `displays`).
+pub fn display_ids() -> Vec<u32> {
+    crate::macos::cg::active_displays()
+}
+
 /// Pantallas activas con su UUID, tamaño en píxeles y frecuencia.
 pub fn displays() -> Vec<Display> {
     use objc2_core_graphics::{CGDisplayCopyDisplayMode, CGDisplayMode};
@@ -327,6 +333,12 @@ mod tests {
     #[test]
     fn os_version_looks_like_macos() {
         assert!(os_version().starts_with(|c: char| c.is_ascii_digit()));
+    }
+
+    #[test]
+    fn display_ids_match_displays() {
+        let ids: Vec<u32> = displays().iter().map(|d| d.id).collect();
+        assert_eq!(display_ids(), ids);
     }
 
     #[test]

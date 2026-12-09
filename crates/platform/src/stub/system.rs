@@ -79,6 +79,10 @@ pub fn preferred_languages() -> Vec<String> {
     Vec::new()
 }
 
+pub fn display_ids() -> Vec<u32> {
+    Vec::new()
+}
+
 pub fn displays() -> Vec<Display> {
     Vec::new()
 }
@@ -105,6 +109,7 @@ mod tests {
     #[test]
     fn no_displays() {
         assert!(displays().is_empty());
+        assert!(display_ids().is_empty());
     }
 
     #[test]
