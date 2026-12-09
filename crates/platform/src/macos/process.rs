@@ -19,7 +19,7 @@ pub fn spawn_detached(name: &str, work: impl FnOnce() + Send + 'static) {
     let spawned = std::thread::Builder::new().name(clean).spawn(move || {
         let work = inner.lock().unwrap_or_else(|e| e.into_inner()).take();
         if let Some(work) = work {
-            crate::from_system(work);
+            crate::macos::from_system(work);
         }
     });
     if let Err(e) = spawned {
@@ -27,7 +27,7 @@ pub fn spawn_detached(name: &str, work: impl FnOnce() + Send + 'static) {
         let work = slot.lock().unwrap_or_else(|e| e.into_inner()).take();
         if let Some(work) = work {
             DispatchQueue::global_queue(GlobalQueueIdentifier::QualityOfService(DispatchQoS::Utility))
-                .exec_async(move || crate::from_system(work));
+                .exec_async(move || crate::macos::from_system(work));
         }
     }
 }

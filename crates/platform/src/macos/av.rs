@@ -1,8 +1,8 @@
 //! AVFoundation: lectura de archivos de vídeo y audio (AVAssetReader).
 
-use crate::capture::pcm_settings;
-use crate::cf::{ns, nsdict};
-use crate::cm::seconds;
+use crate::macos::capture::pcm_settings;
+use crate::macos::cf::{ns, nsdict};
+use crate::macos::cm::seconds;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_av_foundation::{

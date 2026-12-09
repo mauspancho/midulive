@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright © 2026 Miguel Ángel Durán (midudev). Additional terms under
+// section 7 of the license (attribution, trademarks): see NOTICE.md.
+//! Backend de reserva para sistemas sin implementación: nunca entra en
+//! pánico, devuelve `None`, vacío o `Err(Unsupported)`.
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn unsupported_reads_as_error() {
+        let e: Box<dyn std::error::Error> = Box::new(crate::Unsupported);
+        assert_eq!(e.to_string(), "not supported on this platform");
+    }
+}

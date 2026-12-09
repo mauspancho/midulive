@@ -1,6 +1,6 @@
 //! Vision: máscara de la persona (segmentación) en el Neural Engine.
 
-use crate::cv::PixelBuffer;
+use crate::macos::cv::PixelBuffer;
 use objc2::AnyThread;
 use objc2_core_foundation::Type;
 use objc2::rc::Retained;

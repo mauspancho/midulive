@@ -1,7 +1,7 @@
 //! Captura nativa: ScreenCaptureKit (pantalla, ventanas, audio del sistema) y
 //! AVFoundation (cámaras y micrófonos), con un receptor de muestras seguro.
 
-use crate::cf::{nsdict, ns};
+use crate::macos::cf::{nsdict, ns};
 use block2::RcBlock;
 use dispatch2::{DispatchQueue, DispatchRetained};
 use objc2::rc::{Retained, Weak, autoreleasepool};
@@ -59,7 +59,7 @@ impl Drop for CallbackGuard {
 /// Entrega una muestra al manejador, marcando el hilo mientras dura.
 fn deliver(f: impl FnOnce()) {
     let _guard = CallbackGuard::enter();
-    crate::from_system(f);
+    crate::macos::from_system(f);
 }
 
 pub struct SinkIvars {
@@ -103,7 +103,7 @@ define_class!(
     unsafe impl SCStreamDelegate for SampleSink {
         #[unsafe(method(stream:didStopWithError:))]
         fn stream_did_stop(&self, _stream: &SCStream, error: &NSError) {
-            crate::from_system(|| {
+            crate::macos::from_system(|| {
                 log::warn!("La captura de pantalla se detuvo ({}): {}", error.code(), error.localizedDescription());
                 *self.ivars().stopped.lock().unwrap_or_else(|e| e.into_inner()) = Some(error.code());
             });
@@ -213,7 +213,7 @@ impl Shareable {
 /// (en una cola del sistema) con el resultado, o `None` si falla.
 pub fn fetch_shareable(then: impl Fn(Option<&Shareable>) + Send + 'static) {
     let block = RcBlock::new(move |content: *mut SCShareableContent, error: *mut NSError| {
-        crate::from_system(|| {
+        crate::macos::from_system(|| {
             // SAFETY: ScreenCaptureKit pasa objetos válidos durante la llamada (o nulos).
             if let Some(error) = unsafe { error.as_ref() } {
                 log::warn!("ScreenCaptureKit: {}", error.localizedDescription());
@@ -358,11 +358,11 @@ impl ScreenStream {
                 if !audio_only {
                     // Convierte pantallas con gama amplia (Display P3 / OLED) a sRGB
                     // (= primarios BT.709): evita colores lavados o desaturados.
-                    config.setColorSpaceName(crate::consts::kCGColorSpaceSRGB());
+                    config.setColorSpaceName(crate::macos::consts::kCGColorSpaceSRGB());
                     if options.pixel_format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
                         || options.pixel_format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
                     {
-                        config.setColorMatrix(crate::consts::kCGDisplayStreamYCbCrMatrix_ITU_R_709_2());
+                        config.setColorMatrix(crate::macos::consts::kCGDisplayStreamYCbCrMatrix_ITU_R_709_2());
                     }
                 }
                 // La app retiene la superficie publicada, la que compone la GPU y las
@@ -429,7 +429,7 @@ impl ScreenStream {
         let has_audio = self.has_audio;
         let sink = self.sink.clone();
         let block = RcBlock::new(move |error: *mut NSError| {
-            crate::from_system(|| {
+            crate::macos::from_system(|| {
                 // SAFETY: ScreenCaptureKit pasa un error válido durante la llamada (o nulo).
                 if let Some(error) = unsafe { error.as_ref() } {
                     log::warn!("No se pudo iniciar la captura ({}): {}", error.code(), error.localizedDescription());
@@ -491,12 +491,12 @@ impl Drop for ScreenStream {
 fn stop_sc_stream(stream: &SCStream, sink: &SampleSink, has_audio: bool, keep: KeepAlive) {
     let keep = Mutex::new(Some(keep));
     let block = RcBlock::new(move |_error: *mut NSError| {
-        crate::from_system(|| {
+        crate::macos::from_system(|| {
             let keep = keep.lock().unwrap_or_else(|e| e.into_inner()).take();
             if let Some(keep) = keep {
                 // La cola es serie: el receptor se suelta detrás de lo pendiente.
                 let queue = keep.queue.clone();
-                queue.exec_async(move || crate::from_system(|| drop(keep)));
+                queue.exec_async(move || crate::macos::from_system(|| drop(keep)));
             }
         });
     });
@@ -543,7 +543,7 @@ pub fn permission(video: bool) -> Permission {
 /// Muestra el diálogo del sistema; `then` recibe la respuesta (en otra cola).
 pub fn request_permission(video: bool, then: impl Fn(bool) + Send + 'static) {
     let Some(media) = media_type(video) else { return then(false) };
-    let block = RcBlock::new(move |granted: Bool| crate::from_system(|| then(granted.as_bool())));
+    let block = RcBlock::new(move |granted: Bool| crate::macos::from_system(|| then(granted.as_bool())));
     // SAFETY: tipo de medio válido; el bloque tiene la firma esperada y su
     // cierre es Send (AVFoundation lo llama en otra cola).
     unsafe { AVCaptureDevice::requestAccessForMediaType_completionHandler(media, &block) };
@@ -946,7 +946,7 @@ impl Drop for CaptureSession {
             teardown.run();
         } else {
             // Soltada desde una muestra: esperar a la cola desde ella la bloquearía.
-            crate::process::spawn_detached("midulive-capture-teardown", move || teardown.run());
+            crate::macos::process::spawn_detached("midulive-capture-teardown", move || teardown.run());
         }
     }
 }

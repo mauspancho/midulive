@@ -1,7 +1,7 @@
 //! Metal: descriptores y comandos de render con índices y tamaños comprobados.
 
-use crate::cf::{as_cfdict, dict, set_i32};
-use crate::cv::PixelBuffer;
+use crate::macos::cf::{as_cfdict, dict, set_i32};
+use crate::macos::cv::PixelBuffer;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2_core_foundation::CFRetained;

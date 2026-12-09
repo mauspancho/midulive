@@ -1,6 +1,6 @@
 //! IOKit: uso de la GPU.
 
-use crate::cf::string_keyed;
+use crate::macos::cf::string_keyed;
 use objc2_core_foundation::{CFDictionary, CFNumber, CFRetained, CFString, CFType};
 use std::ffi::{c_char, c_void};
 

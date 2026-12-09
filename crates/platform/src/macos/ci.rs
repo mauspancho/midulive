@@ -1,7 +1,7 @@
 //! CoreImage: imágenes de archivo, texto, rasterizado y PNG.
 
-use crate::cf::nsdict;
-use crate::cv::{PixelBuffer, PixelBufferMut};
+use crate::macos::cf::nsdict;
+use crate::macos::cv::{PixelBuffer, PixelBufferMut};
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2_core_foundation::{CGAffineTransform, CGRect};

@@ -14,7 +14,7 @@
 //! se lee desde la CPU, sólo cuando el hardware ha terminado de escribirlo (el
 //! compositor espera a que acabe el trabajo de Metal antes de publicar).
 
-use crate::cf::{as_cfdict, dict, set_bool, set_i32};
+use crate::macos::cf::{as_cfdict, dict, set_bool, set_i32};
 use objc2_core_foundation::{CFRetained, CFString};
 use objc2_core_graphics::{CGBitmapContextCreate, CGBlendMode, CGColorSpace, CGContext, CGImage};
 use objc2_core_video::{
@@ -309,7 +309,7 @@ unsafe impl Sync for BufferPool {}
 
 /// Atributos de los buffers de un pool: formato, tamaño, IOSurface y Metal.
 /// VideoToolbox recibe los mismos como atributos de origen de sus sesiones.
-pub(crate) fn buffer_attributes(width: u32, height: u32, pixel_format: u32) -> crate::cf::Dict {
+pub(crate) fn buffer_attributes(width: u32, height: u32, pixel_format: u32) -> crate::macos::cf::Dict {
     let attrs = dict();
     // SAFETY: constantes inmutables del framework.
     unsafe {

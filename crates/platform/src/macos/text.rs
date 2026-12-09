@@ -1,6 +1,6 @@
 //! Texto de AppKit (cadenas con atributos y fuentes) y de Core Text.
 
-use crate::cf::{as_cfdict, dict, nsdict};
+use crate::macos::cf::{as_cfdict, dict, nsdict};
 use objc2::AnyThread;
 use objc2::rc::Retained;
 use objc2_app_kit::{

@@ -137,7 +137,7 @@ unsafe extern "C-unwind" fn tap_callback(
     user_info: *mut c_void,
 ) -> *mut CGEvent {
     let pass = event.as_ptr();
-    crate::from_system_or(pass, || {
+    crate::macos::from_system_or(pass, || {
         // SAFETY: ver el comentario de la función.
         let state = unsafe { &*(user_info as *const State) };
         if ty == CGEventType::TapDisabledByTimeout || ty == CGEventType::TapDisabledByUserInput {

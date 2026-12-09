@@ -163,7 +163,7 @@ impl WebPage {
 
                 // WebKit conserva el bloque hasta terminar la instantánea, incluso si se cierra la página.
                 let completion = RcBlock::new(move |image: *mut NSImage, _error: *mut NSError| {
-                    crate::from_system(|| {
+                    crate::macos::from_system(|| {
                         let cg = image
                             .as_ref()
                             .and_then(|image| image.CGImageForProposedRect_context_hints(std::ptr::null_mut(), None, None));
