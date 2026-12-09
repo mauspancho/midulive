@@ -394,7 +394,7 @@ fn settled_frame(engine: &Engine, canvas: crate::config::Canvas, from: Option<&[
         engine.preview_seen();
         std::thread::sleep(Duration::from_millis(100));
         let Some(frame) = engine.preview_frame(canvas) else { continue };
-        let ok = platform::system::with_pool(|| platform::ci::write_png(&frame, &path.to_string_lossy()).is_ok());
+        let ok = platform::system::with_pool(|| platform::draw::write_png(&frame, &path.to_string_lossy()).is_ok());
         let Some(png) = ok.then(|| std::fs::read(&path).ok()).flatten() else { continue };
         stable = if last.as_deref() == Some(&png) { stable + 1 } else { 0 };
         let changed = from.is_none_or(|from| from != png.as_slice());
@@ -423,7 +423,7 @@ fn save_png(frame: Option<crate::engine::sys::PixelBuffer>, path: &str) {
         return;
     };
     platform::system::with_pool(|| {
-        match platform::ci::write_png(&frame, path) {
+        match platform::draw::write_png(&frame, path) {
             Ok(()) => println!("PNG {path}"),
             Err(e) => eprintln!("no se pudo guardar {path}: {e}"),
         }

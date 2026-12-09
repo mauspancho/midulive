@@ -18,24 +18,17 @@ use crate::config::{
 };
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
-use objc2_app_kit::{
-    NSAttributedStringNSExtendedStringDrawing, NSFont, NSGraphicsContext, NSStringDrawingOptions,
-};
-use objc2_core_foundation::{CFRetained, CGPoint, CGRect, CGSize};
-use objc2_core_graphics::{CGBitmapContextCreateImage, CGColor, CGContext, CGImage, CGInterpolationQuality};
 use objc2_core_image::CIImage;
 use objc2_core_video::{
     CVPixelBufferGetHeightOfPlane, CVPixelBufferGetIOSurface,
     CVPixelBufferGetWidthOfPlane,
 };
-use objc2_foundation::{NSAttributedString, NSString, ns_string};
+use objc2_foundation::{NSString, ns_string};
 use platform::ci::ImageExt;
-use platform::consts::{
-    NSFontDescriptorSystemDesignRounded, NSFontDescriptorSystemDesignSerif, NSFontWeightBlack, NSFontWeightBold,
-    NSFontWeightMedium, NSFontWeightRegular, NSFontWeightSemibold,
+use platform::draw::{
+    CanvasFormat, Font, FontDesign, FontWeight, Image, Interpolation, LineFont, Painter, Rect, TextFont, TextLayout,
 };
 use platform::metal::RenderEncoderExt;
-use platform::text::{Line, LineFont};
 use objc2_metal::{
     MTLBlendFactor, MTLBlendOperation, MTLClearColor, MTLCommandBuffer, MTLCommandEncoder, MTLCommandQueue,
     MTLCommandBufferStatus, MTLCompileOptions, MTLCreateSystemDefaultDevice, MTLDevice, MTLLibrary, MTLLoadAction, MTLPixelFormat,
@@ -1663,33 +1656,20 @@ pub fn image_size(path: &str) -> Option<(f32, f32)> {
     })
 }
 
-// ---------- Textos con CoreGraphics ----------
+// ---------- Textos con `platform::draw` ----------
 //
 // Textos, cuentas atrás y mensajes del chat cambian a menudo (una cuenta atrás,
 // cada segundo). Rasterizarlos con CoreImage obliga a crear un `CIContext`:
 // ~20 ms de CPU en el hilo de composición, escrituras en disco (caché de
-// librerías Metal) y un pico de ~150 MB. Con CoreGraphics cuesta ~1 ms y da los
-// mismos píxeles: el texto se dibuja como `CIAttributedTextImageGenerator`
-// (AppKit sin suavizado de fuentes) y, si hay fondo, se compone en luz lineal
-// como haría CoreImage. Las cajas siguen saliendo del generador de CoreImage
-// (medir no necesita contexto), así que los tamaños no cambian.
-
-/// Texto listo para dibujar con su caja.
-struct TextBlock {
-    content: TextContent,
-    extent: CGRect,
-}
-
-enum TextContent {
-    /// Con AppKit y la caja que le da CoreImage. No vale en segundo plano.
-    AppKit(Retained<NSAttributedString>),
-    /// Una línea de Core Text.
-    Line(Line),
-}
+// librerías Metal) y un pico de ~150 MB. Con un lienzo de CPU cuesta ~1 ms y da
+// los mismos píxeles: el texto se dibuja como `CIAttributedTextImageGenerator`
+// (sin suavizado de fuentes) y, si hay fondo, se compone en luz lineal como
+// haría CoreImage. Las cajas siguen saliendo del generador de CoreImage (medir
+// no necesita contexto), así que los tamaños no cambian.
 
 /// Rectángulo redondeado relleno de un color.
 struct Fill {
-    rect: CGRect,
+    rect: Rect,
     rgb: u32,
     alpha: f64,
     radius: f64,
@@ -1698,7 +1678,7 @@ struct Fill {
 impl Fill {
     /// Ocupa toda la tarjeta (el fondo).
     fn whole(size: (f64, f64), rgb: u32, alpha: f64, radius: f64) -> Self {
-        Self { rect: CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(size.0, size.1)), rgb, alpha, radius }
+        Self { rect: Rect::new(0.0, 0.0, size.0, size.1), rgb, alpha, radius }
     }
 }
 
@@ -1710,34 +1690,34 @@ struct Card {
     fills: Vec<Fill>,
     images: Vec<CardImage>,
     /// Cada texto con la esquina inferior izquierda de su caja.
-    texts: Vec<(TextBlock, CGPoint)>,
+    texts: Vec<(TextLayout, (f64, f64))>,
     /// Desenfoque de la sombra de imágenes y textos (0 = sin sombra).
     shadow: f64,
 }
 
 struct CardImage {
-    image: CFRetained<CGImage>,
-    rect: CGRect,
+    image: Image,
+    rect: Rect,
     radius: f64,
 }
 
 impl CardImage {
     /// `image` entera y centrada en `area`, sin deformarla.
-    fn contained(image: CFRetained<CGImage>, area: CGRect) -> Self {
-        let (iw, ih) = (CGImage::width(Some(&image)).max(1) as f64, CGImage::height(Some(&image)).max(1) as f64);
-        let scale = (area.size.width / iw).min(area.size.height / ih);
+    fn contained(image: Image, area: Rect) -> Self {
+        let (iw, ih) = image.size();
+        let (iw, ih) = (iw.max(1) as f64, ih.max(1) as f64);
+        let scale = (area.w / iw).min(area.h / ih);
         let (w, h) = (iw * scale, ih * scale);
-        let origin =
-            CGPoint::new(area.origin.x + (area.size.width - w) / 2.0, area.origin.y + (area.size.height - h) / 2.0);
-        Self { image, rect: CGRect::new(origin, CGSize::new(w, h)), radius: 0.0 }
+        let origin = (area.x + (area.w - w) / 2.0, area.y + (area.h - h) / 2.0);
+        Self { image, rect: Rect::new(origin.0, origin.1, w, h), radius: 0.0 }
     }
 }
 
 impl Card {
     /// Un texto suelto, del tamaño de su caja.
-    fn text(block: TextBlock) -> Self {
-        let size = (block.extent.size.width.ceil(), block.extent.size.height.ceil());
-        Self { size, fills: Vec::new(), images: Vec::new(), texts: vec![(block, CGPoint::new(0.0, 0.0))], shadow: 0.0 }
+    fn text(block: TextLayout) -> Self {
+        let size = (block.extent().w.ceil(), block.extent().h.ceil());
+        Self { size, fills: Vec::new(), images: Vec::new(), texts: vec![(block, (0.0, 0.0))], shadow: 0.0 }
     }
 
     fn pixel_size(&self) -> (f32, f32) {
@@ -1745,76 +1725,41 @@ impl Card {
     }
 }
 
-/// Crea, mide o dibuja textos de AppKit, de uno en uno: si dos hilos sueltan una
-/// `NSFont` a la vez (la interfaz también mide cuentas atrás), el proceso puede caer.
+/// Crea, mide o dibuja textos de `TextLayout::new`, de uno en uno: si dos hilos
+/// sueltan una `TextFont` a la vez (la interfaz también mide cuentas atrás), el
+/// proceso puede caer.
 fn appkit_text<T>(work: impl FnOnce() -> T) -> T {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     platform::system::with_pool(work)
 }
 
-fn attributed(text: &str, font: &NSFont, rgb: u32) -> Retained<NSAttributedString> {
-    platform::text::attributed(text, font, rgb)
-}
-
-fn text_block(text: &str, font: &NSFont, rgb: u32) -> Option<TextBlock> {
+fn text_block(text: &str, font: &TextFont, rgb: u32) -> Option<TextLayout> {
     if text.is_empty() {
         return None;
     }
-    let string = attributed(text, font, rgb);
-    let extent = platform::ci::text_image(&string)?.bounds();
-    Some(TextBlock { content: TextContent::AppKit(string), extent })
+    TextLayout::new(text, font, rgb)
 }
 
 /// Como `text_block`, en una línea y desde cualquier hilo.
-fn line_block(text: &str, font: &LineFont, rgb: u32) -> Option<TextBlock> {
+fn line_block(text: &str, font: &LineFont, rgb: u32) -> Option<TextLayout> {
     if text.is_empty() {
         return None;
     }
-    let line = Line::new(text, font, rgb)?;
-    let extent = CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(line.width, line.height));
-    Some(TextBlock { content: TextContent::Line(line), extent })
+    TextLayout::line(text, font, rgb)
 }
 
 fn text_card(text: &str, size: f32, rgb: u32) -> Option<Card> {
-    let font = NSFont::boldSystemFontOfSize(size.clamp(4.0, 2000.0) as f64);
+    let font = TextFont::new(&Font::system(size.clamp(4.0, 2000.0) as f64, FontWeight::Emphasized))?;
     text_block(text, &font, rgb).map(Card::text)
 }
 
-/// Contexto de mapa de bits BGRA premultiplicado (el formato de las fuentes).
-fn bgra_context(w: usize, h: usize) -> Option<CFRetained<CGContext>> {
-    let color_space = platform::cg::srgb()?;
-    // kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little = BGRA premultiplicado.
-    platform::cg::bitmap_context(w, h, 8, &color_space, 2 | (2 << 12))
-}
-
-/// Dibuja `block` con su caja empezando en `origin`, como CoreImage: sin
-/// suavizado de fuentes (que engorda los trazos sobre fondo transparente).
-fn draw_text(ctx: &CGContext, block: &TextBlock, origin: CGPoint) {
-    CGContext::set_should_smooth_fonts(Some(ctx), false);
-    CGContext::set_allows_font_smoothing(Some(ctx), false);
-    let string = match &block.content {
-        TextContent::AppKit(string) => string,
-        TextContent::Line(line) => return line.draw(ctx, origin),
-    };
-    let graphics = NSGraphicsContext::graphicsContextWithCGContext_flipped(ctx, false);
-    let previous = NSGraphicsContext::currentContext();
-    NSGraphicsContext::setCurrentContext(Some(&graphics));
-    let size = CGSize::new(block.extent.size.width.ceil(), block.extent.size.height.ceil());
-    string.drawWithRect_options_context(
-        CGRect::new(origin, size),
-        NSStringDrawingOptions::UsesLineFragmentOrigin,
-        None,
-    );
-    NSGraphicsContext::setCurrentContext(previous.as_deref());
-}
-
 /// El texto rasterizado a su tamaño (como la imagen del generador de CoreImage).
-fn text_bitmap(block: &TextBlock) -> Option<CFRetained<CGImage>> {
-    let (w, h) = (block.extent.size.width.ceil() as usize, block.extent.size.height.ceil() as usize);
-    let ctx = bgra_context(w.max(1), h.max(1))?;
-    draw_text(&ctx, block, CGPoint::new(0.0, 0.0));
-    CGBitmapContextCreateImage(Some(&ctx))
+fn text_bitmap(block: &TextLayout) -> Option<Image> {
+    let (w, h) = (block.extent().w.ceil() as usize, block.extent().h.ceil() as usize);
+    let mut painter = Painter::new(w.max(1), h.max(1), CanvasFormat::Bgra8)?;
+    painter.draw_text(block, (0.0, 0.0));
+    painter.into_image()
 }
 
 /// Rasteriza `card` en un buffer BGRA premultiplicado con IOSurface.
@@ -1825,42 +1770,37 @@ fn rasterize_card(card: &Card) -> Option<PixelBuffer> {
 }
 
 /// Pinta los fondos, las imágenes y los textos de `card`.
-fn paint_card(ctx: &CGContext, card: &Card) {
+fn paint_card(painter: &mut Painter, card: &Card) {
     for &Fill { rect, rgb, alpha, radius } in &card.fills {
-        let color = CGColor::new_srgb(
+        let color = [
             ((rgb >> 16) & 0xFF) as f64 / 255.0,
             ((rgb >> 8) & 0xFF) as f64 / 255.0,
             (rgb & 0xFF) as f64 / 255.0,
             alpha,
-        );
-        let radius = radius.clamp(0.0, rect.size.width.min(rect.size.height) / 2.0);
-        let path = platform::cg::rounded_rect(rect, radius);
-        CGContext::set_fill_color_with_color(Some(ctx), Some(&color));
-        CGContext::add_path(Some(ctx), Some(&path));
-        CGContext::fill_path(Some(ctx));
+        ];
+        let radius = radius.clamp(0.0, rect.w.min(rect.h) / 2.0);
+        painter.fill_rounded_rect(rect, radius, color);
     }
-    CGContext::set_interpolation_quality(Some(ctx), CGInterpolationQuality::High);
+    painter.set_interpolation(Interpolation::High);
     if card.shadow > 0.0 {
-        let color = CGColor::new_srgb(0.0, 0.0, 0.0, 0.9);
-        CGContext::set_shadow_with_color(Some(ctx), CGSize::new(0.0, -card.shadow * 0.25), card.shadow, Some(&color));
+        painter.set_shadow((0.0, -card.shadow * 0.25), card.shadow, [0.0, 0.0, 0.0, 0.9]);
     }
     for CardImage { image, rect, radius } in &card.images {
-        CGContext::save_g_state(Some(ctx));
+        painter.save();
         if *radius > 0.0 {
-            CGContext::add_path(Some(ctx), Some(&platform::cg::rounded_rect(*rect, *radius)));
-            CGContext::clip(Some(ctx));
+            painter.clip_rounded_rect(*rect, *radius);
         }
-        CGContext::draw_image(Some(ctx), *rect, Some(image));
-        CGContext::restore_g_state(Some(ctx));
+        painter.draw_image(image, *rect);
+        painter.restore();
     }
     for (block, origin) in &card.texts {
-        if matches!(block.content, TextContent::Line(_)) {
-            draw_text(ctx, block, *origin);
+        if block.is_line() {
+            painter.draw_text(block, *origin);
             continue;
         }
         let Some(bitmap) = text_bitmap(block) else { continue };
-        let size = CGSize::new(block.extent.size.width.ceil(), block.extent.size.height.ceil());
-        CGContext::draw_image(Some(ctx), CGRect::new(*origin, size), Some(&bitmap));
+        let size = (block.extent().w.ceil(), block.extent().h.ceil());
+        painter.draw_image(&bitmap, Rect::new(origin.0, origin.1, size.0, size.1));
     }
 }
 
@@ -1874,21 +1814,19 @@ fn rasterize_card_with_pool(card: &Card, cached_pool: &mut Option<BufferPool>) -
     let composed = if card.fills.is_empty() && card.images.is_empty() && card.texts.len() == 1 && card.shadow <= 0.0 {
         None
     } else {
-        let linear = platform::cg::extended_linear_srgb()?;
-        // kCGImageAlphaPremultipliedLast | kCGBitmapFloatComponents | kCGBitmapByteOrder16Little.
-        let ctx = platform::cg::bitmap_context(wu, hu, 16, &linear, 1 | (1 << 8) | (1 << 12))?;
-        paint_card(&ctx, card);
-        Some(CGBitmapContextCreateImage(Some(&ctx))?)
+        let mut painter = Painter::new(wu, hu, CanvasFormat::LinearF16)?;
+        paint_card(&mut painter, card);
+        Some(painter.into_image()?)
     };
     let image = match composed {
         Some(image) => image,
         None => {
             // Un texto suelto, dibujado a su tamaño (el de la tarjeta).
-            let ctx = bgra_context(wu, hu)?;
+            let mut painter = Painter::new(wu, hu, CanvasFormat::Bgra8)?;
             if let Some((block, origin)) = card.texts.first() {
-                draw_text(&ctx, block, *origin);
+                painter.draw_text(block, *origin);
             }
-            CGBitmapContextCreateImage(Some(&ctx))?
+            painter.into_image()?
         }
     };
     let (w32, h32) = (wu as u32, hu as u32);
@@ -1897,8 +1835,7 @@ fn rasterize_card_with_pool(card: &Card, cached_pool: &mut Option<BufferPool>) -
         *cached_pool = Some(BufferPool::new(w32, h32, PixelFormat::Bgra8, ColorMatrix::Bt709)?);
     }
     let mut buffer = cached_pool.as_ref()?.next_mut()?;
-    let color_space = platform::cg::srgb()?;
-    buffer.draw_image(&image, &color_space).then(|| buffer.into_shared())
+    buffer.draw_image(&image).then(|| buffer.into_shared())
 }
 
 // ---------- Mensaje del chat ----------
@@ -1996,7 +1933,7 @@ const LEAD: char = '\u{FFFB}';
 /// El texto del mensaje con `EMOTE` en lugar de cada emoji con imagen, y esas
 /// imágenes en orden. Las que no se pueden leer se quedan como texto; las que aún
 /// no han llegado (sin bytes), como un hueco.
-fn chat_text(chat: &ChatHighlight) -> (String, Vec<Option<CFRetained<CGImage>>>) {
+fn chat_text(chat: &ChatHighlight) -> (String, Vec<Option<Image>>) {
     rich_text(&chat.text, &chat.emotes)
 }
 
@@ -2004,12 +1941,12 @@ fn chat_text(chat: &ChatHighlight) -> (String, Vec<Option<CFRetained<CGImage>>>)
 fn rich_text(
     message: &str,
     emotes: &[(std::ops::Range<usize>, std::sync::Arc<[u8]>)],
-) -> (String, Vec<Option<CFRetained<CGImage>>>) {
+) -> (String, Vec<Option<Image>>) {
     let (mut text, mut images, mut at) = (String::new(), Vec::new(), 0);
     let plain = |part: &str| part.replace([EMOTE, LEAD], "");
     for (range, bytes) in emotes {
         let (Some(before), true) = (message.get(at..range.start), message.is_char_boundary(range.end)) else { continue };
-        let image = platform::cg::decode_image(bytes);
+        let image = Image::decode(bytes);
         if image.is_none() && !bytes.is_empty() {
             continue;
         }
@@ -2032,9 +1969,9 @@ fn chat_card(chat: &ChatHighlight, style: &ChatOverlayStyle, max_width: f32) -> 
     let avatar = (size * 1.2).round();
     // Entre el círculo y el nombre, y entre la cabecera y el mensaje.
     let (beside, below) = ((size * 0.35).round(), (size * 0.35).round());
-    let name_font = NSFont::boldSystemFontOfSize(size * 0.8);
-    let initial_font = NSFont::boldSystemFontOfSize(size * 0.62);
-    let text_font = NSFont::systemFontOfSize_weight(size, NSFontWeightMedium());
+    let name_font = TextFont::new(&Font::system(size * 0.8, FontWeight::Emphasized))?;
+    let initial_font = TextFont::new(&Font::system(size * 0.62, FontWeight::Emphasized))?;
+    let text_font = TextFont::new(&Font::system(size, FontWeight::Medium))?;
     let inner = (max_width as f64 - pad_x * 2.0).max(size * 4.0);
     let (background, text_color) = chat.background.map_or((CHAT_BACKGROUND, 0xFFFFFF), |rgb| (rgb, chat.color));
     let name = text_block(chat.name.trim(), &name_font, chat.color);
@@ -2043,7 +1980,7 @@ fn chat_card(chat: &ChatHighlight, style: &ChatOverlayStyle, max_width: f32) -> 
     if name.is_none() && lines.is_empty() {
         return None;
     }
-    let dims = |block: &TextBlock| (block.extent.size.width.ceil(), block.extent.size.height.ceil());
+    let dims = |block: &TextLayout| (block.extent().w.ceil(), block.extent().h.ceil());
     let (header_w, header_h) = name.as_ref().map_or((0.0, 0.0), |name| {
         let (w, h) = dims(name);
         (avatar + beside + w, avatar.max(h))
@@ -2053,15 +1990,16 @@ fn chat_card(chat: &ChatHighlight, style: &ChatOverlayStyle, max_width: f32) -> 
     let spacing = if name.is_some() && !lines.is_empty() { below } else { 0.0 };
     let (w, h) = ((header_w.max(lines_w) + pad_x * 2.0).ceil(), (header_h + spacing + lines_h + pad_y * 2.0).ceil());
     // Se coloca de arriba abajo; el origen de la tarjeta está abajo.
-    let at = |x: f64, top: f64, height: f64| CGPoint::new(x, h - top - height);
+    let at = |x: f64, top: f64, height: f64| (x, h - top - height);
     // El color de un Super Chat, sin transparencia para que sea el suyo.
     let mut fills = vec![Fill::whole((w, h), background, if chat.background.is_some() { 1.0 } else { 0.92 }, size * CHAT_RADIUS)];
     let (mut texts, mut images) = (Vec::new(), Vec::new());
     if let Some(name) = name {
         let circle_top = pad_y + ((header_h - avatar) / 2.0).round();
-        let circle = CGRect::new(at(pad_x, circle_top, avatar), CGSize::new(avatar, avatar));
+        let (cx, cy) = at(pad_x, circle_top, avatar);
+        let circle = Rect::new(cx, cy, avatar, avatar);
         fills.push(Fill { rect: circle, rgb: chat.color, alpha: 1.0, radius: avatar / 2.0 });
-        if let Some(image) = chat.avatar.as_deref().and_then(platform::cg::decode_image) {
+        if let Some(image) = chat.avatar.as_deref().and_then(Image::decode) {
             images.push(CardImage { image, rect: circle, radius: avatar / 2.0 });
         } else if let Some(letter) = chat_initial(&chat.name).and_then(|c| text_block(&c, &initial_font, background)) {
             let (lw, lh) = dims(&letter);
@@ -2083,7 +2021,7 @@ fn emote_size(size: f64) -> f64 {
 /// Reparte el texto de un mensaje (ver `chat_text`) en líneas de como mucho
 /// `max` píxeles, con sus textos (los crea `block`, a tamaño `size`) y emojis
 /// colocados. Si empieza por `LEAD`, deja ahí un hueco de ancho `lead`.
-fn chat_lines(text: &str, size: f64, max: f64, lead: f64, block: impl Fn(&str) -> Option<TextBlock>) -> Vec<ChatCardLine> {
+fn chat_lines(text: &str, size: f64, max: f64, lead: f64, block: impl Fn(&str) -> Option<TextLayout>) -> Vec<ChatCardLine> {
     let (emote, space) = (emote_size(size), (size * 0.28).round());
     // Reparte una línea en textos y emojis (`None`), cada uno con su x; y su ancho.
     let place = |line: &str| {
@@ -2099,7 +2037,7 @@ fn chat_lines(text: &str, size: f64, max: f64, lead: f64, block: impl Fn(&str) -
                 x += space;
             }
             if let Some(block) = block(word) {
-                let width = block.extent.size.width;
+                let width = block.extent().w;
                 parts.push((x, Some(block)));
                 x += width;
                 if part.ends_with(' ') {
@@ -2113,7 +2051,7 @@ fn chat_lines(text: &str, size: f64, max: f64, lead: f64, block: impl Fn(&str) -
         .iter()
         .map(|line| {
             let (parts, width) = place(line);
-            let height = parts.iter().map(|(_, part): &(f64, Option<TextBlock>)| part.as_ref().map_or(emote, |b| b.extent.size.height.ceil()));
+            let height = parts.iter().map(|(_, part): &(f64, Option<TextLayout>)| part.as_ref().map_or(emote, |b| b.extent().h.ceil()));
             ChatCardLine { width: width.ceil(), height: height.fold(0.0, f64::max), parts, emote }
         })
         .filter(|line| line.width > 0.0)
@@ -2122,17 +2060,17 @@ fn chat_lines(text: &str, size: f64, max: f64, lead: f64, block: impl Fn(&str) -
 
 impl Card {
     /// Pone las líneas de un mensaje, con sus emojis en orden, desde `top` hacia abajo.
-    fn add_lines(&mut self, lines: Vec<ChatCardLine>, emotes: Vec<Option<CFRetained<CGImage>>>, left: f64, mut top: f64) {
+    fn add_lines(&mut self, lines: Vec<ChatCardLine>, emotes: Vec<Option<Image>>, left: f64, mut top: f64) {
         let mut emotes = emotes.into_iter();
         for line in lines {
             for (x, part) in line.parts {
-                let height = part.as_ref().map_or(line.emote, |block| block.extent.size.height.ceil());
+                let height = part.as_ref().map_or(line.emote, |block| block.extent().h.ceil());
                 let top = top + ((line.height - height) / 2.0).round();
-                let origin = CGPoint::new(left + x, self.size.1 - top - height);
+                let origin = (left + x, self.size.1 - top - height);
                 match part {
                     Some(block) => self.texts.push((block, origin)),
                     None => self.images.extend(emotes.next().flatten().map(|image| {
-                        CardImage::contained(image, CGRect::new(origin, CGSize::new(line.emote, line.emote)))
+                        CardImage::contained(image, Rect::new(origin.0, origin.1, line.emote, line.emote))
                     })),
                 }
             }
@@ -2143,7 +2081,7 @@ impl Card {
 
 /// Línea del mensaje: textos y emojis (`None`), cada uno con su x.
 struct ChatCardLine {
-    parts: Vec<(f64, Option<TextBlock>)>,
+    parts: Vec<(f64, Option<TextLayout>)>,
     width: f64,
     height: f64,
     /// Lado de sus emojis.
@@ -2158,40 +2096,40 @@ pub fn chat_size(chat: &ChatHighlight, style: &ChatOverlayStyle, max_width: f32)
 
 // ---------- Cuenta atrás ----------
 
+/// Diseño de fuente de cada tipografía que se puede elegir.
+fn font_design(font: CountdownFont) -> FontDesign {
+    match font {
+        CountdownFont::System => FontDesign::Default,
+        CountdownFont::Mono => FontDesign::Monospaced,
+        CountdownFont::Rounded => FontDesign::Rounded,
+        CountdownFont::Serif => FontDesign::Serif,
+    }
+}
+
 /// Fuente de la cuenta atrás, siempre con cifras de ancho fijo.
-fn countdown_font(style: &CountdownStyle) -> Retained<NSFont> {
+fn countdown_font(style: &CountdownStyle) -> Font {
     let size = style.size.clamp(4.0, 2000.0) as f64;
     let weight = match style.weight {
-        CountdownWeight::Regular => NSFontWeightRegular(),
-        CountdownWeight::Semibold => NSFontWeightSemibold(),
-        CountdownWeight::Bold => NSFontWeightBold(),
-        CountdownWeight::Black => NSFontWeightBlack(),
+        CountdownWeight::Regular => FontWeight::Regular,
+        CountdownWeight::Semibold => FontWeight::Semibold,
+        CountdownWeight::Bold => FontWeight::Bold,
+        CountdownWeight::Black => FontWeight::Black,
     };
-    let design = match style.font {
-        CountdownFont::System => return NSFont::monospacedDigitSystemFontOfSize_weight(size, weight),
-        CountdownFont::Mono => return NSFont::monospacedSystemFontOfSize_weight(size, weight),
-        CountdownFont::Rounded => NSFontDescriptorSystemDesignRounded(),
-        CountdownFont::Serif => NSFontDescriptorSystemDesignSerif(),
-    };
-    let base = NSFont::monospacedDigitSystemFontOfSize_weight(size, weight);
-    let Some(descriptor) = base.fontDescriptor().fontDescriptorWithDesign(design) else { return base };
-    // Cifras tabulares.
-    let descriptor = platform::text::tabular_digits(&descriptor);
-    NSFont::fontWithDescriptor_size(&descriptor, size).unwrap_or(base)
+    Font { design: font_design(style.font), weight, size, tabular_digits: true }
 }
 
 /// Texto de la cuenta atrás con su caja de fondo opcional (esquinas redondeadas).
 fn countdown_card(text: &str, style: &CountdownStyle) -> Option<Card> {
-    let block = text_block(text, &countdown_font(style), style.rgb)?;
+    let block = text_block(text, &TextFont::new(&countdown_font(style))?, style.rgb)?;
     if !style.background {
         return Some(Card::text(block));
     }
     let pad = style.bg_padding.clamp(0.0, 1000.0).round() as f64;
-    let extent = block.extent;
-    let (w, h) = (extent.size.width.ceil() + pad * 2.0, extent.size.height.ceil() + pad * 2.0);
+    let extent = block.extent();
+    let (w, h) = (extent.w.ceil() + pad * 2.0, extent.h.ceil() + pad * 2.0);
     let radius = (style.bg_radius.max(0.0) as f64).min(w.min(h) / 2.0);
     let background = Fill::whole((w, h), style.bg_rgb, style.bg_opacity.clamp(0.0, 1.0) as f64, radius);
-    let origin = CGPoint::new(pad - extent.origin.x, pad - extent.origin.y);
+    let origin = (pad - extent.x, pad - extent.y);
     Some(Card { size: (w, h), fills: vec![background], images: Vec::new(), texts: vec![(block, origin)], shadow: 0.0 })
 }
 
@@ -2300,6 +2238,11 @@ mod chat_tests {
     }
 
     #[test]
+    fn wrap_lines_respects_max_width() {
+        assert_eq!(wrap_lines("aa bb cc", 5.0, |s| s.len() as f64), ["aa bb", "cc"]);
+    }
+
+    #[test]
     fn chat_card_wraps_to_width() {
         let style = ChatOverlayStyle::default();
         let short = ChatHighlight { name: "midudev".into(), color: 0xFF4500, text: "Hola".into(), ..Default::default() };
@@ -2330,7 +2273,7 @@ mod chat_tests {
         platform::system::with_pool(|| {
             let card = chat_card(&chat, &ChatOverlayStyle::default(), 640.0).unwrap();
             let buffer = rasterize_card(&card).unwrap();
-            platform::ci::write_png(&buffer, &path).unwrap();
+            platform::draw::write_png(&buffer, &path).unwrap();
         });
     }
 }
@@ -2362,7 +2305,7 @@ mod countdown_tests {
             .iter()
             .map(|font| {
                 let style = CountdownStyle { font: *font, ..CountdownStyle::default() };
-                countdown_font(&style).fontName().to_string()
+                TextFont::new(&countdown_font(&style)).unwrap().name()
             })
             .collect();
         for (i, a) in names.iter().enumerate() {
@@ -2390,9 +2333,10 @@ mod countdown_tests {
 #[cfg(test)]
 mod core_image_parity {
     use super::*;
+    use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 
-    fn ci_text(text: &str, font: &NSFont, rgb: u32) -> Option<Retained<CIImage>> {
-        platform::ci::text_image(&attributed(text, font, rgb))
+    fn ci_text(text: &str, font: &Font, rgb: u32) -> Option<Retained<CIImage>> {
+        platform::ci::layout_image(&TextLayout::new(text, &TextFont::new(font)?, rgb)?)
     }
 
     fn ci_rounded(w: f64, h: f64, rgb: u32, alpha: f64, radius: f64) -> Retained<CIImage> {
@@ -2432,15 +2376,14 @@ mod core_image_parity {
         let bounds = CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(w, h));
         let mut image = platform::ci::rounded_rect(bounds, 0.0, [0.0; 4])?;
         for fill in &card.fills {
-            let (fw, fh) = (fill.rect.size.width, fill.rect.size.height);
+            let (fw, fh) = (fill.rect.w, fill.rect.h);
             let shape = ci_rounded(fw, fh, fill.rgb, fill.alpha, fill.radius);
-            image = moved(&shape, fill.rect.origin.x, fill.rect.origin.y).over(&image);
+            image = moved(&shape, fill.rect.x, fill.rect.y).over(&image);
         }
         for (block, origin) in &card.texts {
-            let TextContent::AppKit(string) = &block.content else { return None };
-            let text = platform::ci::text_image(string)?;
+            let text = platform::ci::layout_image(block)?;
             let extent = text.bounds();
-            image = moved(&text, origin.x - extent.origin.x, origin.y - extent.origin.y).over(&image);
+            image = moved(&text, origin.0 - extent.origin.x, origin.1 - extent.origin.y).over(&image);
         }
         Some(image.cropped(bounds))
     }
@@ -2479,7 +2422,7 @@ mod core_image_parity {
                 ("Línea uno\nlínea dos más larga", 48.0, 0x22CC88),
                 ("emoji 🚀 ñ", 40.0, 0xFFFFFF),
             ] {
-                let font = NSFont::boldSystemFontOfSize(size as f64);
+                let font = Font::system(size as f64, FontWeight::Emphasized);
                 assert_same(text, ci_text(text, &font, rgb).unwrap(), text_card(text, size, rgb).unwrap(), &mut comp, 8);
             }
             let styles = [
@@ -2783,7 +2726,7 @@ mod image_cache_tests {
             let dir = tempfile::tempdir().unwrap();
             let png = dir.path().join("logo.png");
             let card = rasterize_card(&text_card("Logo", 64.0, 0xFFFFFF).unwrap()).unwrap();
-            platform::ci::write_png(&card, png.to_str().unwrap()).unwrap();
+            platform::draw::write_png(&card, png.to_str().unwrap()).unwrap();
             let mut scene = Scene::new("Prueba");
             let kind = SourceKind::Image { path: png.to_string_lossy().into() };
             scene.sources.push(Source::new("Logo", kind, (1920, 1080)));

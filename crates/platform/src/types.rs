@@ -363,3 +363,89 @@ impl fmt::Display for MediaError {
 }
 
 impl std::error::Error for MediaError {}
+
+// ---------- Dibujo ----------
+
+/// Rectángulo en puntos, con el origen abajo a la izquierda.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Rect {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+impl Rect {
+    pub const fn new(x: f64, y: f64, w: f64, h: f64) -> Self {
+        Self { x, y, w, h }
+    }
+}
+
+/// Diseño de la fuente del sistema.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum FontDesign {
+    #[default]
+    Default,
+    Serif,
+    Rounded,
+    Monospaced,
+}
+
+/// Peso de la fuente del sistema.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum FontWeight {
+    #[default]
+    Regular,
+    Medium,
+    Semibold,
+    Bold,
+    Black,
+    /// La negrita propia del sistema (la de los textos destacados), que no
+    /// tiene por qué coincidir con `Bold`.
+    Emphasized,
+}
+
+/// Fuente del sistema: lo que se pide, sin cargarla.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Font {
+    pub design: FontDesign,
+    pub weight: FontWeight,
+    /// Tamaño en puntos.
+    pub size: f64,
+    /// Cifras de ancho fijo (para números que cambian, como una cuenta atrás).
+    pub tabular_digits: bool,
+}
+
+impl Font {
+    /// Fuente del sistema de diseño normal y cifras proporcionales.
+    pub const fn system(size: f64, weight: FontWeight) -> Self {
+        Self { design: FontDesign::Default, weight, size, tabular_digits: false }
+    }
+
+    /// La misma fuente con otro diseño.
+    pub const fn with_design(self, design: FontDesign) -> Self {
+        Self { design, ..self }
+    }
+}
+
+/// Formato del lienzo de un `Painter`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CanvasFormat {
+    /// BGRA premultiplicado de 8 bits en sRGB (el formato de los textos).
+    Bgra8,
+    /// RGBA premultiplicado de 16 bits en coma flotante y luz lineal (sRGB
+    /// extendido): compone como CoreImage.
+    LinearF16,
+}
+
+/// Calidad al escalar imágenes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Interpolation {
+    /// La que elija el sistema.
+    #[default]
+    Default,
+    None,
+    Low,
+    Medium,
+    High,
+}

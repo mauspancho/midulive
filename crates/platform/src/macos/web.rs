@@ -66,7 +66,7 @@ impl Snapshot {
         // Copia (sin mezclar): la instantánea cubre todo el buffer, así que no
         // hace falta borrar antes lo que quedara del frame anterior del pool.
         let color_space = crate::macos::cg::srgb()?;
-        buffer.draw_image(&self.0, &color_space).then(|| buffer.into_shared())
+        buffer.draw_cg_image(&self.0, &color_space).then(|| buffer.into_shared())
     }
 }
 

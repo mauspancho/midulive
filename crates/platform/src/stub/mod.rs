@@ -5,6 +5,7 @@
 //! pánico, devuelve `None`, vacío o `Err(Unsupported)`.
 
 pub mod capture;
+pub mod draw;
 pub mod encode;
 pub mod exec;
 pub mod frame;

@@ -6,7 +6,6 @@
 
 use super::*;
 use crate::config::{TwitchAlert, TwitchAlertEvent, TwitchAlertStyle};
-use platform::consts::NSFontDescriptorSystemDesignMonospaced;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -149,16 +148,8 @@ impl Compositor {
     }
 }
 
-fn alert_font(font: CountdownFont, size: f64, weight: f64) -> Retained<NSFont> {
-    let base = NSFont::systemFontOfSize_weight(size, weight);
-    let design = match font {
-        CountdownFont::System => return base,
-        CountdownFont::Mono => NSFontDescriptorSystemDesignMonospaced(),
-        CountdownFont::Rounded => NSFontDescriptorSystemDesignRounded(),
-        CountdownFont::Serif => NSFontDescriptorSystemDesignSerif(),
-    };
-    let Some(descriptor) = base.fontDescriptor().fontDescriptorWithDesign(design) else { return base };
-    NSFont::fontWithDescriptor_size(&descriptor, size).unwrap_or(base)
+fn alert_font(font: CountdownFont, size: f64, weight: FontWeight) -> Option<TextFont> {
+    TextFont::new(&Font::system(size, weight).with_design(font_design(font)))
 }
 
 /// Tarjeta de la alerta: la foto del autor (o un círculo de su color con su
@@ -169,18 +160,18 @@ fn alert_card(alert: &TwitchAlert, style: &TwitchAlertStyle, max_width: f32) -> 
     let (pad_x, pad_y) = ((size * 0.7).round(), (size * 0.6).round());
     let avatar = (size * 1.9).round();
     let (beside, below) = ((size * 0.45).round(), (size * 0.4).round());
-    let name_font = alert_font(style.font, size, NSFontWeightBold());
-    let title_font = alert_font(style.font, size * 0.62, NSFontWeightSemibold());
+    let name_font = alert_font(style.font, size, FontWeight::Bold)?;
+    let title_font = alert_font(style.font, size * 0.62, FontWeight::Semibold)?;
     let text_size = size * 0.72;
-    let text_font = alert_font(style.font, text_size, NSFontWeightMedium());
-    let initial_font = NSFont::boldSystemFontOfSize(size * 0.95);
+    let text_font = alert_font(style.font, text_size, FontWeight::Medium)?;
+    let initial_font = TextFont::new(&Font::system(size * 0.95, FontWeight::Emphasized))?;
     let name = text_block(alert.name.trim(), &name_font, style.rgb)?;
     let icon = match alert.event {
         TwitchAlertEvent::Subscription | TwitchAlertEvent::Resubscription => "⭐",
         TwitchAlertEvent::Gift => "🎁",
     };
     let title = text_block(&format!("{icon} {}", alert.title.trim()), &title_font, style.rgb);
-    let dims = |block: &TextBlock| (block.extent.size.width.ceil(), block.extent.size.height.ceil());
+    let dims = |block: &TextLayout| (block.extent().w.ceil(), block.extent().h.ceil());
     let (name_w, name_h) = dims(&name);
     let (title_w, title_h) = title.as_ref().map_or((0.0, 0.0), dims);
     let header_h = avatar.max(name_h + title_h);
@@ -193,14 +184,15 @@ fn alert_card(alert: &TwitchAlert, style: &TwitchAlertStyle, max_width: f32) -> 
     let spacing = if lines.is_empty() { 0.0 } else { below };
     let (w, h) = ((header_w.max(lines_w) + pad_x * 2.0).ceil(), (header_h + spacing + lines_h + pad_y * 2.0).ceil());
     // Se coloca de arriba abajo; el origen de la tarjeta está abajo.
-    let at = |x: f64, top: f64, height: f64| CGPoint::new(x, h - top - height);
+    let at = |x: f64, top: f64, height: f64| (x, h - top - height);
     let alpha = style.bg_opacity.clamp(0.0, 1.0) as f64;
     let mut fills = vec![Fill::whole((w, h), style.bg_rgb, alpha, size * CHAT_RADIUS)];
     let (mut texts, mut images) = (Vec::new(), Vec::new());
     let circle_top = pad_y + ((header_h - avatar) / 2.0).round();
-    let circle = CGRect::new(at(pad_x, circle_top, avatar), CGSize::new(avatar, avatar));
+    let (cx, cy) = at(pad_x, circle_top, avatar);
+    let circle = Rect::new(cx, cy, avatar, avatar);
     fills.push(Fill { rect: circle, rgb: alert.color, alpha: 1.0, radius: avatar / 2.0 });
-    if let Some(image) = alert.avatar.as_deref().and_then(platform::cg::decode_image) {
+    if let Some(image) = alert.avatar.as_deref().and_then(Image::decode) {
         images.push(CardImage { image, rect: circle, radius: avatar / 2.0 });
     } else if let Some(letter) = chat_initial(&alert.name).and_then(|c| text_block(&c, &initial_font, CHAT_BACKGROUND)) {
         let (lw, lh) = dims(&letter);

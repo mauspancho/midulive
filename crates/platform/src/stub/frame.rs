@@ -98,6 +98,10 @@ impl PixelBufferMut {
         match *self {}
     }
 
+    pub fn draw_image(&mut self, _image: &super::draw::Image) -> bool {
+        match *self {}
+    }
+
     pub fn into_shared(self) -> PixelBuffer {
         match self {}
     }

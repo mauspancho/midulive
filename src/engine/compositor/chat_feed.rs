@@ -8,8 +8,7 @@
 use super::*;
 use crate::config::{ChatBackground, ChatFeed, Platform};
 use crate::i18n::{is_english, tr};
-use platform::cg::Bitmap;
-use platform::consts::NSFontDescriptorSystemDesignMonospaced;
+use platform::draw::Bitmap;
 use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -251,7 +250,7 @@ fn build(
             None => {
                 let logo = if style.logos { logos.get(message.platform) } else { None };
                 let image = message_card(message, &style, width as f64, logo).and_then(|card| {
-                    Bitmap::draw(card.size.0 as usize, card.size.1 as usize, |ctx| paint_card(ctx, &card))
+                    Bitmap::draw(card.size.0 as usize, card.size.1 as usize, |painter| paint_card(painter, &card))
                 });
                 Row { message: message.clone(), image: image.map(Arc::new) }
             }
@@ -303,7 +302,7 @@ fn stack(rows: &[(Arc<Bitmap>, usize)], width: usize, height: usize, gap: usize)
 
 /// Un mensaje: el logo de su plataforma, el nombre y el texto seguido, en líneas
 /// de como mucho `width` píxeles.
-fn message_card(message: &ChatMessage, style: &ChatFeed, width: f64, logo: Option<CFRetained<CGImage>>) -> Option<Card> {
+fn message_card(message: &ChatMessage, style: &ChatFeed, width: f64, logo: Option<Image>) -> Option<Card> {
     let chat = &message.content;
     let size = style.size as f64;
     // Un Super Chat lleva siempre su color.
@@ -322,18 +321,14 @@ fn message_card(message: &ChatMessage, style: &ChatFeed, width: f64, logo: Optio
         Some(_) => ((size * 0.5).round(), (size * 0.32).round()),
         None => (shadow.ceil(), (shadow * 0.75).ceil()),
     };
-    let design = match style.font {
-        CountdownFont::System => None,
-        CountdownFont::Mono => Some(NSFontDescriptorSystemDesignMonospaced()),
-        CountdownFont::Rounded => Some(NSFontDescriptorSystemDesignRounded()),
-        CountdownFont::Serif => Some(NSFontDescriptorSystemDesignSerif()),
-    };
-    let (font, bold) = (LineFont::system(size, false, design)?, LineFont::system(size, true, design)?);
+    let font = Font::system(size, FontWeight::Regular).with_design(font_design(style.font));
+    let bold = Font { weight: FontWeight::Emphasized, ..font };
+    let (font, bold) = (LineFont::new(&font)?, LineFont::new(&bold)?);
     let name = line_block(chat.name.trim(), &bold, name_rgb);
     let logo_size = (size * 0.9).round();
     let name_x = if logo.is_some() { logo_size + (size * 0.3).round() } else { 0.0 };
     let (name_w, name_h) =
-        name.as_ref().map_or((0.0, 0.0), |name| (name.extent.size.width.ceil(), name.extent.size.height.ceil()));
+        name.as_ref().map_or((0.0, 0.0), |name| (name.extent().w.ceil(), name.extent().h.ceil()));
     let lead = name_x + name_w + (size * 0.12).round();
 
     let (text, emotes) = chat_text(chat);
@@ -348,9 +343,10 @@ fn message_card(message: &ChatMessage, style: &ChatFeed, width: f64, logo: Optio
     let fills = fill.map(|(rgb, alpha)| Fill::whole((w, h), rgb, alpha, style.bg_radius as f64));
     let mut card = Card { size: (w, h), fills: fills.into_iter().collect(), images: Vec::new(), texts: Vec::new(), shadow };
     // Centrados en la primera línea.
-    let at = |x: f64, height: f64| CGPoint::new(pad_x + x, h - pad_y - ((first - height) / 2.0).round() - height);
+    let at = |x: f64, height: f64| (pad_x + x, h - pad_y - ((first - height) / 2.0).round() - height);
     if let Some(logo) = logo {
-        let area = CGRect::new(at(0.0, logo_size), CGSize::new(logo_size, logo_size));
+        let (lx, ly) = at(0.0, logo_size);
+        let area = Rect::new(lx, ly, logo_size, logo_size);
         card.images.push(CardImage::contained(logo, area));
     }
     card.texts.extend(name.map(|name| (name, at(name_x, name_h))));
@@ -360,10 +356,10 @@ fn message_card(message: &ChatMessage, style: &ChatFeed, width: f64, logo: Optio
 
 /// Los logos ya descodificados.
 #[derive(Default)]
-struct Logos(Vec<(Platform, Option<CFRetained<CGImage>>)>);
+struct Logos(Vec<(Platform, Option<Image>)>);
 
 impl Logos {
-    fn get(&mut self, platform: Platform) -> Option<CFRetained<CGImage>> {
+    fn get(&mut self, platform: Platform) -> Option<Image> {
         if let Some((_, logo)) = self.0.iter().find(|(p, _)| *p == platform) {
             return logo.clone();
         }
@@ -372,7 +368,7 @@ impl Logos {
             Platform::YouTube => include_bytes!("../../../resources/platforms/youtube.png"),
             _ => return None,
         };
-        let logo = platform::cg::decode_image(file);
+        let logo = Image::decode(file);
         self.0.push((platform, logo.clone()));
         logo
     }
@@ -543,7 +539,7 @@ mod tests {
         for (name, preset) in ChatFeed::PRESETS {
             let style = ChatFeed::default().with_preset(preset);
             let column = platform::system::with_pool(|| build(style.clone(), (538, 648), &[], false, None, Vec::new()));
-            platform::ci::write_png(column.buffer.as_ref().unwrap(), &format!("{dir}/{name}.png")).unwrap();
+            platform::draw::write_png(column.buffer.as_ref().unwrap(), &format!("{dir}/{name}.png")).unwrap();
         }
         let style = ChatFeed::default();
         let text = "Este es un mensaje de longitud normal para medir cuánto cuesta prepararlo";

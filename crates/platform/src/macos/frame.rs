@@ -257,10 +257,16 @@ impl PixelBufferMut {
         lock(&self.0, CVPixelBufferLockFlags(0)).then(|| WriteLock { buf: &self.0 })
     }
 
-    /// Dibuja `image` cubriendo todo el buffer (BGRA premultiplicado), copiando
-    /// sus píxeles tal cual (sin mezclar con lo que hubiera). `color_space` es el
-    /// del contexto de destino.
-    pub fn draw_image(&mut self, image: &CGImage, color_space: &CGColorSpace) -> bool {
+    /// Dibuja `image` cubriendo todo el buffer (BGRA premultiplicado en sRGB),
+    /// copiando sus píxeles tal cual (sin mezclar con lo que hubiera). Sólo con
+    /// buffers `Bgra8`.
+    pub fn draw_image(&mut self, image: &crate::macos::draw::Image) -> bool {
+        let Some(color_space) = crate::macos::cg::srgb() else { return false };
+        self.draw_cg_image(&image.0, &color_space)
+    }
+
+    /// Como `draw_image`. `color_space` es el del contexto de destino.
+    pub(crate) fn draw_cg_image(&mut self, image: &CGImage, color_space: &CGColorSpace) -> bool {
         if CVPixelBufferGetPixelFormatType(&self.0) != kCVPixelFormatType_32BGRA {
             return false;
         }
