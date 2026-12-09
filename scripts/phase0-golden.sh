@@ -21,6 +21,11 @@
 # Ojo: la huella de la grabación no distingue main, hevc ni vertical (todas salen en
 # hevc 1280x720), así que quienes llevan el peso de la comparación son los PNG.
 #
+# La variante chat captura sus dos PNG antes de grabar, con la columna de mensajes ya
+# quieta (el selftest espera a que el preview deje de cambiar), así que no depende del
+# reloj ni de la carga. Aun así, conviene lanzar los golden sin compilaciones ni otras
+# cargas pesadas en paralelo: los paquetes de las grabaciones sí varían con ella.
+#
 # <dir>, <a> y <b> relativos se resuelven desde el directorio donde se invoca el script.
 set -euo pipefail
 command -v ffprobe >/dev/null || { echo "hace falta ffprobe (brew install ffmpeg)" >&2; exit 1; }
