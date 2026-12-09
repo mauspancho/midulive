@@ -15,9 +15,22 @@
 # byte y se comparan con cmp. Los MP4 NO: su sha256 y su tamaño varían entre ejecuciones
 # (el encoder de hardware y los tiempos de captura), así que no se comparan por hash.
 # Tampoco el número de paquetes, que oscila unos pocos de una ejecución a otra: por eso
-# --compare exige códec, resolución y pistas idénticos, y paquetes con diferencia <= TOL.
+# --compare exige códec, resolución y pistas idénticos, y paquetes con diferencia <= TOL
+# (la tolerancia se aplica por pista y por variante, no al total).
+#
+# Ojo: la huella de la grabación no distingue main, hevc ni vertical (todas salen en
+# hevc 1280x720), así que quienes llevan el peso de la comparación son los PNG.
+#
+# <dir>, <a> y <b> relativos se resuelven desde el directorio donde se invoca el script.
 set -euo pipefail
 command -v ffprobe >/dev/null || { echo "hace falta ffprobe (brew install ffmpeg)" >&2; exit 1; }
+# Rutas de los argumentos, resueltas antes de saltar a la raíz del repo.
+abs() { case $1 in /*) printf '%s\n' "$1" ;; *) printf '%s/%s\n' "$PWD" "$1" ;; esac; }
+args=()
+for arg in "$@"; do
+  case $arg in --compare) args+=("$arg") ;; *) args+=("$(abs "$arg")") ;; esac
+done
+set -- ${args[@]+"${args[@]}"}
 cd "$(dirname "$0")/.."
 
 TOL=3
@@ -40,12 +53,25 @@ if [ "${1:-}" = "--compare" ]; then
   status=0
   for v in "${VARIANTS[@]}"; do
     name=${v%%:*}
-    # El selftest también guarda -antes.png con --chat; se compara si existe.
-    for png in "$name.png" "$name-antes.png"; do
-      [ -e "$a/$png" ] || [ -e "$b/$png" ] || continue
-      cmp "$a/$png" "$b/$png" || status=1
+    # El PNG principal es obligatorio en ambos lados.
+    for d in "$a" "$b"; do
+      [ -s "$d/$name.png" ] || { echo "falta $d/$name.png"; status=1; }
+    done
+    [ -s "$a/$name.png" ] && [ -s "$b/$name.png" ] && { cmp "$a/$name.png" "$b/$name.png" || status=1; }
+    # El selftest también guarda -antes.png con --chat: opcional, pero si está en un
+    # lado tiene que estar (y ser igual) en el otro.
+    if [ -e "$a/$name-antes.png" ] || [ -e "$b/$name-antes.png" ]; then
+      cmp "$a/$name-antes.png" "$b/$name-antes.png" || status=1
+    fi
+    # Cada variante necesita su pista de vídeo en packets.txt de ambos lados.
+    for d in "$a" "$b"; do
+      grep -q "^$name .*,video," "$d/packets.txt" 2>/dev/null || { echo "falta vídeo de $name en $d/packets.txt"; status=1; }
     done
   done
+  for d in "$a" "$b"; do
+    [ -s "$d/packets.txt" ] || { echo "packets.txt vacío o ausente en $d"; status=1; }
+  done
+  [ $status -eq 0 ] || exit $status
   paste -d'|' "$a/packets.txt" "$b/packets.txt" | awk -F'|' -v tol=$TOL '
     {
       n = split($1, x, ","); m = split($2, y, ",")
@@ -77,14 +103,19 @@ for v in "${VARIANTS[@]}"; do
   name=${v%%:*}
   flags=${v#*:}
   rm -rf "$REC_DIR"
+  rm -f "$out/$name".png "$out/$name"-antes.png
   echo "== $name"
   # shellcheck disable=SC2086
   "$BIN" --selftest --secs 3 $flags --snapshot "$out/$name.png" | tee "$out/$name.log"
   rec=$(sed -n 's/^ARCHIVO //p' "$out/$name.log" | tail -1)
   rm -f "$out/$name.log"
+  [ -s "$out/$name.png" ] || { echo "FALLO: $name no escribió $out/$name.png" >&2; exit 1; }
   [ -f "$rec" ] || { echo "FALLO: $name no produjo grabación" >&2; exit 1; }
   # Una línea por pista: variante, tipo, códec, resolución y paquetes. Se ordena para
   # que no dependa del orden de las pistas.
   ffprobe -v error -count_packets -show_entries stream=codec_type,codec_name,width,height,nb_read_packets \
-    -of csv=p=0 "$rec" | sort | sed "s/^/$name /" >> "$out/packets.txt"
+    -of csv=p=0 "$rec" | sort | sed "s/^/$name /" > "$out/$name.fp"
+  grep -q ',video,' "$out/$name.fp" || { echo "FALLO: ffprobe no devolvió la pista de vídeo de $name" >&2; exit 1; }
+  cat "$out/$name.fp" >> "$out/packets.txt"
+  rm -f "$out/$name.fp"
 done
