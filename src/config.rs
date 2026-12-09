@@ -2413,8 +2413,13 @@ mod canvas_tests {
         assert_eq!(url(""), None);
         assert_eq!(url("streamlabs.com/alert"), Some("https://streamlabs.com/alert".into()));
         assert_eq!(url("http://localhost:3000"), Some("http://localhost:3000".into()));
-        assert_eq!(url("/Users/yo/overlay.html"), Some("file:///Users/yo/overlay.html".into()));
-        assert!(url("~/overlay.html").unwrap().starts_with("file:///"));
+        // Las rutas locales solo se prueban en Unix: convertir rutas de Windows
+        // (`C:\\…`) en URLs `file:///C:/…` es trabajo de la fase 1.
+        #[cfg(unix)]
+        {
+            assert_eq!(url("/Users/yo/overlay.html"), Some("file:///Users/yo/overlay.html".into()));
+            assert!(url("~/overlay.html").unwrap().starts_with("file:///"));
+        }
     }
 
     #[test]

@@ -317,8 +317,13 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn lee_el_uso_de_gpu() {
-        // En cualquier Mac con GPU hay un IOAccelerator con estadísticas.
-        let u = device_utilization(None).expect("uso de GPU");
+        // En cualquier Mac con GPU hay un IOAccelerator con estadísticas. Las
+        // máquinas virtuales de GitHub Actions usan una GPU paravirtual sin
+        // ellas, así que allí solo se comprueba que no falle.
+        let Some(u) = device_utilization(None) else {
+            assert!(std::env::var_os("GITHUB_ACTIONS").is_some(), "uso de GPU");
+            return;
+        };
         assert!((0.0..=100.0).contains(&u));
     }
 }
