@@ -17,6 +17,7 @@ log = "0.4.35"
 block2 = "0.6.2"
 dispatch2 = "0.3.1"
 libc = "0.2.191"
+rustix = { version = "1", features = ["event", "fs"] }
 objc2 = "0.6"
 objc2-app-kit = "0.3"
 objc2-audio-toolbox = "0.3"

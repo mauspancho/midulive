@@ -17,7 +17,7 @@
 
 mod types;
 pub use types::{MediaError, Unsupported, VideoGeometry};
-pub use backend::{capture, draw, encode, exec, frame, input, media, render, segment, system, web};
+pub use backend::{capture, draw, encode, exec, frame, input, media, net, render, segment, system, web};
 
 #[cfg(target_os = "macos")]
 mod macos;

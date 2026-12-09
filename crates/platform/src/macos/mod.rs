@@ -6,6 +6,7 @@
 
 pub mod aac;
 pub mod media;
+pub mod net;
 pub mod capture;
 pub mod cf;
 pub mod cg;

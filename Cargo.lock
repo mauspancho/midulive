@@ -3999,6 +3999,7 @@ dependencies = [
  "objc2-video-toolbox",
  "objc2-vision",
  "objc2-web-kit",
+ "rustix",
 ]
 
 [[package]]
