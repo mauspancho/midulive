@@ -3,7 +3,7 @@ name = "midulive-platform"
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-only"
-description = "Capa segura sobre los frameworks de macOS que usa Midulive (todo el FFI `unsafe` vive aquí)."
+description = "Capa de plataforma de Midulive: API neutral, backend de macOS (todo el FFI `unsafe`) y un stub para otros sistemas."
 publish = false
 
 [lib]

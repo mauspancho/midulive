@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright © 2026 Miguel Ángel Durán (midudev). Additional terms under
 // section 7 of the license (attribution, trademarks): see NOTICE.md.
-//! Capa segura sobre los frameworks de macOS que usa Midulive.
+//! Capa de plataforma de Midulive: una API neutral con el backend de macOS
+//! (`macos/`, sobre sus frameworks) y un stub (`stub/`) para el resto de sistemas.
+//! `cfg(target_os)` elige el backend; la aplicación sólo ve la API neutral.
 //!
-//! Todo el código `unsafe` del proyecto vive en este crate: llamadas FFI
+//! Todo el código `unsafe` del proyecto vive en el backend de macOS: llamadas FFI
 //! (VideoToolbox, AudioToolbox, CoreMedia, IOKit, libc), métodos de
 //! Objective-C que `objc2` todavía marca como `unsafe` (no auditados),
 //! delegados (`define_class!`) y el acceso a la memoria de los `CVPixelBuffer`.
