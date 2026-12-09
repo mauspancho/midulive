@@ -24,10 +24,10 @@ jobs:
       - name: Test
         run: cargo test --locked --workspace
       - name: Clippy (platform)
-        run: cargo clippy -p midulive-platform -- -W clippy::undocumented_unsafe_blocks -D warnings
+        run: cargo clippy -p midulive-platform --all-targets -- -W clippy::undocumented_unsafe_blocks -D warnings
       # La app no toca tipos del sistema: todo pasa por `platform`.
       - name: Platform boundary (no system symbols in src)
-        run: "! grep -rnE 'objc2|dispatch2|rustix|CVPixelBuffer|CMSampleBuffer|IOSurface|\\bMTL|kCVPixelFormatType' src"
+        run: "! grep -rnE 'objc2|dispatch2|rustix|CVPixelBuffer|CMSampleBuffer|IOSurface|(^|[^A-Za-z0-9_])MTL|kCVPixelFormatType' src"
 
   windows-platform:
     runs-on: windows-latest
@@ -35,9 +35,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
       - name: Check (platform)
         run: cargo check --locked -p midulive-platform
+      - name: Clippy (platform)
+        run: cargo clippy --locked -p midulive-platform --all-targets -- -D warnings
+      # Los tests del propio stub, en su sistema real.
+      - name: Test (platform)
+        run: cargo test --locked -p midulive-platform
 
   windows-app:
     runs-on: windows-latest
@@ -50,9 +57,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Check (app)
         run: cargo check --locked --bins
-      # Las lints de estilo, complejidad y rendimiento de clippy ya se vigilan (sin -D)
-      # en el trabajo de macOS y la app arrastra avisos previos; aquí se rechaza todo
-      # lo demás, incluidos los avisos del compilador por código que sólo sobra fuera de macOS.
+      # La app arrastra 20 avisos previos de estilo, complejidad y rendimiento de clippy:
+      # por ahora se permiten. Se siguen rechazando las lints de corrección y sospechosas
+      # y los avisos del compilador, incluido el código que sólo sobra fuera de macOS.
       - name: Clippy (app)
         run: cargo clippy --locked --bins --tests -- -D warnings -A clippy::style -A clippy::complexity -A clippy::perf
       # La app es un binario (no hay lib): las pruebas neutrales corren sobre el stub.
