@@ -15,8 +15,10 @@
 # byte y se comparan con cmp. Los MP4 NO: su sha256 y su tamaño varían entre ejecuciones
 # (el encoder de hardware y los tiempos de captura), así que no se comparan por hash.
 # Tampoco el número de paquetes, que oscila unos pocos de una ejecución a otra: por eso
-# --compare exige códec, resolución y pistas idénticos, y paquetes con diferencia <= TOL
-# (la tolerancia se aplica por pista y por variante, no al total).
+# --compare exige códec, resolución y pistas idénticos, y paquetes con diferencia <= max(TOL, 5% del mayor,
+# redondeado hacia arriba): los paquetes miden la duración real de la grabación, que depende
+# de la carga de la máquina, así que un margen absoluto es demasiado estrecho. Se aplica por
+# pista y por variante, no al total.
 #
 # Ojo: la huella de la grabación no distingue main, hevc ni vertical (todas salen en
 # hevc 1280x720), así que quienes llevan el peso de la comparación son los PNG.
@@ -82,7 +84,13 @@ if [ "${1:-}" = "--compare" ]; then
       n = split($1, x, ","); m = split($2, y, ",")
       ok = (n == m)
       for (i = 1; ok && i < n; i++) if (x[i] != y[i]) ok = 0
-      if (ok) { d = x[n] - y[n]; if (d < 0) d = -d; if (d > tol) ok = 0 }
+      if (ok) {
+        d = x[n] - y[n]; if (d < 0) d = -d
+        mx = (x[n] > y[n]) ? x[n] : y[n]
+        lim = int(mx * 0.05); if (lim < mx * 0.05) lim++   # ceil(5% del mayor)
+        if (lim < tol) lim = tol
+        if (d > lim) ok = 0
+      }
       if (!ok) { print "packets.txt difiere: " $1 " <> " $2; bad = 1 }
     }
     END { exit bad }' || status=1
