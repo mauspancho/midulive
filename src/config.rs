@@ -1944,7 +1944,8 @@ impl Config {
         self.update_chat_defaults();
     }
 
-    /// Guarda de forma atómica y con permisos 0600 (contiene claves de emisión).
+    /// Guarda de forma atómica y, en Unix, con permisos 0600 (contiene claves de
+    /// emisión). En Windows hereda la ACL por usuario de `%APPDATA%`.
     pub fn save(&self) -> std::io::Result<()> {
         self.save_seq(next_save_seq())
     }

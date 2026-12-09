@@ -542,7 +542,9 @@ mod tests {
     #[test]
     fn read_line_times_out_without_data() {
         // Un servidor que acepta y no escribe: la lectura con plazo debe
-        // devolver WouldBlock/TimedOut (sin datos) poco después del plazo.
+        // devolver WouldBlock/TimedOut (sin datos) tras el plazo. La cota inferior es
+        // estricta; la superior es holgada (2 s) porque en los ejecutores de CI
+        // (Windows, macOS) un hilo puede tardar mucho en volver a ejecutarse.
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let mut sock = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
         let (_server, _) = listener.accept().unwrap();
@@ -551,7 +553,7 @@ mod tests {
         let err = sock.read(&mut [0u8; 64]).unwrap_err();
         assert!(matches!(err.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut), "{err}");
         let took = start.elapsed();
-        assert!(took >= Duration::from_millis(90) && took < Duration::from_millis(300), "{took:?}");
+        assert!(took >= Duration::from_millis(90) && took < Duration::from_secs(2), "{took:?}");
     }
 
     #[test]

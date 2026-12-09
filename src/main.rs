@@ -36,10 +36,16 @@ fn main() {
         relaunch_with_env("Malloc", "1");
     }
     logging::init();
+    // En macOS el texto es «macOS <versión>»; en otros sistemas, su nombre y versión si se conoce.
+    let os = if cfg!(target_os = "macos") {
+        format!("macOS {}", platform::system::os_version())
+    } else {
+        format!("{} {}", std::env::consts::OS, platform::system::os_version()).trim_end().to_string()
+    };
     log::info!(
-        "Midulive {} · macOS {} · {}",
+        "Midulive {} · {} · {}",
         env!("CARGO_PKG_VERSION"),
-        platform::system::os_version(),
+        os,
         platform::system::cpu_brand(),
     );
     let args: Vec<String> = std::env::args().collect();
