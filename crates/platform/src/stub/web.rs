@@ -58,7 +58,7 @@ mod tests {
 
     #[test]
     fn open_is_unsupported() {
-        let main = MainThread(());
+        let main = MainThread(std::marker::PhantomData);
         assert!(matches!(
             WebPage::open(main, (16.0, 16.0), None, |_| {}),
             Err(Unsupported)

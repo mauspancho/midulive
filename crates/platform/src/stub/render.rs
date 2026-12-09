@@ -5,6 +5,7 @@
 //! no tienen valores, así que nada se dibuja ni puede entrar en pánico.
 
 use super::frame::PixelBuffer;
+use std::marker::PhantomData;
 
 pub use crate::types::{QuadUniforms, TargetFormat};
 
@@ -26,8 +27,11 @@ impl Gpu {
     }
 }
 
-/// Imagen estática en la GPU. Sin valores.
-pub enum GpuImage {}
+/// Imagen estática en la GPU. Sin valores. Como en macOS, no es `Send` ni `Sync`.
+pub enum GpuImage {
+    #[allow(dead_code)]
+    Never(std::convert::Infallible, PhantomData<*const ()>),
+}
 
 impl GpuImage {
     pub fn new(buffer: PixelBuffer) -> Self {
@@ -35,15 +39,18 @@ impl GpuImage {
     }
 
     pub fn buffer(&self) -> &PixelBuffer {
-        match *self {}
+        let Self::Never(never, _) = self;
+        match *never {}
     }
 
     pub fn bytes(&self) -> u64 {
-        match *self {}
+        let Self::Never(never, _) = self;
+        match *never {}
     }
 
     pub fn uploaded(&self) -> bool {
-        match *self {}
+        let Self::Never(never, _) = self;
+        match *never {}
     }
 }
 
@@ -71,7 +78,11 @@ pub struct DrawQuad<'a> {
 pub enum Batch {}
 
 /// Envío pendiente. Sin valores.
-pub enum PendingRender {}
+/// Como en macOS, no es `Send` ni `Sync`.
+pub enum PendingRender {
+    #[allow(dead_code)]
+    Never(std::convert::Infallible, PhantomData<*const ()>),
+}
 
 /// Estado de render de un lienzo. Sin valores.
 pub enum Renderer {}
@@ -110,7 +121,8 @@ impl Renderer {
     }
 
     pub fn complete(&mut self, pending: PendingRender) -> Option<(PixelBuffer, Option<PixelBuffer>)> {
-        match pending {}
+        let PendingRender::Never(never, _) = pending;
+        match never {}
     }
 
     pub fn release_unused(&mut self) {

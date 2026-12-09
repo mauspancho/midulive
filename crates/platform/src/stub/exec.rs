@@ -3,11 +3,13 @@
 // section 7 of the license (attribution, trademarks): see NOTICE.md.
 //! Colas de ejecución (reserva): hilos del sistema, sin hilo principal real.
 
+use std::marker::PhantomData;
 use std::sync::mpsc::{Sender, channel};
 
 /// Prueba de que se está en «el hilo principal». Sólo se construye aquí.
+/// Como en macOS, no es `Send` ni `Sync` (el puntero crudo lo impide).
 #[derive(Clone, Copy)]
-pub struct MainThread(pub(super) ());
+pub struct MainThread(pub(super) PhantomData<*const ()>);
 
 /// Prioridad del trabajo en segundo plano (esta reserva la ignora).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,7 +26,7 @@ fn spawn(name: &str, work: impl FnOnce() + Send + 'static) {
 
 /// Ejecuta `f` en un hilo nuevo (no hay hilo principal que respetar).
 pub fn run_on_main(f: impl FnOnce(MainThread) + Send + 'static) {
-    spawn("midulive-main", move || f(MainThread(())));
+    spawn("midulive-main", move || f(MainThread(PhantomData)));
 }
 
 /// Ejecuta `work` en un hilo nuevo.

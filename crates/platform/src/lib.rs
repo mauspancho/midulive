@@ -32,6 +32,46 @@ use stub as backend;
 
 // Se compila también en macOS para que corran los tests del stub.
 #[cfg(all(test, target_os = "macos"))]
-#[allow(dead_code)]
+#[allow(dead_code, unused_imports)]
 #[path = "stub/mod.rs"]
 mod stub_on_host;
+
+/// Los tipos del stub no pueden ser más permisivos que los de macOS en `Send`/`Sync`:
+/// si no, código que compila en Windows no compilaría en macOS.
+#[cfg(all(test, target_os = "macos"))]
+mod auto_traits {
+    use std::marker::PhantomData;
+
+    trait Fallback {
+        const SEND: bool = false;
+        const SYNC: bool = false;
+    }
+    impl<T> Fallback for T {}
+    struct Probe<T>(PhantomData<T>);
+    // Las constantes inherentes ganan a las del trait cuando se cumple el límite
+    // (si ningún tipo lo cumple, parecen sin uso).
+    #[allow(dead_code)]
+    impl<T: Send> Probe<T> {
+        const SEND: bool = true;
+    }
+    #[allow(dead_code)]
+    impl<T: Sync> Probe<T> {
+        const SYNC: bool = true;
+    }
+
+    macro_rules! same_auto_traits {
+        ($($name:ident: $real:ty, $stub:ty;)*) => {$(
+            #[test]
+            fn $name() {
+                assert_eq!(Probe::<$real>::SEND, Probe::<$stub>::SEND, "Send");
+                assert_eq!(Probe::<$real>::SYNC, Probe::<$stub>::SYNC, "Sync");
+            }
+        )*};
+    }
+
+    same_auto_traits! {
+        main_thread: crate::macos::exec::MainThread, crate::stub_on_host::exec::MainThread;
+        pending_render: crate::macos::render::PendingRender, crate::stub_on_host::render::PendingRender;
+        gpu_image: crate::macos::render::GpuImage, crate::stub_on_host::render::GpuImage;
+    }
+}
