@@ -1492,6 +1492,7 @@ impl Compositor {
                 }
                 LayerContent::Frame(LayerFrame::Live(frame)) => {
                     let format = frame.pixel_format();
+                    let raw_format = frame.raw_format();
                     let p3 = frame.is_p3();
                     if format == Some(PixelFormat::Bgra8) {
                         let Some(tex) = self.plane_texture(frame, 0, MTLPixelFormat::BGRA8Unorm, MTLTextureUsage::ShaderRead) else {
@@ -1506,7 +1507,7 @@ impl Compositor {
                         prepared.push((uniforms, Some(y), Some(c), person));
                     } else if !self.warned_format {
                         self.warned_format = true;
-                        log::warn!("Formato de píxel no soportado en una fuente: {format:?}");
+                        log::warn!("Formato de píxel no soportado en una fuente: {raw_format:#x}");
                     }
                 }
             }

@@ -76,7 +76,12 @@ impl PixelBuffer {
 
     /// `None` si el buffer viene en un formato que la app no usa.
     pub fn pixel_format(&self) -> Option<PixelFormat> {
-        PixelFormat::from_cv(CVPixelBufferGetPixelFormatType(&self.0))
+        PixelFormat::from_cv(self.raw_format())
+    }
+
+    /// Código de formato del sistema, solo para diagnóstico.
+    pub fn raw_format(&self) -> u32 {
+        CVPixelBufferGetPixelFormatType(&self.0)
     }
 
     /// TEMPORAL: acceso al `CVPixelBuffer` para el compositor, el codificador y
@@ -422,5 +427,11 @@ mod tests {
             assert_eq!(pool.next().unwrap().pixel_format(), Some(f));
         }
         assert_eq!(PixelFormat::from_cv(0), None);
+    }
+
+    #[test]
+    fn raw_format_is_the_core_video_code() {
+        let pool = BufferPool::new(16, 16, PixelFormat::Bgra8, ColorMatrix::Bt709).unwrap();
+        assert_eq!(pool.next().unwrap().raw_format(), 0x4247_5241);
     }
 }

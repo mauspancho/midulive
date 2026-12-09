@@ -286,7 +286,7 @@ mod tests {
                     for x in 0..w {
                         let fx = ((2 * x + 1) * fw / (2 * w)).min(fw - 2);
                         let sum = at(fx, fy) + at(fx + 1, fy) + at(fx, fy + 1) + at(fx + 1, fy + 1);
-                        assert_eq!(out[y * w + x], (sum / 4) as u8, "{format:?} {w}×{h} en ({x}, {y})");
+                        assert_eq!(out[y * w + x], (sum / 4) as u8, "{:#x} {w}×{h} en ({x}, {y})", frame.raw_format());
                     }
                 }
             }

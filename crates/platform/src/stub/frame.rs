@@ -20,6 +20,11 @@ impl PixelBuffer {
         match *self {}
     }
 
+    /// Código de formato del sistema, solo para diagnóstico.
+    pub fn raw_format(&self) -> u32 {
+        match *self {}
+    }
+
     pub fn is_planar(&self) -> bool {
         match *self {}
     }
