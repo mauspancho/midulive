@@ -449,3 +449,38 @@ pub enum Interpolation {
     Medium,
     High,
 }
+
+/// Uniformes de un quad del compositor. El layout es contrato con el shader
+/// (`struct Uniforms` en MSL): nueve vectores de 4 componentes de 4 bytes.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct QuadUniforms {
+    pub rect: [f32; 4],
+    pub color: [f32; 4],
+    pub decode: [f32; 4],
+    pub region: [f32; 4],
+    pub modes: [i32; 4],
+    pub shape: [f32; 4],
+    pub quad: [f32; 4],
+    pub border: [f32; 4],
+    pub fx: [i32; 4],
+}
+
+impl QuadUniforms {
+    pub fn set_nv12(&mut self, bt601: bool, video_range: bool, p3: bool) {
+        self.modes[0] = 2;
+        self.modes[1] = i32::from(!bt601) | (i32::from(p3) << 1);
+        if video_range {
+            self.decode[0] = 16.0 / 255.0;
+            self.decode[1] = 255.0 / 219.0;
+            self.decode[2] = 255.0 / 224.0;
+        }
+    }
+}
+
+/// Formato de color del buffer de destino de un render.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TargetFormat {
+    /// NV12 con matriz BT.601 o BT.709, en rango de vídeo o completo.
+    Nv12 { bt601: bool, video_range: bool },
+}

@@ -100,7 +100,7 @@ struct Matte {
 
 impl Matte {
     /// Suaviza `mask` (OneComponent8 de Vision) con la luma de `frame` y la deja
-    /// en un `PixelBuffer` con IOSurface (lo que necesita Metal).
+    /// en un `PixelBuffer` que puede leer la GPU (lo que necesita Metal).
     fn update(&mut self, mask: &PixelBuffer, frame: &PixelBuffer) -> Option<PixelBuffer> {
         let (w, h) = (mask.width(), mask.height());
         if w == 0 || h == 0 {

@@ -18,6 +18,7 @@ pub mod exec;
 pub mod frame;
 pub mod input;
 pub mod metal;
+pub mod render;
 pub mod segment;
 pub mod system;
 pub mod vt;

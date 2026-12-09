@@ -106,7 +106,7 @@ impl Compositor {
             *since += drawing.elapsed();
         }
         let Some(frame) = image else { return };
-        let (iw, ih) = (frame.buffer.width() as f32, frame.buffer.height() as f32);
+        let (iw, ih) = (frame.buffer().width() as f32, frame.buffer().height() as f32);
         if iw < 1.0 || ih < 1.0 {
             return;
         }
@@ -245,7 +245,7 @@ mod tests {
     #[test]
     fn alerts_stay_out_of_the_common_frame() {
         platform::system::with_pool(|| {
-            let mut comp = Compositor::new(MetalResources::prepare().unwrap());
+            let mut comp = Compositor::new(Gpu::prepare().unwrap());
             comp.set_canvas(1920, 1080);
             let scene = scene();
             let start = Instant::now();
@@ -282,7 +282,7 @@ mod tests {
     #[test]
     fn test_alerts_are_preview_only_and_ignore_the_filters() {
         platform::system::with_pool(|| {
-            let mut comp = Compositor::new(MetalResources::prepare().unwrap());
+            let mut comp = Compositor::new(Gpu::prepare().unwrap());
             comp.set_canvas(1920, 1080);
             let mut scene = scene();
             let SourceKind::TwitchAlerts(style) = &mut scene.sources[1].kind else { unreachable!() };

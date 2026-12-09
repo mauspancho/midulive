@@ -7,7 +7,7 @@
 
 use super::audio::{Mixer, SAMPLE_RATE};
 use super::capture::{CaptureKey, FrameSlot, MaskedSlot};
-use super::compositor::{Compositor, MetalResources, SourceFrame, Target};
+use super::compositor::{Compositor, SourceFrame, Target};
 use super::enhanced::{EnhancedState, Interleaver};
 use super::flv::{self, MediaPacket, StreamInfo};
 use super::gpu::{EncoderStatus, GpuSampler, GpuStats, Renderer};
@@ -1737,19 +1737,19 @@ fn compositor_loop(weak: Weak<Inner>, adapt_tx: crossbeam_channel::Sender<()>) {
     platform::system::set_thread_qos(platform::system::ThreadQos::UserInteractive);
     // Prepara los pipelines una vez, antes de poner en marcha el reloj.
     // El vertical comparte Metal y sólo reserva sus buffers cuando se usa.
-    let metal = loop {
+    let gpu = loop {
         let Some(inner) = weak.upgrade() else { return };
         if !inner.running.load(Ordering::Relaxed) {
             return;
         }
-        if let Some(metal) = platform::system::with_pool(MetalResources::prepare) {
-            break metal;
+        if let Some(gpu) = platform::system::with_pool(super::compositor::prepare_gpu) {
+            break gpu;
         }
         *inner.renderer.lock() = Renderer::Failed;
         drop(inner);
         std::thread::sleep(Duration::from_millis(500));
     };
-    let mut comps = [Compositor::new(metal.clone()), Compositor::new(metal)];
+    let mut comps = [Compositor::new(gpu.clone()), Compositor::new(gpu)];
     let [main_comp, vertical_comp] = &mut comps;
     vertical_comp.share_images(main_comp);
     if let Some(inner) = weak.upgrade() {
@@ -1979,7 +1979,7 @@ fn compositor_loop(weak: Weak<Inner>, adapt_tx: crossbeam_channel::Sender<()>) {
                     if encoder.is_some() {
                         if rerender {
                             // VT retiene los frames en vuelo. Suelta nuestra referencia antes de
-                            // pedir otro IOSurface para que el pool pueda volver a usarlo.
+                            // pedir otro buffer para que el pool pueda volver a usarlo.
                             outputs[i] = None;
                             twitch_outputs[i] = None;
                             // Con una alerta de Twitch, el preview sale de la copia que la lleva.

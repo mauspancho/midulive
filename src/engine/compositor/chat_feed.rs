@@ -33,7 +33,7 @@ pub struct Feed {
     urgent: bool,
     job: Option<Receiver<Column>>,
     column: Option<Column>,
-    image: Option<std::rc::Rc<Raster>>,
+    image: Option<std::rc::Rc<GpuImage>>,
     since: Instant,
     /// Falta componer la columna ya quieta.
     moving: bool,
@@ -97,7 +97,7 @@ impl Feed {
         let mut arrived = false;
         match self.job.as_ref().map(Receiver::try_recv) {
             Some(Ok(mut column)) => {
-                self.image = column.buffer.take().map(|buffer| std::rc::Rc::new(Raster { buffer, texture: Default::default() }));
+                self.image = column.buffer.take().map(|buffer| std::rc::Rc::new(GpuImage::new(buffer)));
                 self.column = Some(column);
                 self.job = None;
                 self.since = Instant::now();
@@ -180,7 +180,7 @@ impl Feed {
         if live && column.sample {
             return;
         }
-        let (iw, ih) = (image.buffer.width() as f32, image.buffer.height() as f32);
+        let (iw, ih) = (image.buffer().width() as f32, image.buffer().height() as f32);
         let bottom = y + h;
         let top = bottom - ih + column.entering * (1.0 - entered);
         let stay = ih - column.entering;
