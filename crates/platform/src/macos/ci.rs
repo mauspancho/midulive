@@ -1,15 +1,16 @@
-//! CoreImage: imágenes de archivo, texto, rasterizado y PNG.
+//! CoreImage: imágenes de archivo, texto y rasterizado.
 
-use crate::cf::nsdict;
-use crate::cv::{PixelBuffer, PixelBufferMut};
+use crate::macos::cf::nsdict;
+use crate::macos::draw::TextLayout;
+use crate::macos::frame::PixelBufferMut;
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyObject, ProtocolObject};
 use objc2_core_foundation::{CGAffineTransform, CGRect};
 use objc2_core_graphics::CGColorSpace;
 use objc2_core_image::{
-    CIColor, CIContext, CIFilter, CIImage, CIVector, kCIContextCacheIntermediates, kCIFormatRGBA8,
+    CIColor, CIContext, CIFilter, CIImage, CIVector, kCIContextCacheIntermediates,
 };
-use objc2_foundation::{NSAttributedString, NSDictionary, NSNumber, NSObjectNSKeyValueCoding, NSString, NSURL, ns_string};
+use objc2_foundation::{NSAttributedString, NSNumber, NSObjectNSKeyValueCoding, NSString, NSURL, ns_string};
 use objc2_metal::MTLDevice;
 use std::sync::Mutex;
 
@@ -72,6 +73,11 @@ pub fn text_image(text: &NSAttributedString) -> Option<Retained<CIImage>> {
             filter.outputImage()
         }
     })
+}
+
+/// El texto de `draw::TextLayout::new` como imagen (`None` si es una línea).
+pub fn layout_image(text: &TextLayout) -> Option<Retained<CIImage>> {
+    text_image(text.attributed()?)
 }
 
 /// Rectángulo redondeado de color sRGB (`CIRoundedRectangleGenerator`).
@@ -137,29 +143,4 @@ pub fn render(
     });
     // SAFETY: contexto válido; tras drenar el pool interior se sueltan las cachés.
     autoreleasepool(|_| unsafe { ctx.clearCaches() });
-}
-
-/// Guarda un frame (NV12 o BGRA) como PNG.
-pub fn write_png(frame: &PixelBuffer, path: &str) -> Result<(), String> {
-    if path.is_empty() {
-        return Err("ruta vacía".into());
-    }
-    autoreleasepool(|_| {
-        let space = CGColorSpace::new_device_rgb().ok_or("sin espacio de color")?;
-        let url = NSURL::fileURLWithPath_isDirectory(&NSString::from_str(path), false);
-        // SAFETY: imagen, contexto, URL y espacio de color válidos; formato constante
-        // del framework y opciones vacías.
-        unsafe {
-            let image = CIImage::imageWithCVPixelBuffer(&frame.0);
-            let ctx = CIContext::new();
-            ctx.writePNGRepresentationOfImage_toURL_format_colorSpace_options_error(
-                &image,
-                &url,
-                kCIFormatRGBA8,
-                &space,
-                &NSDictionary::new(),
-            )
-            .map_err(|e| e.localizedDescription().to_string())
-        }
-    })
 }

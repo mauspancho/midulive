@@ -4,9 +4,8 @@
 //! visible lo pide.
 
 use super::capture::{FrameSlot, MaskedSlot};
-use super::sys::{BufferPool, ColorMatrix, PixelBuffer};
-use objc2_core_video::{kCVPixelFormatType_32BGRA, kCVPixelFormatType_OneComponent8};
-use platform::vision::PersonSegmenter;
+use super::sys::{BufferPool, ColorMatrix, PixelBuffer, PixelFormat};
+use platform::segment::PersonSegmenter;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -28,7 +27,7 @@ impl Segmenter {
         if let Err(e) = std::thread::Builder::new()
             .name("midulive-segment".into())
             .spawn(move || {
-                platform::process::set_thread_qos(platform::process::ThreadQos::UserInitiated);
+                platform::system::set_thread_qos(platform::system::ThreadQos::UserInitiated);
                 run(input, out, flag, fast, active)
             })
         {
@@ -57,13 +56,13 @@ fn run(input: Arc<FrameSlot>, output: Arc<MaskedSlot>, stop: Arc<AtomicBool>, fa
         if !active.load(Ordering::Relaxed) {
             continue;
         }
-        objc2::rc::autoreleasepool(|_| {
-            let mask = match segmenter.segment(&frame.0) {
+        platform::system::with_pool(|| {
+            let mask = match segmenter.segment(&frame) {
                 Ok(mask) => mask,
                 Err(error) => {
                     if !warned {
                         warned = true;
-                        log::warn!("Vision no pudo segmentar el frame: {}", error.localizedDescription());
+                        log::warn!("Vision no pudo segmentar el frame: {error}");
                     }
                     return;
                 }
@@ -101,7 +100,7 @@ struct Matte {
 
 impl Matte {
     /// Suaviza `mask` (OneComponent8 de Vision) con la luma de `frame` y la deja
-    /// en un `PixelBuffer` con IOSurface (lo que necesita Metal).
+    /// en un `PixelBuffer` que puede leer la GPU (lo que necesita Metal).
     fn update(&mut self, mask: &PixelBuffer, frame: &PixelBuffer) -> Option<PixelBuffer> {
         let (w, h) = (mask.width(), mask.height());
         if w == 0 || h == 0 {
@@ -129,7 +128,7 @@ impl Matte {
         }
 
         if self.pool.is_none() {
-            self.pool = BufferPool::new(w as u32, h as u32, kCVPixelFormatType_OneComponent8, ColorMatrix::Bt709);
+            self.pool = BufferPool::new(w as u32, h as u32, PixelFormat::OneComponent8, ColorMatrix::Bt709);
         }
         let mut target = self.pool.as_ref()?.next_mut()?;
         if let Some(mut lock) = target.lock()
@@ -192,7 +191,7 @@ fn sample_luma(frame: &PixelBuffer, w: usize, h: usize, out: &mut Vec<u8>, colum
     }
     out.resize(w * h, 0);
     let planar = frame.is_planar();
-    let bgra = frame.pixel_format() == kCVPixelFormatType_32BGRA;
+    let bgra = frame.pixel_format() == Some(PixelFormat::Bgra8);
     let Some(lock) = frame.lock_read() else { return false };
     let Some(plane) = lock.plane(0) else { return false };
     let stride = plane.stride;
@@ -251,14 +250,14 @@ mod tests {
     }
 
     /// La rejilla de luma da exactamente lo mismo que muestrear píxel a píxel.
+    #[cfg(target_os = "macos")]
     #[test]
     fn luma_grid_matches_per_pixel_sampling() {
-        use objc2_core_video::kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
         let mut columns = LumaColumns::default();
-        for format in [kCVPixelFormatType_32BGRA, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange] {
+        for format in [PixelFormat::Bgra8, PixelFormat::Nv12Video] {
             let (fw, fh) = (643, 361);
             let mut fresh = BufferPool::new(fw as u32, fh as u32, format, ColorMatrix::Bt709).unwrap().next_mut().unwrap();
-            let planar = format != kCVPixelFormatType_32BGRA;
+            let planar = format != PixelFormat::Bgra8;
             let (bytes, stride) = {
                 let mut lock = fresh.lock().unwrap();
                 let plane = lock.plane_mut(0).unwrap();
@@ -288,7 +287,7 @@ mod tests {
                     for x in 0..w {
                         let fx = ((2 * x + 1) * fw / (2 * w)).min(fw - 2);
                         let sum = at(fx, fy) + at(fx + 1, fy) + at(fx, fy + 1) + at(fx + 1, fy + 1);
-                        assert_eq!(out[y * w + x], (sum / 4) as u8, "{format:#x} {w}×{h} en ({x}, {y})");
+                        assert_eq!(out[y * w + x], (sum / 4) as u8, "{:#x} {w}×{h} en ({x}, {y})", frame.raw_format());
                     }
                 }
             }
@@ -300,5 +299,15 @@ mod tests {
         let (mut value, mut luma) = (vec![0.0], vec![50]);
         smooth(&mut value, &mut luma, &[255], Some(&[54]));
         assert!((value[0] - STILL_WEIGHT).abs() < 1e-6);
+    }
+
+    /// Vision devuelve una máscara de un componente de 8 bits para un frame BGRA.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn person_mask_is_one_component_8() {
+        let pool = BufferPool::new(256, 256, PixelFormat::Bgra8, ColorMatrix::Bt709).unwrap();
+        let frame = pool.next_mut().unwrap().into_shared();
+        let mask = PersonSegmenter::new(true).segment(&frame).unwrap().expect("sin observación");
+        assert_eq!(mask.pixel_format(), Some(PixelFormat::OneComponent8));
     }
 }

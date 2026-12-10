@@ -3947,23 +3947,12 @@ dependencies = [
  "chrono",
  "crossbeam-channel",
  "dirs 7.0.0",
- "dispatch2",
  "getrandom 0.3.4",
  "gpui-kit",
  "gpui-pre",
  "log",
  "midulive-platform",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-core-image 0.3.2",
- "objc2-core-media",
- "objc2-core-video",
- "objc2-foundation 0.3.2",
- "objc2-metal 0.3.2",
  "parking_lot 0.13.0",
- "rustix",
  "rustls",
  "serde",
  "serde_json",
@@ -3977,6 +3966,7 @@ name = "midulive-platform"
 version = "0.1.0"
 dependencies = [
  "block2 0.6.2",
+ "bytes",
  "dispatch2",
  "libc",
  "log",
@@ -3998,6 +3988,7 @@ dependencies = [
  "objc2-video-toolbox",
  "objc2-vision",
  "objc2-web-kit",
+ "rustix",
 ]
 
 [[package]]

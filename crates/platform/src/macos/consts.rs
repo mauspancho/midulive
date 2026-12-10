@@ -27,7 +27,6 @@ statics! {
 
     // CoreVideo: espacio de color de los buffers.
     objc2_core_video::kCVImageBufferColorPrimaries_ITU_R_709_2: &'static CFString;
-    objc2_core_video::kCVImageBufferTransferFunction_ITU_R_709_2: &'static CFString;
     objc2_core_video::kCVImageBufferTransferFunction_sRGB: &'static CFString;
     objc2_core_video::kCVImageBufferYCbCrMatrix_ITU_R_709_2: &'static CFString;
 

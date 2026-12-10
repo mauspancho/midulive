@@ -80,7 +80,7 @@ impl FrameSlot {
         let previous = self.frame.lock().replace(frame);
         self.generation.fetch_add(1, Ordering::Release);
         self.fresh.notify_all();
-        // Soltar un frame devuelve su IOSurface (una llamada al kernel): fuera del cerrojo.
+        // Soltar un frame devuelve su superficie de GPU (una llamada al kernel): fuera del cerrojo.
         drop(previous);
     }
 
@@ -185,11 +185,11 @@ mod tests {
         assert_eq!(DisplayRef::of(3, Some("")).resolve([1, 3], uuid_of), Some(3));
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn presentation_uses_the_frame_due_at_the_shared_tick() {
-        use crate::engine::sys::{BufferPool, ColorMatrix};
-        use objc2_core_video::kCVPixelFormatType_32BGRA;
-        let pool = BufferPool::new(16, 16, kCVPixelFormatType_32BGRA, ColorMatrix::Bt709).unwrap();
+        use crate::engine::sys::{BufferPool, ColorMatrix, PixelFormat};
+        let pool = BufferPool::new(16, 16, PixelFormat::Bgra8, ColorMatrix::Bt709).unwrap();
         let slot = FrameSlot::default();
         let start = Instant::now() + Duration::from_secs(1);
         let frames = std::array::from_fn::<_, 3, _>(|_| pool.next().unwrap());
@@ -202,6 +202,23 @@ mod tests {
         assert_eq!(slot.get().unwrap(), frames[0]);
         slot.present_through(start + Duration::from_millis(40));
         assert_eq!(slot.get().unwrap(), frames[2]);
+        assert_eq!(slot.generation(), 2);
+    }
+
+    /// `publish` suelta el frame anterior fuera del cerrojo: soltar un clon desde
+    /// otro hilo no debe bloquear ni tomar el cerrojo del slot.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn pixel_buffer_drop_does_not_take_slot_lock() {
+        use crate::engine::sys::{BufferPool, ColorMatrix, PixelFormat};
+        let pool = BufferPool::new(16, 16, PixelFormat::Bgra8, ColorMatrix::Bt709).unwrap();
+        let slot = std::sync::Arc::new(FrameSlot::default());
+        slot.publish(pool.next().unwrap());
+        let held = slot.get().unwrap();
+        let s = slot.clone();
+        let t = std::thread::spawn(move || s.publish(pool.next().unwrap()));
+        drop(held);
+        t.join().unwrap();
         assert_eq!(slot.generation(), 2);
     }
 

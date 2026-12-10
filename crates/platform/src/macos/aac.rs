@@ -47,7 +47,7 @@ unsafe extern "C-unwind" fn input_proc(
     _out_desc: *mut *mut AudioStreamPacketDescription,
     user: *mut c_void,
 ) -> i32 {
-    crate::from_system_or(-50, || {
+    crate::macos::from_system_or(-50, || {
         // SAFETY: `user` es el `InputState` de `encode`, vivo durante toda la
         // llamada a FillComplexBuffer; `io_packets` e `io_data` son válidos y con
         // al menos un buffer, como garantiza AudioConverter.

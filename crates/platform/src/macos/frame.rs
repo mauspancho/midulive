@@ -14,7 +14,8 @@
 //! se lee desde la CPU, sólo cuando el hardware ha terminado de escribirlo (el
 //! compositor espera a que acabe el trabajo de Metal antes de publicar).
 
-use crate::cf::{as_cfdict, dict, set_bool, set_i32};
+use crate::macos::cf::{as_cfdict, dict, set_bool, set_i32};
+pub use crate::types::{ColorMatrix, PixelFormat};
 use objc2_core_foundation::{CFRetained, CFString};
 use objc2_core_graphics::{CGBitmapContextCreate, CGBlendMode, CGColorSpace, CGContext, CGImage};
 use objc2_core_video::{
@@ -29,12 +30,33 @@ use objc2_core_video::{
     kCVImageBufferYCbCrMatrix_ITU_R_601_4, kCVImageBufferYCbCrMatrix_ITU_R_709_2, kCVPixelBufferHeightKey,
     kCVPixelBufferIOSurfacePropertiesKey, kCVPixelBufferMetalCompatibilityKey, kCVPixelBufferPixelFormatTypeKey,
     kCVPixelBufferWidthKey, kCVPixelFormatType_32BGRA,
+    kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+    kCVPixelFormatType_OneComponent8,
 };
 use std::ptr::NonNull;
 
+impl PixelFormat {
+    /// El `kCVPixelFormatType_*` equivalente.
+    pub(crate) fn to_cv(self) -> u32 {
+        match self {
+            PixelFormat::Bgra8 => kCVPixelFormatType_32BGRA,
+            PixelFormat::Nv12Video => kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+            PixelFormat::Nv12Full => kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+            PixelFormat::OneComponent8 => kCVPixelFormatType_OneComponent8,
+        }
+    }
+
+    /// `None` para formatos de CoreVideo que la app no usa.
+    pub(crate) fn from_cv(format: u32) -> Option<Self> {
+        [PixelFormat::Bgra8, PixelFormat::Nv12Video, PixelFormat::Nv12Full, PixelFormat::OneComponent8]
+            .into_iter()
+            .find(|f| f.to_cv() == format)
+    }
+}
+
 /// CVPixelBuffer con conteo de referencias, compartible entre hilos.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PixelBuffer(pub CFRetained<CVPixelBuffer>);
+pub struct PixelBuffer(pub(crate) CFRetained<CVPixelBuffer>);
 
 // SAFETY: CVPixelBuffer es thread-safe para retain/release y para sus
 // consultas; desde la CPU, un buffer compartido sólo se lee (`lock_read`): la
@@ -52,8 +74,20 @@ impl PixelBuffer {
         CVPixelBufferGetHeight(&self.0)
     }
 
-    pub fn pixel_format(&self) -> u32 {
+    /// `None` si el buffer viene en un formato que la app no usa.
+    pub fn pixel_format(&self) -> Option<PixelFormat> {
+        PixelFormat::from_cv(self.raw_format())
+    }
+
+    /// Código de formato del sistema, solo para diagnóstico.
+    pub fn raw_format(&self) -> u32 {
         CVPixelBufferGetPixelFormatType(&self.0)
+    }
+
+    /// Superficie para `paint_surface` de GPUI (sólo macOS): una referencia
+    /// retenida propia al `CVPixelBuffer`.
+    pub fn gpui_surface(&self) -> CFRetained<CVPixelBuffer> {
+        self.0.clone()
     }
 
     pub fn is_planar(&self) -> bool {
@@ -217,10 +251,16 @@ impl PixelBufferMut {
         lock(&self.0, CVPixelBufferLockFlags(0)).then(|| WriteLock { buf: &self.0 })
     }
 
-    /// Dibuja `image` cubriendo todo el buffer (BGRA premultiplicado), copiando
-    /// sus píxeles tal cual (sin mezclar con lo que hubiera). `color_space` es el
-    /// del contexto de destino.
-    pub fn draw_image(&mut self, image: &CGImage, color_space: &CGColorSpace) -> bool {
+    /// Dibuja `image` cubriendo todo el buffer (BGRA premultiplicado en sRGB),
+    /// copiando sus píxeles tal cual (sin mezclar con lo que hubiera). Sólo con
+    /// buffers `Bgra8`.
+    pub fn draw_image(&mut self, image: &crate::macos::draw::Image) -> bool {
+        let Some(color_space) = crate::macos::cg::srgb() else { return false };
+        self.draw_cg_image(&image.0, &color_space)
+    }
+
+    /// Como `draw_image`. `color_space` es el del contexto de destino.
+    pub(crate) fn draw_cg_image(&mut self, image: &CGImage, color_space: &CGColorSpace) -> bool {
         if CVPixelBufferGetPixelFormatType(&self.0) != kCVPixelFormatType_32BGRA {
             return false;
         }
@@ -288,12 +328,6 @@ impl Drop for WriteLock<'_> {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum ColorMatrix {
-    Bt601,
-    Bt709,
-}
-
 /// Pool de buffers con IOSurface compatibles con Metal.
 pub struct BufferPool {
     pool: CFRetained<CVPixelBufferPool>,
@@ -309,11 +343,11 @@ unsafe impl Sync for BufferPool {}
 
 /// Atributos de los buffers de un pool: formato, tamaño, IOSurface y Metal.
 /// VideoToolbox recibe los mismos como atributos de origen de sus sesiones.
-pub(crate) fn buffer_attributes(width: u32, height: u32, pixel_format: u32) -> crate::cf::Dict {
+pub(crate) fn buffer_attributes(width: u32, height: u32, pixel_format: PixelFormat) -> crate::macos::cf::Dict {
     let attrs = dict();
     // SAFETY: constantes inmutables del framework.
     unsafe {
-        set_i32(&attrs, kCVPixelBufferPixelFormatTypeKey, pixel_format as i32);
+        set_i32(&attrs, kCVPixelBufferPixelFormatTypeKey, pixel_format.to_cv() as i32);
         set_i32(&attrs, kCVPixelBufferWidthKey, width as i32);
         set_i32(&attrs, kCVPixelBufferHeightKey, height as i32);
         set_bool(&attrs, kCVPixelBufferMetalCompatibilityKey, true);
@@ -323,7 +357,7 @@ pub(crate) fn buffer_attributes(width: u32, height: u32, pixel_format: u32) -> c
 }
 
 impl BufferPool {
-    pub fn new(width: u32, height: u32, pixel_format: u32, matrix: ColorMatrix) -> Option<Self> {
+    pub fn new(width: u32, height: u32, pixel_format: PixelFormat, matrix: ColorMatrix) -> Option<Self> {
         if !(1..=16384).contains(&width) || !(1..=16384).contains(&height) {
             return None;
         }
@@ -378,5 +412,26 @@ impl BufferPool {
             CVBuffer::set_attachment(&buf, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_sRGB, mode);
         }
         Some(buf)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pixel_format_round_trips_through_core_video() {
+        for f in [PixelFormat::Bgra8, PixelFormat::Nv12Video, PixelFormat::Nv12Full, PixelFormat::OneComponent8] {
+            assert_eq!(PixelFormat::from_cv(f.to_cv()), Some(f));
+            let pool = BufferPool::new(16, 16, f, ColorMatrix::Bt709).unwrap();
+            assert_eq!(pool.next().unwrap().pixel_format(), Some(f));
+        }
+        assert_eq!(PixelFormat::from_cv(0), None);
+    }
+
+    #[test]
+    fn raw_format_is_the_core_video_code() {
+        let pool = BufferPool::new(16, 16, PixelFormat::Bgra8, ColorMatrix::Bt709).unwrap();
+        assert_eq!(pool.next().unwrap().raw_format(), 0x4247_5241);
     }
 }

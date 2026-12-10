@@ -72,7 +72,7 @@ unsafe extern "C-unwind" fn output_callback(
     // SAFETY: VideoToolbox pasa una muestra válida durante la llamada (o nula).
     let sample = unsafe { sample.as_ref() }.filter(|_| status == 0).ok_or(status);
     let _guard = CallbackGuard::enter();
-    crate::from_system(|| output(sample));
+    crate::macos::from_system(|| output(sample));
 }
 
 impl CompressionSession {
@@ -86,10 +86,10 @@ impl CompressionSession {
         height: i32,
         codec: u32,
         encoder_spec: Option<&CFDictionary>,
-        source: Option<(u32, u32, u32)>,
+        source: Option<(u32, u32, crate::types::PixelFormat)>,
         on_output: impl Fn(Result<&CMSampleBuffer, i32>) + Send + Sync + 'static,
     ) -> Result<Self, i32> {
-        let source = source.map(|(w, h, format)| crate::cv::buffer_attributes(w, h, format));
+        let source = source.map(|(w, h, format)| crate::macos::frame::buffer_attributes(w, h, format));
         let output: Arc<Output> = Arc::new(on_output);
         let output = NonNull::from(Box::leak(Box::new(output)));
         let mut session: *mut VTCompressionSession = std::ptr::null_mut();
@@ -102,7 +102,7 @@ impl CompressionSession {
                 height,
                 codec,
                 encoder_spec,
-                source.as_ref().map(crate::cf::as_cfdict),
+                source.as_ref().map(crate::macos::cf::as_cfdict),
                 None,
                 Some(output_callback),
                 output.as_ptr().cast(),
@@ -216,7 +216,7 @@ impl Drop for CompressionSession {
         } else {
             // Soltada desde un callback de VideoToolbox: drenar aquí esperaría a
             // ese mismo callback. Se cierra en otro hilo cuando termine.
-            crate::process::spawn_detached("midulive-vt-teardown", move || teardown.run());
+            crate::macos::system::spawn_detached("midulive-vt-teardown", move || teardown.run());
         }
     }
 }

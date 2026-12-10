@@ -8,9 +8,12 @@ fn main() {
 
     // Incrusta Info.plist en el binario para que macOS muestre los diálogos de
     // permisos (cámara, micrófono) también al ejecutar con `cargo run`, sin bundle.
-    let plist = root.join("resources/Info.plist");
-    println!("cargo:rerun-if-changed={}", plist.display());
-    println!("cargo:rustc-link-arg-bins=-Wl,-sectcreate,__TEXT,__info_plist,{}", plist.display());
+    // Sólo en macOS: `-sectcreate` es del enlazador de Apple y no existe en otros sistemas.
+    if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "macos") {
+        let plist = root.join("resources/Info.plist");
+        println!("cargo:rerun-if-changed={}", plist.display());
+        println!("cargo:rustc-link-arg-bins=-Wl,-sectcreate,__TEXT,__info_plist,{}", plist.display());
+    }
 
     // Lo que ya viene en el entorno manda sobre `.env.local`. Si el archivo no
     // existe no se vigila (Cargo recompilaría siempre): tras crearlo, `touch build.rs`.

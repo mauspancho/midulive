@@ -1,7 +1,7 @@
 //! CoreMedia: tiempos y lectura segura de `CMSampleBuffer`.
 
-use crate::cf::string_keyed;
-use crate::cv::PixelBuffer;
+use crate::macos::cf::string_keyed;
+use crate::macos::frame::PixelBuffer;
 use objc2_core_audio_types::{
     AudioBuffer, AudioBufferList, kAudioFormatFlagIsFloat, kAudioFormatFlagIsNonInterleaved,
     kAudioFormatFlagIsSignedInteger,

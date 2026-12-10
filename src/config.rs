@@ -514,7 +514,7 @@ impl Default for OutputSettings {
     fn default() -> Self {
         let record_dir = dirs::video_dir()
             .or_else(dirs::home_dir)
-            .unwrap_or_else(|| PathBuf::from("/tmp"))
+            .unwrap_or_else(std::env::temp_dir)
             .to_string_lossy()
             .to_string();
         Self {
@@ -1948,7 +1948,8 @@ impl Config {
         self.update_chat_defaults();
     }
 
-    /// Guarda de forma atómica y con permisos 0600 (contiene claves de emisión).
+    /// Guarda de forma atómica y, en Unix, con permisos 0600 (contiene claves de
+    /// emisión). En Windows hereda la ACL por usuario de `%APPDATA%`.
     pub fn save(&self) -> std::io::Result<()> {
         self.save_seq(next_save_seq())
     }
@@ -1956,6 +1957,8 @@ impl Config {
     /// Guarda sólo si ningún estado posterior (`seq` mayor) se ha guardado ya en la misma ruta.
     pub fn save_seq(&self, seq: u64) -> std::io::Result<()> {
         use std::io::Write;
+        // Los permisos 0600 sólo existen en Unix; en otros sistemas se usan los del directorio.
+        #[cfg(unix)]
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
         // Un guardado de fondo y el de salir pueden coincidir: con el mismo
         // temporal, uno truncaría el que el otro está a punto de renombrar, o un
@@ -1972,12 +1975,12 @@ impl Config {
             std::fs::create_dir_all(dir)?;
         }
         let tmp = path.with_extension("json.tmp");
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&tmp)?;
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        options.mode(0o600);
+        let mut file = options.open(&tmp)?;
+        #[cfg(unix)]
         let _ = file.set_permissions(std::fs::Permissions::from_mode(0o600));
         file.write_all(&data)?;
         file.sync_all()?;
@@ -2415,8 +2418,13 @@ mod canvas_tests {
         assert_eq!(url(""), None);
         assert_eq!(url("streamlabs.com/alert"), Some("https://streamlabs.com/alert".into()));
         assert_eq!(url("http://localhost:3000"), Some("http://localhost:3000".into()));
-        assert_eq!(url("/Users/yo/overlay.html"), Some("file:///Users/yo/overlay.html".into()));
-        assert!(url("~/overlay.html").unwrap().starts_with("file:///"));
+        // Las rutas locales solo se prueban en Unix: convertir rutas de Windows
+        // (`C:\\…`) en URLs `file:///C:/…` es trabajo de la fase 1.
+        #[cfg(unix)]
+        {
+            assert_eq!(url("/Users/yo/overlay.html"), Some("file:///Users/yo/overlay.html".into()));
+            assert!(url("~/overlay.html").unwrap().starts_with("file:///"));
+        }
     }
 
     #[test]

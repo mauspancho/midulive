@@ -266,7 +266,7 @@ impl Broadcaster {
             .name(name)
             .spawn(move || {
                 // El envío en directo no debe quedarse detrás de trabajo de fondo.
-                platform::process::set_thread_qos(platform::process::ThreadQos::UserInitiated);
+                platform::system::set_thread_qos(platform::system::ThreadQos::UserInitiated);
                 worker.run()
             });
         match spawned {

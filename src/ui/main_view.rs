@@ -325,7 +325,7 @@ impl MainView {
         if !self.probing.swap(true, std::sync::atomic::Ordering::AcqRel) {
             let (engine, slot, probing) = (self.engine.clone(), self.device_probe.clone(), self.probing.clone());
             cx.background_spawn(async move {
-                objc2::rc::autoreleasepool(|_| {
+                ::platform::system::with_pool(|| {
                     // Sigue al micro elegido cuando se enchufa y vuelve al predeterminado si se desenchufa.
                     engine.check_audio_devices();
                     *slot.lock() = Some((devices::list_microphones(), devices::default_microphone()));
@@ -641,11 +641,11 @@ impl MainView {
     /// antes, sin UUID, lo toman de la pantalla que tienen si está conectada.
     /// No es una edición: no deja paso de deshacer.
     fn sync_displays(&mut self, cx: &mut Context<Self>) {
-        let ids = ::platform::cg::active_displays();
+        let ids = ::platform::system::display_ids();
         if ids == self.displays_seen {
             return;
         }
-        let displays: Vec<(u32, String)> = ids.iter().map(|&id| (id, ::platform::cg::display_uuid(id))).collect();
+        let displays: Vec<(u32, String)> = ::platform::system::displays().into_iter().map(|d| (d.id, d.uuid)).collect();
         self.displays_seen = ids;
         let mut changed = false;
         for source in self.config.scenes.iter_mut().flat_map(|s| &mut s.sources) {
@@ -1425,27 +1425,25 @@ impl MainView {
         pages
     }
 
-    /// Abre `live_pages` en una ventana nueva de Helium.
+    /// Abre `live_pages` en una ventana nueva del navegador (Helium en macOS).
     fn open_live_pages(&self, window: &mut Window, cx: &mut Context<Self>) {
         let pages = self.live_pages(cx);
         if pages.is_empty() {
             return;
         }
-        let mut open = std::process::Command::new("/usr/bin/open");
-        // `-n`: con Helium ya abierto, `open` ignoraría los argumentos; Helium los pasa a su instancia.
-        open.args(["-n", "-a", "Helium", "--args", "--new-window"]).args(pages);
-        let opened = cx.background_spawn(async move { open.output() });
+        let opened = cx.background_spawn(async move { ::platform::system::open_urls(&pages) });
         cx.spawn_in(window, async move |this, cx| {
             let error = match opened.await {
-                Ok(out) if out.status.success() => return,
-                Ok(out) => String::from_utf8_lossy(&out.stderr).trim().to_string(),
-                Err(e) => e.to_string(),
+                Ok(()) => return,
+                Err(e) => e,
+            };
+            let title = if cfg!(target_os = "macos") {
+                tr("No se pudo abrir Helium", "Couldn't open Helium")
+            } else {
+                tr("No se pudo abrir el navegador", "Couldn't open the browser")
             };
             this.update_in(cx, |_, window, cx| {
-                window.push_notification(
-                    Notification::error(error).title(tr("No se pudo abrir Helium", "Couldn't open Helium")),
-                    cx,
-                );
+                window.push_notification(Notification::error(error).title(title), cx);
             })
             .ok();
         })
@@ -2484,7 +2482,11 @@ impl Render for PreviewView {
                             move |_, rects, window, cx| {
                                 for (canvas, rect) in &rects {
                                     if let Some((_, frame)) = frames.iter().find(|(c, _)| c == canvas) {
-                                        window.paint_surface(*rect, frame.0.clone());
+                                        // La superficie nativa de GPUI sólo existe en macOS.
+                                        #[cfg(target_os = "macos")]
+                                        window.paint_surface(*rect, frame.gpui_surface());
+                                        #[cfg(not(target_os = "macos"))]
+                                        let _ = (rect, frame);
                                     }
                                 }
                                 if rects.len() > 1 {
@@ -2496,6 +2498,20 @@ impl Render for PreviewView {
                         )
                         .absolute()
                         .size_full()
+                    })
+                    .when(!empty && cfg!(not(target_os = "macos")), |el| {
+                        el.child(
+                            v_flex()
+                                .absolute()
+                                .size_full()
+                                .items_center()
+                                .justify_center()
+                                .text_color(muted)
+                                .child(div().text_sm().child(tr(
+                                    "Vista previa no disponible en este sistema",
+                                    "Preview not available on this system",
+                                ))),
+                        )
                     })
                     .when(empty, |el| {
                         el.child(

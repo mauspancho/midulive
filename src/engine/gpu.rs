@@ -4,7 +4,6 @@
 
 use crate::config::EncoderKind;
 use crate::i18n::tr;
-use objc2_foundation::{NSProcessInfo, NSProcessInfoThermalState};
 use std::time::{Duration, Instant};
 
 /// Estado del compositor Metal.
@@ -19,14 +18,7 @@ pub enum Renderer {
     Failed,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Thermal {
-    #[default]
-    Nominal,
-    Fair,
-    Serious,
-    Critical,
-}
+pub use platform::system::Thermal;
 
 /// Codificador activo de un lienzo y si VideoToolbox confirma que usa el chip.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -74,16 +66,8 @@ impl GpuSampler {
                 (Some(avg), Some(u)) => Some(avg + (u - avg) * 0.35),
                 (_, u) => u,
             };
-            objc2::rc::autoreleasepool(|_| {
-                let info = NSProcessInfo::processInfo();
-                self.thermal = match info.thermalState() {
-                    NSProcessInfoThermalState::Fair => Thermal::Fair,
-                    NSProcessInfoThermalState::Serious => Thermal::Serious,
-                    NSProcessInfoThermalState::Critical => Thermal::Critical,
-                    _ => Thermal::Nominal,
-                };
-                self.low_power_mode = info.isLowPowerModeEnabled();
-            });
+            self.thermal = platform::system::thermal_state();
+            self.low_power_mode = platform::system::low_power_mode();
         }
         GpuStats {
             renderer: renderer.clone(),
@@ -100,7 +84,7 @@ impl GpuSampler {
 /// «Device Utilization %» de las estadísticas del acelerador (IOAccelerator).
 /// Con varias GPU se queda con la del compositor; si no la encuentra, la más usada.
 fn device_utilization(registry_id: Option<u64>) -> Option<f32> {
-    platform::iokit::accelerator_utilization(registry_id)
+    platform::system::gpu_utilization(registry_id)
 }
 
 // ---------- Diagnóstico ----------
@@ -330,10 +314,16 @@ mod tests {
         assert!(f.iter().any(|f| f.why.contains("12 frames")));
     }
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn lee_el_uso_de_gpu() {
-        // En cualquier Mac con GPU hay un IOAccelerator con estadísticas.
-        let u = device_utilization(None).expect("uso de GPU");
+        // En cualquier Mac con GPU hay un IOAccelerator con estadísticas. Las
+        // máquinas virtuales de GitHub Actions usan una GPU paravirtual sin
+        // ellas, así que allí solo se comprueba que no falle.
+        let Some(u) = device_utilization(None) else {
+            assert!(std::env::var_os("GITHUB_ACTIONS").is_some(), "uso de GPU");
+            return;
+        };
         assert!((0.0..=100.0).contains(&u));
     }
 }

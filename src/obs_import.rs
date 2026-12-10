@@ -72,11 +72,10 @@ impl Machine for System {
         if !Path::new(path).is_file() {
             return None;
         }
-        objc2::rc::autoreleasepool(|_| {
-            let (size, turn) = platform::av::Asset::open(path).video_geometry()?;
-            // Vídeos grabados en vertical: la transformación gira 90°.
-            let rotated = turn.b.abs() > 0.5 && turn.c.abs() > 0.5;
-            let (w, h) = if rotated { (size.height, size.width) } else { (size.width, size.height) };
+        platform::system::with_pool(|| {
+            // El tamaño ya viene girado (vídeos grabados en vertical).
+            let geometry = platform::media::VideoFile::open(path).ok()?.geometry()?;
+            let (w, h) = (geometry.width, geometry.height);
             (w > 0.0 && h > 0.0).then_some((w as f32, h as f32))
         })
     }
@@ -86,19 +85,9 @@ impl Machine for System {
 }
 
 fn system_displays() -> Vec<ObsDisplay> {
-    use objc2_core_graphics::{CGDisplayCopyDisplayMode, CGDisplayMode};
-
-    platform::cg::active_displays()
+    platform::system::displays()
         .into_iter()
-        .map(|id| {
-            let uuid = platform::cg::display_uuid(id);
-            let mode = CGDisplayCopyDisplayMode(id);
-            let pixels = (
-                CGDisplayMode::pixel_width(mode.as_deref()) as u32,
-                CGDisplayMode::pixel_height(mode.as_deref()) as u32,
-            );
-            ObsDisplay { id, uuid, pixels }
-        })
+        .map(|d| ObsDisplay { id: d.id, uuid: d.uuid, pixels: (d.width, d.height) })
         .collect()
 }
 

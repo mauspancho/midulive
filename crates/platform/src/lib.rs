@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright © 2026 Miguel Ángel Durán (midudev). Additional terms under
 // section 7 of the license (attribution, trademarks): see NOTICE.md.
-//! Capa segura sobre los frameworks de macOS que usa Midulive.
+//! Capa de plataforma de Midulive: una API neutral con el backend de macOS
+//! (`macos/`, sobre sus frameworks) y un stub (`stub/`) para el resto de sistemas.
+//! `cfg(target_os)` elige el backend; la aplicación sólo ve la API neutral.
 //!
-//! Todo el código `unsafe` del proyecto vive en este crate: llamadas FFI
+//! Todo el código `unsafe` del proyecto vive en el backend de macOS: llamadas FFI
 //! (VideoToolbox, AudioToolbox, CoreMedia, IOKit, libc), métodos de
 //! Objective-C que `objc2` todavía marca como `unsafe` (no auditados),
 //! delegados (`define_class!`) y el acceso a la memoria de los `CVPixelBuffer`.
@@ -15,35 +17,61 @@
 
 #![deny(unsafe_op_in_unsafe_fn)]
 
-pub mod aac;
-pub mod av;
-pub mod capture;
-pub mod cf;
-pub mod cg;
-pub mod ci;
-pub mod cm;
-pub mod consts;
-pub mod cv;
-pub mod input;
-pub mod iokit;
-pub mod metal;
-pub mod process;
-pub mod text;
-pub mod vision;
-pub mod vt;
-pub mod web;
+mod types;
+pub use types::{MediaError, Unsupported, VideoGeometry};
+pub use backend::{capture, draw, encode, exec, frame, input, media, net, render, segment, system, web};
 
-/// Ejecuta código de Rust llamado desde el sistema (callbacks, delegados,
-/// bloques) dentro de un `autoreleasepool`. Un pánico no puede atravesar marcos
-/// de C/Objective-C: si ocurre, el hook ya lo ha registrado en disco y se
-/// devuelve el valor de reserva sin tumbar la emisión.
-pub(crate) fn from_system_or<R>(default: R, f: impl FnOnce() -> R) -> R {
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| objc2::rc::autoreleasepool(|_| f()))) {
-        Ok(value) => value,
-        Err(_) => default,
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+use macos as backend;
+#[cfg(not(target_os = "macos"))]
+mod stub;
+#[cfg(not(target_os = "macos"))]
+use stub as backend;
+
+// Se compila también en macOS para que corran los tests del stub.
+#[cfg(all(test, target_os = "macos"))]
+#[allow(dead_code, unused_imports)]
+#[path = "stub/mod.rs"]
+mod stub_on_host;
+
+/// Los tipos del stub no pueden ser más permisivos que los de macOS en `Send`/`Sync`:
+/// si no, código que compila en Windows no compilaría en macOS.
+#[cfg(all(test, target_os = "macos"))]
+mod auto_traits {
+    use std::marker::PhantomData;
+
+    trait Fallback {
+        const SEND: bool = false;
+        const SYNC: bool = false;
     }
-}
+    impl<T> Fallback for T {}
+    struct Probe<T>(PhantomData<T>);
+    // Las constantes inherentes ganan a las del trait cuando se cumple el límite
+    // (si ningún tipo lo cumple, parecen sin uso).
+    #[allow(dead_code)]
+    impl<T: Send> Probe<T> {
+        const SEND: bool = true;
+    }
+    #[allow(dead_code)]
+    impl<T: Sync> Probe<T> {
+        const SYNC: bool = true;
+    }
 
-pub(crate) fn from_system(f: impl FnOnce()) {
-    from_system_or((), f);
+    macro_rules! same_auto_traits {
+        ($($name:ident: $real:ty, $stub:ty;)*) => {$(
+            #[test]
+            fn $name() {
+                assert_eq!(Probe::<$real>::SEND, Probe::<$stub>::SEND, "Send");
+                assert_eq!(Probe::<$real>::SYNC, Probe::<$stub>::SYNC, "Sync");
+            }
+        )*};
+    }
+
+    same_auto_traits! {
+        main_thread: crate::macos::exec::MainThread, crate::stub_on_host::exec::MainThread;
+        pending_render: crate::macos::render::PendingRender, crate::stub_on_host::render::PendingRender;
+        gpu_image: crate::macos::render::GpuImage, crate::stub_on_host::render::GpuImage;
+    }
 }

@@ -7,8 +7,7 @@ use anyhow::{Result, anyhow, bail};
 use crossbeam_channel::{Receiver, Sender};
 use std::io::{ErrorKind, Read, Write};
 use std::ops::Range;
-use std::os::fd::AsFd;
-use std::os::unix::net::UnixStream;
+use platform::net::{Readiness, WakeReceiver, Waker, wait_readable};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -87,7 +86,7 @@ pub enum ChatEvent {
 pub struct ChatHandle {
     outgoing: Sender<String>,
     stop: Arc<AtomicBool>,
-    waker: Option<UnixStream>,
+    waker: Option<Waker>,
 }
 
 impl ChatHandle {
@@ -99,8 +98,8 @@ impl ChatHandle {
 
     fn wake(&self) {
         // No bloquea: si ya hay bytes pendientes, el hilo despertará igual.
-        if let Some(mut waker) = self.waker.as_ref() {
-            let _ = waker.write(&[1]);
+        if let Some(waker) = self.waker.as_ref() {
+            waker.wake();
         }
     }
 }
@@ -112,33 +111,13 @@ impl Drop for ChatHandle {
     }
 }
 
-/// Extremo del hilo del chat: se vuelve legible con cada `ChatHandle::wake`.
-struct Waker(Option<UnixStream>);
-
-impl Waker {
-    fn drain(&self) {
-        let mut buf = [0u8; 64];
-        while let Some(mut stream) = self.0.as_ref()
-            && matches!(stream.read(&mut buf), Ok(n) if n > 0)
-        {}
-    }
-}
-
 pub fn connect(client: Arc<Client>, login: String, events: async_channel::Sender<ChatEvent>) -> ChatHandle {
     let (outgoing, rx) = crossbeam_channel::bounded(32);
     let stop = Arc::new(AtomicBool::new(false));
     // Sin el par de sockets, el hilo se despierta cada `POLL` (como antes).
-    let pair = UnixStream::pair()
-        .and_then(|(a, b)| {
-            a.set_nonblocking(true)?;
-            b.set_nonblocking(true)?;
-            Ok((a, b))
-        })
-        .map_err(|e| log::warn!("Chat de Twitch: sin despertador ({e})"))
-        .ok();
-    let (waker, wake_rx) = match pair {
-        Some((a, b)) => (Some(a), Waker(Some(b))),
-        None => (None, Waker(None)),
+    let (waker, wake_rx) = match platform::net::wake_pair() {
+        Some((tx, rx)) => (Some(tx), Some(rx)),
+        None => (None, None),
     };
     let handle = ChatHandle { outgoing, stop: stop.clone(), waker };
     let channel = login.to_lowercase();
@@ -150,7 +129,7 @@ pub fn connect(client: Arc<Client>, login: String, events: async_channel::Sender
             while !stop.load(Ordering::Relaxed) {
                 let _ = events.send_blocking(ChatEvent::Status(ChatStatus::Connecting));
                 let started = Instant::now();
-                match session(&client, &channel, &rx, &events, &stop, &wake_rx) {
+                match session(&client, &channel, &rx, &events, &stop, wake_rx.as_ref()) {
                     // RECONNECT del servidor o parada pedida.
                     Ok(()) => backoff = Duration::from_secs(1),
                     Err(e) => {
@@ -188,7 +167,7 @@ fn session(
     outgoing: &Receiver<String>,
     events: &async_channel::Sender<ChatEvent>,
     stop: &AtomicBool,
-    waker: &Waker,
+    waker: Option<&WakeReceiver>,
 ) -> Result<()> {
     let (token, generation) = client.access_token();
     let mut stream = super::http::tls_connect(HOST, PORT, Duration::from_secs(10))?;
@@ -227,7 +206,7 @@ fn session(
             }
             None => {}
         }
-        if let Some(wake) = &waker.0 {
+        if let Some(wake) = waker {
             // Lo que rustls ya tiene descifrado se lee sin esperar al socket.
             let buffered = stream
                 .conn
@@ -239,7 +218,7 @@ fn session(
                 Some(at) => PONG_WAIT.saturating_sub(at.elapsed()),
                 None => PING_AFTER.saturating_sub(last_data.elapsed()),
             };
-            if !buffered && !socket_ready(&stream.sock, wake, waker, left.min(IDLE_CHECK)) {
+            if !buffered && wait_readable(&stream.sock, wake, left.min(IDLE_CHECK)) != Readiness::Data {
                 // Plazo agotado o despertador: se vuelve a mirar la parada, los envíos y el PING.
                 continue;
             }
@@ -309,22 +288,6 @@ fn session(
             bail!("{}", tr("Línea IRC demasiado larga", "IRC line too long"));
         }
     }
-}
-
-/// Espera a que `sock` tenga datos (o se cierre), a que se despierte el hilo o
-/// a que pase `timeout`. `true` sólo si hay algo que leer del socket.
-fn socket_ready(sock: &impl AsFd, wake: &UnixStream, waker: &Waker, timeout: Duration) -> bool {
-    use rustix::event::{PollFd, PollFlags, Timespec, poll};
-    let mut fds = [PollFd::new(sock, PollFlags::IN), PollFd::new(wake, PollFlags::IN)];
-    // Se redondea hacia arriba al milisegundo (como antes): nunca antes de tiempo.
-    let millis = timeout.as_millis().min(i32::MAX as u128 - 1) as i64 + 1;
-    let timeout = Timespec { tv_sec: millis / 1000, tv_nsec: (millis % 1000) * 1_000_000 };
-    let ready = poll(&mut fds, Some(&timeout)).unwrap_or(0);
-    let (sock_events, wake_events) = (fds[0].revents(), fds[1].revents());
-    if !wake_events.is_empty() {
-        waker.drain();
-    }
-    ready > 0 && !sock_events.is_empty()
 }
 
 /// Texto a enviar: una sola línea de hasta 500 caracteres; `/me` se convierte en ACTION.
@@ -541,20 +504,19 @@ fn to_event(msg: &IrcMessage, channel: &str) -> Option<ChatEvent> {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "macos")]
     #[test]
     fn idle_connection_sleeps_until_data_or_wake() {
-        let (mut server, sock) = UnixStream::pair().unwrap();
-        let (wake_tx, wake_rx) = UnixStream::pair().unwrap();
-        wake_tx.set_nonblocking(true).unwrap();
-        wake_rx.set_nonblocking(true).unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let sock = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (mut server, _) = listener.accept().unwrap();
+        let (waker, wake) = platform::net::wake_pair().unwrap();
         let (outgoing, _rx) = crossbeam_channel::bounded(2);
-        let handle = ChatHandle { outgoing, stop: Arc::default(), waker: Some(wake_tx) };
-        let waker = Waker(Some(wake_rx));
-        let wake = waker.0.as_ref().unwrap();
+        let handle = ChatHandle { outgoing, stop: Arc::default(), waker: Some(waker) };
 
         // Sin nada: agota el plazo.
         let start = Instant::now();
-        assert!(!socket_ready(&sock, wake, &waker, Duration::from_millis(60)));
+        assert_eq!(wait_readable(&sock, &wake, Duration::from_millis(60)), Readiness::TimedOut);
         assert!(start.elapsed() >= Duration::from_millis(50));
 
         // Un envío (o soltar el handle) despierta al momento y se vacía el despertador.
@@ -562,15 +524,36 @@ mod tests {
         assert!(handle.send("adiós".into()));
         assert!(!handle.send("lleno".into()));
         let start = Instant::now();
-        assert!(!socket_ready(&sock, wake, &waker, Duration::from_secs(5)));
+        assert_eq!(wait_readable(&sock, &wake, Duration::from_secs(5)), Readiness::Woken);
         assert!(start.elapsed() < Duration::from_secs(1));
-        assert!(!socket_ready(&sock, wake, &waker, Duration::from_millis(10)), "el despertador quedó sin vaciar");
+        assert_eq!(
+            wait_readable(&sock, &wake, Duration::from_millis(10)),
+            Readiness::TimedOut,
+            "el despertador quedó sin vaciar"
+        );
 
         // Datos del servidor.
         server.write_all(b"PING :tmi.twitch.tv\r\n").unwrap();
-        assert!(socket_ready(&sock, wake, &waker, Duration::from_secs(5)));
+        assert_eq!(wait_readable(&sock, &wake, Duration::from_secs(5)), Readiness::Data);
         drop(handle);
-        assert!(socket_ready(&sock, wake, &waker, Duration::from_secs(5)));
+        assert_eq!(wait_readable(&sock, &wake, Duration::from_secs(5)), Readiness::Data);
+    }
+
+    #[test]
+    fn read_line_times_out_without_data() {
+        // Un servidor que acepta y no escribe: la lectura con plazo debe
+        // devolver WouldBlock/TimedOut (sin datos) tras el plazo. La cota inferior es
+        // estricta; la superior es holgada (2 s) porque en los ejecutores de CI
+        // (Windows, macOS) un hilo puede tardar mucho en volver a ejecutarse.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut sock = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (_server, _) = listener.accept().unwrap();
+        sock.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
+        let start = Instant::now();
+        let err = sock.read(&mut [0u8; 64]).unwrap_err();
+        assert!(matches!(err.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut), "{err}");
+        let took = start.elapsed();
+        assert!(took >= Duration::from_millis(90) && took < Duration::from_secs(2), "{took:?}");
     }
 
     #[test]

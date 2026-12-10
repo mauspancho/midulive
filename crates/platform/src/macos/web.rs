@@ -10,6 +10,9 @@ use objc2_app_kit::{
 };
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_graphics::CGImage;
+use crate::Unsupported;
+use crate::macos::exec::MainThread;
+use crate::macos::frame::{BufferPool, PixelBuffer};
 use objc2_foundation::{NSError, NSNumber, NSObjectNSKeyValueCoding, NSString, NSURL, NSURLRequest, ns_string};
 use objc2_web_kit::{
     WKAudiovisualMediaTypes, WKInactiveSchedulingPolicy, WKNavigationDelegate, WKSnapshotConfiguration, WKUserScript,
@@ -50,6 +53,23 @@ impl NavDelegate {
     }
 }
 
+/// Instantánea de la página, opaca: se convierte en un `PixelBuffer` con
+/// `render_into` (puede hacerse en cualquier hilo).
+pub struct Snapshot(Retained<CGImage>);
+
+impl Snapshot {
+    /// Vuelca la instantánea en un buffer BGRA premultiplicado con IOSurface.
+    pub fn render_into(&self, pool: &BufferPool) -> Option<PixelBuffer> {
+        let mut buffer = pool.next_mut()?;
+        // WebKit entrega sRGB: en un contexto sRGB se copia sin convertir el color
+        // (con DeviceRGB, CoreGraphics convertía cada píxel para dar lo mismo).
+        // Copia (sin mezclar): la instantánea cubre todo el buffer, así que no
+        // hace falta borrar antes lo que quedara del frame anterior del pool.
+        let color_space = crate::macos::cg::srgb()?;
+        buffer.draw_cg_image(&self.0, &color_space).then(|| buffer.into_shared())
+    }
+}
+
 /// Página cargada en una ventana sin bordes fuera de pantalla.
 pub struct WebPage {
     window: Retained<NSWindow>,
@@ -80,17 +100,18 @@ impl WebPage {
     /// inyecta al final de cada documento. `on_snapshot` recibe cada instantánea
     /// (en el hilo principal), o `None` si falla.
     pub fn open(
-        mtm: MainThreadMarker,
+        main: MainThread,
         (w, h): (f64, f64),
         user_script: Option<&str>,
-        on_snapshot: impl Fn(Option<Retained<CGImage>>) + 'static,
-    ) -> Self {
+        on_snapshot: impl Fn(Option<Snapshot>) + 'static,
+    ) -> Result<Self, Unsupported> {
+        let mtm = main.marker();
         let w = if w.is_finite() { w.clamp(1.0, 8192.0) } else { 1.0 };
         let h = if h.is_finite() { h.clamp(1.0, 8192.0) } else { 1.0 };
         let rect = CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(w, h));
         autoreleasepool(|_| {
             // SAFETY: objetos de AppKit/WebKit creados y usados en el hilo principal
-            // (`mtm`); los métodos privados sólo se llaman si existen, con su firma.
+            // (`main`); los métodos privados sólo se llaman si existen, con su firma.
             unsafe {
                 let config = WKWebViewConfiguration::new(mtm);
                 // Fuera de pantalla WebKit pararía los temporizadores y las animaciones.
@@ -163,14 +184,14 @@ impl WebPage {
 
                 // WebKit conserva el bloque hasta terminar la instantánea, incluso si se cierra la página.
                 let completion = RcBlock::new(move |image: *mut NSImage, _error: *mut NSError| {
-                    crate::from_system(|| {
+                    crate::macos::from_system(|| {
                         let cg = image
                             .as_ref()
                             .and_then(|image| image.CGImageForProposedRect_context_hints(std::ptr::null_mut(), None, None));
-                        on_snapshot(cg);
+                        on_snapshot(cg.map(Snapshot));
                     })
                 });
-                Self { window, view, _delegate: delegate, terminated, snapshot, completion }
+                Ok(Self { window, view, _delegate: delegate, terminated, snapshot, completion })
             }
         })
     }

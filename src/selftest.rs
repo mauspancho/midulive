@@ -202,23 +202,6 @@ pub fn run(args: &[String]) -> i32 {
     engine.set_preview_canvases(&[preview_canvas]);
     let size = config.canvas_size(preview_canvas);
     engine.set_preview_size(preview_canvas, size.0, size.1);
-    if let Some(ms) = chat_ms.filter(|ms| *ms > 0) {
-        let engine = engine.clone();
-        std::thread::spawn(move || {
-            let mut messages = std::collections::VecDeque::new();
-            for key in 1..u64::MAX {
-                let platform = if key % 2 == 0 { Platform::Twitch } else { Platform::YouTube };
-                let text = format!("Mensaje número {key} {}", "del chat de prueba ".repeat(key as usize % 5));
-                let content = crate::config::ChatHighlight { key, name: "espectador".into(), color: 0xFF8FB1, text, ..Default::default() };
-                messages.push_back(crate::config::ChatMessage { platform, content });
-                if messages.len() > 100 {
-                    messages.pop_front();
-                }
-                engine.set_chat_messages(messages.iter().cloned().collect());
-                std::thread::sleep(Duration::from_millis(ms));
-            }
-        });
-    }
     // Señal de audio de prueba: tono de 440 Hz.
     let mic = engine.mixer().mic.clone();
     let tone = !config.audio.mic_enabled && value_of("--video").is_none();
@@ -240,8 +223,43 @@ pub fn run(args: &[String]) -> i32 {
     // Con el preview ya a la vista, como en la app.
     engine.preview_seen();
     std::thread::sleep(Duration::from_millis(300));
-    if chat_ms.is_some() && let Some(path) = value_of("--snapshot") {
-        save_png(engine.preview_frame(preview_canvas), &path.replace(".png", "-antes.png"));
+    // Los mensajes del chat. Con --snapshot, las dos capturas se hacen antes de grabar y
+    // con la columna ya quieta (ver `settled_frame`): si se tomaran al acabar la prueba,
+    // saldrían según por dónde fuera la tanda de mensajes y su entrada animada, que
+    // dependen del reloj y de la carga de la máquina.
+    let mut chat_shown = std::collections::VecDeque::new();
+    if let Some(path) = chat_ms.and(snapshot.as_ref()) {
+        let settled = |from: Option<&[u8]>| {
+            let png = settled_frame(&engine, preview_canvas, from);
+            if png.is_none() {
+                eprintln!("FALLO: el preview no se estabilizó");
+            }
+            png
+        };
+        let Some(blank) = settled(None) else { return 1 };
+        chat_shown.push_back(test_chat_message(1));
+        engine.set_chat_messages(chat_shown.iter().cloned().collect());
+        let Some(first) = settled(Some(&blank)) else { return 1 };
+        save_png_bytes(&first, &path.replace(".png", "-antes.png"));
+        // Entran cinco más de golpe: el estado final es fijo, no depende de los tiempos.
+        chat_shown.extend((2..=6).map(test_chat_message));
+        engine.set_chat_messages(chat_shown.iter().cloned().collect());
+        let Some(last) = settled(Some(&first)) else { return 1 };
+        save_png_bytes(&last, path);
+    }
+    if let Some(ms) = chat_ms.filter(|ms| *ms > 0) {
+        let engine = engine.clone();
+        std::thread::spawn(move || {
+            let mut messages = chat_shown;
+            for key in (messages.len() as u64 + 1)..u64::MAX {
+                messages.push_back(test_chat_message(key));
+                if messages.len() > 100 {
+                    messages.pop_front();
+                }
+                engine.set_chat_messages(messages.iter().cloned().collect());
+                std::thread::sleep(Duration::from_millis(ms));
+            }
+        });
     }
     let path = match engine.start_record(&config) {
         Ok(path) => path,
@@ -344,7 +362,7 @@ pub fn run(args: &[String]) -> i32 {
     println!("preview={preview:?} bitrates={:?}", engine.stats().bitrates);
     let health = engine.frame_health(&config.scenes[0]);
     println!("estado de las fuentes: {health:?}");
-    if let Some(path) = &snapshot {
+    if let Some(path) = snapshot.as_ref().filter(|_| chat_ms.is_none()) {
         save_png(engine.preview_frame(preview_canvas), path);
     }
     engine.stop_stream();
@@ -359,14 +377,56 @@ pub fn run(args: &[String]) -> i32 {
     0
 }
 
+/// Mensaje de prueba número `key` del chat: su contenido sólo depende de la clave.
+fn test_chat_message(key: u64) -> crate::config::ChatMessage {
+    let platform = if key % 2 == 0 { Platform::Twitch } else { Platform::YouTube };
+    let text = format!("Mensaje número {key} {}", "del chat de prueba ".repeat(key as usize % 5));
+    let content = crate::config::ChatHighlight { key, name: "espectador".into(), color: 0xFF8FB1, text, ..Default::default() };
+    crate::config::ChatMessage { platform, content }
+}
+
+/// Espera a que el preview cambie respecto a `from` (si lo hay) y deje de moverse: un
+/// segundo seguido con el mismo frame, más que lo que tarda la entrada de los mensajes.
+/// Devuelve el PNG de ese frame, o None si en 20 s no hubo frame, cambio o calma.
+fn settled_frame(engine: &Engine, canvas: crate::config::Canvas, from: Option<&[u8]>) -> Option<Vec<u8>> {
+    let path = std::env::temp_dir().join(format!("midulive-selftest-{}.png", std::process::id()));
+    let mut last: Option<Vec<u8>> = None;
+    let mut stable = 0;
+    let mut settled = None;
+    for _ in 0..200 {
+        engine.preview_seen();
+        std::thread::sleep(Duration::from_millis(100));
+        let Some(frame) = engine.preview_frame(canvas) else { continue };
+        let ok = platform::system::with_pool(|| platform::draw::write_png(&frame, &path.to_string_lossy()).is_ok());
+        let Some(png) = ok.then(|| std::fs::read(&path).ok()).flatten() else { continue };
+        stable = if last.as_deref() == Some(&png) { stable + 1 } else { 0 };
+        let changed = from.is_none_or(|from| from != png.as_slice());
+        if changed && stable >= 10 {
+            settled = Some(png);
+            break;
+        }
+        last = Some(png);
+    }
+    let _ = std::fs::remove_file(&path);
+    settled
+}
+
+/// Guarda un PNG ya codificado (el de `settled_frame`).
+fn save_png_bytes(png: &[u8], path: &str) {
+    match std::fs::write(path, png) {
+        Ok(()) => println!("PNG {path}"),
+        Err(e) => eprintln!("no se pudo guardar {path}: {e}"),
+    }
+}
+
 /// Guarda un frame (NV12 o BGRA) como PNG.
 fn save_png(frame: Option<crate::engine::sys::PixelBuffer>, path: &str) {
     let Some(frame) = frame else {
         eprintln!("sin frame para {path}");
         return;
     };
-    objc2::rc::autoreleasepool(|_| {
-        match platform::ci::write_png(&frame, path) {
+    platform::system::with_pool(|| {
+        match platform::draw::write_png(&frame, path) {
             Ok(()) => println!("PNG {path}"),
             Err(e) => eprintln!("no se pudo guardar {path}: {e}"),
         }
