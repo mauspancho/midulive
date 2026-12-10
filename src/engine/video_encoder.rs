@@ -1,4 +1,5 @@
-//! Codificador de vídeo con VideoToolbox (H.264 / HEVC, hardware o software).
+//! Codificador de vídeo (H.264 / HEVC, hardware o software) sobre la capa de
+//! plataforma.
 
 use super::flv::{self, MediaPacket};
 use super::sys::{BufferPool, ColorMatrix, PixelBuffer, PixelFormat};
@@ -22,7 +23,8 @@ pub struct VideoEncoderConfig {
     pub rate_control: RateControl,
     /// `true` en directo (baja latencia); `false` en grabación local (más margen de calidad).
     pub real_time: bool,
-    /// Calidad constante (0.0..=1.0) en VideoToolbox: cuando se indica, reemplaza
+    /// Calidad constante (0.0..=1.0) en el codificador: cuando se indica,
+    /// reemplaza
     /// CBR/ABR para mantener un QP bajo constante incluso en pantallas estáticas.
     pub quality: Option<f32>,
 }
@@ -245,21 +247,27 @@ fn open_session(cfg: &VideoEncoderConfig, input_size: (u32, u32), kbps: u32, ctx
         Err(status) => bail!(
             "{}",
             trf!(
-                "No se pudo crear el codificador {} (VideoToolbox {status})",
-                "Could not create the {} encoder (VideoToolbox {status})",
-                cfg.kind.label()
+                "No se pudo crear el codificador {} ({} {status})",
+                "Could not create the {} encoder ({} {status})",
+                cfg.kind.label(),
+                platform::encoder_api()
             )
         ),
     };
     let hardware = session.is_hardware();
     if cfg.kind != EncoderKind::H264Software && hardware == Some(false) {
-        log::warn!("VideoToolbox: {} no usa el codificador por hardware", cfg.kind.label());
+        log::warn!(
+            "{}: {} no usa el codificador por hardware",
+            platform::encoder_api(),
+            cfg.kind.label()
+        );
     }
     let ready = trace_timings.then(std::time::Instant::now);
     warm_up(&session, input_size);
     if let (Some(start), Some(ready)) = (start, ready) {
         log::info!(
-            "VideoToolbox {}×{}: preparar={:.2} ms precalentar={:.2} ms",
+            "{} {}×{}: preparar={:.2} ms precalentar={:.2} ms",
+            platform::encoder_api(),
             cfg.width,
             cfg.height,
             ready.saturating_duration_since(start).as_secs_f64() * 1000.0,
@@ -416,7 +424,7 @@ impl VideoEncoder {
     /// Si la sesión ya no codifica, por qué.
     fn lost(&self, status: Option<EncodeError>, rejected: u32, stalled: bool) -> Option<String> {
         if let Some(status @ (EncodeError::SessionInvalid | EncodeError::Malfunction)) = status {
-            return Some(format!("VideoToolbox {status}"));
+            return Some(format!("{} {status}", platform::encoder_api()));
         }
         if stalled {
             return Some(format!("sin salida en {} s", OUTPUT_STALL_NS / 1_000_000_000));
@@ -426,7 +434,7 @@ impl VideoEncoder {
         let limit = self.cfg.fps.max(10);
         if rejected >= limit {
             let status = status.map_or(0, EncodeError::code);
-            return Some(format!("{rejected} envíos rechazados (VideoToolbox {status})"));
+            return Some(format!("{rejected} envíos rechazados ({} {status})", platform::encoder_api()));
         }
         let failing = self.ctx.failing.load(Ordering::Relaxed);
         (failing >= limit).then(|| format!("{failing} frames seguidos con error"))
@@ -507,13 +515,13 @@ fn warm_up(session: &VideoSession, (w, h): (u32, u32)) {
     let frame = BufferPool::new(w, h, PixelFormat::Nv12Video, ColorMatrix::Bt709)
         .and_then(|pool| pool.next());
     let Some(frame) = frame else {
-        log::warn!("No se pudo reservar el frame de precalentamiento de VideoToolbox");
+        log::warn!("No se pudo reservar el frame de precalentamiento del codificador");
         return;
     };
     // Su PTS precede a cualquier PTS real y su salida no llega al callback. El
     // primer envío real seguirá forzando un keyframe.
     if let Err(status) = session.warm_up(&frame) {
-        log::warn!("VideoToolbox no pudo precalentar el codificador ({status})");
+        log::warn!("{} no pudo precalentar el codificador ({status})", platform::encoder_api());
     }
 }
 

@@ -300,6 +300,9 @@ disponible” sin panic.
 
 ### Fase 1 — Windows: vídeo (2–3 semanas)
 
+> Primer corte implementado (captura GDI, frames en CPU y H.264 por software):
+> ver §16.
+
 - Tipos de frame respaldados por textura D3D11 + CPU readback para preview.
 - Captura WGC (pantalla/ventana) y DXGI fallback; selección de monitores/ventanas.
 - Compositor D3D11 con shaders portados de Metal (NV12, máscaras, bordes, sombras, recorte).
@@ -596,3 +599,71 @@ la función de ocultar notificaciones de macOS.
    `Renderer::Metal` en diagnósticos). No bloquea compilar.
 4. Abrir el PR en `midudev/midulive` (sólo colaboradores) o publicarlo como fork con
    `NOTICE.md` y `TRADEMARKS.md`.
+
+## 16. Fase 1 (Windows: vídeo), primer corte
+
+Estado: **captura GDI y codificador H.264 por software de Media Foundation**. La app
+compila y los tests corren en Windows 11 con `stable-x86_64-pc-windows-gnu`; el directo
+completo todavía no, porque falta el compositor D3D11 (`Gpu::prepare()` devuelve `None`)
+y el audio (fase 2).
+
+### Lo implementado
+
+- `crates/platform/src/windows/frame.rs` — frames en CPU (`PixelBuffer`/`BufferPool`):
+  BGRA, NV12 de vídeo y de rango completo, y gris. Planos con stride, bloqueo de
+  lectura/escritura, igualdad por identidad (`Arc::ptr_eq`) y liberación de buffers
+  ociosos. La reducción BGRA por caja vive aquí y la comparten captura y codificador.
+- `crates/platform/src/windows/capture.rs` — monitores (`EnumDisplayMonitors`,
+  `EnumDisplaySettingsW`) y ventanas (`EnumWindows`, ruta del proceso); captura GDI
+  (`BitBlt`/`GetDIBits`, `PrintWindow` para ventanas) a BGRA, cursor con `DrawIconEx`,
+  reducción al lienzo, salida BGRA o NV12 y modo sólo audio. El `display_uuid` es el
+  nombre GDI (`\\.\DISPLAYn`), que es lo que guardan OBS import y `display.resolve`.
+- `crates/platform/src/windows/encode.rs` — `VideoSession` sobre el MFT H.264 por
+  software (`CLSID_MSH264EncoderMFT`), con hilo propio, COM MTA y `MFStartup`;
+  conversión BGRA→NV12 BT.709 de rango limitado y reescalado si el frame no mide lo
+  mismo que el lienzo; salida normalizada a AVCC con `avcC` en los keyframes.
+- `crates/platform/src/windows/system.rs` — versión, CPU, núcleos físicos, memoria,
+  energía, locale, rutas, disco, instancias en marcha y apertura de URLs.
+- `crates/platform/src/windows/render.rs` — `GpuImage` envuelve un frame real; el resto
+  (`Gpu`, `Renderer`, `Batch`) sigue sin valores hasta el compositor D3D11.
+
+### Decisiones del codificador
+
+- El MFT y sus interfaces COM no salen del hilo `midulive-encode`: la sesión envía
+  comandos por `mpsc` y los resultados llegan al callback desde ese mismo hilo. Así se
+  respeta la afinidad de hilo de COM sin exigir `Send` a las interfaces.
+- `MF_LOW_LATENCY` se fija antes de negociar los tipos: sin él, el codificador retiene
+  ~16 frames y un directo tendría medio segundo de latencia. Con él entrega un frame por
+  envío y conserva el PTS de la muestra (el DTS es igual porque no hay frames B).
+- Los SPS/PPS no van en el flujo: se guardan y se emiten como registro `avcC` junto al
+  keyframe, igual que VideoToolbox en macOS. El parser acepta Annex B y AVCC.
+- `warm_up` codifica un frame con PTS negativo y descarta su salida; el primer envío
+  real vuelve a forzar keyframe.
+- `HardwarePreference::Require` cae hoy a software: `is_hardware()` devuelve
+  `Some(false)`, la interfaz lo marca como «en la CPU» y el registro avisa. Los MFT de
+  hardware (NVENC/QSV/AMF) son asíncronos y llegan en el siguiente paso.
+- HEVC devuelve `Unsupported` y `AacEncoder::new` devuelve `-4` (`unimpErr`): el audio
+  es la fase 2.
+- Se exigen dimensiones pares. Probado con 320×240, 640×360 (no múltiplo de 16) y
+  1920×1080: el MFT no necesita padding.
+
+### Verificado en esta máquina (Windows 11, MinGW)
+
+- `cargo check --workspace --all-targets`: limpio.
+- `cargo clippy -p midulive-platform --all-targets -- -D warnings`: limpio.
+- `cargo test -p midulive-platform`: **37 tests OK**, incluida captura real de pantalla a
+  640×360, codificación a 1080p y 360p, keyframes forzados con `ICodecAPI` y
+  comprobación de `avcC`/PTS.
+- `cargo test -p midulive --bins`: **211 tests OK**, 9 ignorados.
+- **No verificado:** composición ni preview en Windows (sin D3D11), MFT de hardware,
+  `--selftest` y regresiones en macOS (sólo type-check del backend).
+
+### Lo que falta para cerrar la fase 1
+
+1. Captura WGC (pantalla/ventana) con DXGI de reserva y frames respaldados por textura.
+2. Compositor D3D11 con los shaders de Metal (NV12, máscaras, bordes, sombras, recorte)
+   y preview por readback.
+3. MFT de hardware (NVENC/QSV/AMF) con su ruta asíncrona, HEVC y `--selftest`.
+4. Audio WASAPI + AAC (fase 2) para poder emitir un directo completo.
+5. Sustituir los textos y diagnósticos que aún nombran Metal/VideoToolbox en la UI de
+   Windows (los del codificador ya usan `platform::encoder_api()`).

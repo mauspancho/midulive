@@ -9,14 +9,13 @@
 //! nota la diferencia salvo por la funcionalidad que falta.
 
 pub mod capture;
+pub mod encode;
 pub mod frame;
 pub mod render;
 pub mod system;
 
 #[path = "../stub/draw.rs"]
 pub mod draw;
-#[path = "../stub/encode.rs"]
-pub mod encode;
 #[path = "../stub/exec.rs"]
 pub mod exec;
 #[path = "../stub/input.rs"]

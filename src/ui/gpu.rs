@@ -204,9 +204,9 @@ fn stages(s: &Stats, configured: EncoderKind, cx: &App) -> Div {
 
 fn encoder_name(kind: EncoderKind, status: Option<&EncoderStatus>) -> String {
     let base = match kind {
-        EncoderKind::H264Hardware => "VideoToolbox H.264",
-        EncoderKind::HevcHardware => "VideoToolbox HEVC",
-        EncoderKind::H264Software => tr("VideoToolbox H.264 por software (CPU)", "VideoToolbox H.264 software (CPU)"),
+        EncoderKind::H264Hardware => "H.264",
+        EncoderKind::HevcHardware => "HEVC",
+        EncoderKind::H264Software => tr("H.264 por software (CPU)", "H.264 software (CPU)"),
     };
     match (kind, status.and_then(|s| s.hardware)) {
         (EncoderKind::H264Software, _) => base.into(),

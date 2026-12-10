@@ -242,9 +242,9 @@ impl Destination {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EncoderKind {
-    /// H.264 por hardware (VideoToolbox, Apple Silicon / Intel QSV).
+    /// H.264 por hardware (VideoToolbox en macOS; Media Foundation en Windows).
     H264Hardware,
-    /// H.264 por software (VideoToolbox, sin aceleración).
+    /// H.264 por software (sin aceleración por hardware).
     H264Software,
     /// HEVC por hardware (Enhanced RTMP; sólo algunas plataformas).
     HevcHardware,
@@ -256,9 +256,12 @@ impl EncoderKind {
 
     pub fn label(self) -> &'static str {
         match self {
-            EncoderKind::H264Hardware => "Apple VT H.264 (hardware)",
-            EncoderKind::H264Software => "Apple VT H.264 (software)",
-            EncoderKind::HevcHardware => "Apple VT HEVC (hardware, Enhanced RTMP)",
+            EncoderKind::H264Hardware if cfg!(target_os = "macos") => "Apple VT H.264 (hardware)",
+            EncoderKind::H264Software if cfg!(target_os = "macos") => "Apple VT H.264 (software)",
+            EncoderKind::HevcHardware if cfg!(target_os = "macos") => "Apple VT HEVC (hardware, Enhanced RTMP)",
+            EncoderKind::H264Hardware => "H.264 (hardware)",
+            EncoderKind::H264Software => "H.264 (software)",
+            EncoderKind::HevcHardware => "HEVC (hardware, Enhanced RTMP)",
         }
     }
 

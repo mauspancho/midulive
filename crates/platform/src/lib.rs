@@ -21,6 +21,22 @@ mod types;
 pub use types::{MediaError, Unsupported, VideoGeometry};
 pub use backend::{capture, draw, encode, exec, frame, input, media, net, render, segment, system, web};
 
+/// Nombre del codificador del sistema, para mensajes de la interfaz y registros.
+pub fn encoder_api() -> &'static str {
+    #[cfg(target_os = "macos")]
+    {
+        "VideoToolbox"
+    }
+    #[cfg(target_os = "windows")]
+    {
+        "Media Foundation"
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        "el codificador"
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]

@@ -588,64 +588,35 @@ unsafe fn draw_cursor(dc: HDC, origin: (i32, i32)) {
 fn publish(shared: &Shared, source: &[u8], (src_w, src_h): (u32, u32), mut buffer: frame::PixelBufferMut) -> PixelBuffer {
     let (dst_w, dst_h) = shared.canvas;
     {
-        if let Some(mut lock) = buffer.lock() {
-            if let Some(mut plane) = lock.plane_mut(0) {
-                if source.is_empty() {
-                    // Sólo audio: frame negro del tamaño del lienzo.
-                    plane.data.fill(0);
-                } else {
-                    let src_stride = src_w as usize * 4;
-                    if plane.width as u32 == src_w && plane.height as u32 == src_h {
-                        for y in 0..plane.height {
-                            let row = &source[y * src_stride..(y + 1) * src_stride];
-                            plane.data[y * plane.stride..y * plane.stride + src_stride].copy_from_slice(row);
-                        }
-                    } else {
-                        scale_bgra(source, src_w as usize, src_h as usize, &mut plane.data, dst_w as usize, dst_h as usize, plane.stride);
+        if let Some(mut lock) = buffer.lock()
+            && let Some(plane) = lock.plane_mut(0)
+        {
+            if source.is_empty() {
+                // Sólo audio: frame negro del tamaño del lienzo.
+                plane.data.fill(0);
+            } else {
+                let src_stride = src_w as usize * 4;
+                if plane.width as u32 == src_w && plane.height as u32 == src_h {
+                    for y in 0..plane.height {
+                        let row = &source[y * src_stride..(y + 1) * src_stride];
+                        plane.data[y * plane.stride..y * plane.stride + src_stride].copy_from_slice(row);
                     }
+                } else {
+                    frame::scale_bgra(
+                        source,
+                        src_stride,
+                        src_w as usize,
+                        src_h as usize,
+                        plane.data,
+                        dst_w as usize,
+                        dst_h as usize,
+                        plane.stride,
+                    );
                 }
             }
         }
     }
     buffer.into_shared()
-}
-
-/// Reduce por media de área (caja) de BGRA.
-fn scale_bgra(
-    source: &[u8],
-    src_w: usize,
-    src_h: usize,
-    dst: &mut [u8],
-    dst_w: usize,
-    dst_h: usize,
-    dst_stride: usize,
-) {
-    if src_w == 0 || src_h == 0 || dst_w == 0 || dst_h == 0 {
-        return;
-    }
-    for y in 0..dst_h {
-        let y0 = y * src_h / dst_h;
-        let y1 = ((y + 1) * src_h / dst_h).max(y0 + 1).min(src_h);
-        for x in 0..dst_w {
-            let x0 = x * src_w / dst_w;
-            let x1 = ((x + 1) * src_w / dst_w).max(x0 + 1).min(src_w);
-            let mut sums = [0u32; 4];
-            for sy in y0..y1 {
-                let row = sy * src_w * 4;
-                for sx in x0..x1 {
-                    let px = row + sx * 4;
-                    for (c, sum) in sums.iter_mut().enumerate() {
-                        *sum += u32::from(source[px + c]);
-                    }
-                }
-            }
-            let count = ((x1 - x0) * (y1 - y0)).max(1) as u32;
-            let out = y * dst_stride + x * 4;
-            for (c, sum) in sums.iter().enumerate() {
-                dst[out + c] = (sum / count) as u8;
-            }
-        }
-    }
 }
 
 // ---------- Permisos y dispositivos ----------
@@ -812,7 +783,7 @@ mod tests {
     fn scaling_keeps_the_size() {
         let source = vec![7u8; 4 * 4 * 4];
         let mut out = vec![0u8; 2 * 2 * 4];
-        scale_bgra(&source, 4, 4, &mut out, 2, 2, 8);
+        frame::scale_bgra(&source, 16, 4, 4, &mut out, 2, 2, 8);
         assert!(out.iter().all(|&b| b == 7));
     }
 }

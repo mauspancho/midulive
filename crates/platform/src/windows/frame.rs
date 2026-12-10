@@ -45,7 +45,7 @@ impl Storage {
             PixelFormat::Nv12Video | PixelFormat::Nv12Full => {
                 // 4:2:0: la luma a resolución completa y el croma intercalado a
                 // media altura; por eso el alto tiene que ser par.
-                if height % 2 != 0 {
+                if !height.is_multiple_of(2) {
                     return None;
                 }
                 let chroma = height / 2;
@@ -248,6 +248,48 @@ impl WriteLock<'_> {
         };
         let data = self.storage.planes.get_mut(index)?;
         Some(PlaneMut { data, stride, width, height })
+    }
+}
+
+/// Reduce por media de área (caja) un plano BGRA de `src_w`×`src_h` (con
+/// `src_stride` bytes por fila) a `dst_w`×`dst_h` dentro de `dst`, que tiene
+/// `dst_stride` bytes por fila. Si los tamaños coinciden, copia tal cual.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn scale_bgra(
+    source: &[u8],
+    src_stride: usize,
+    src_w: usize,
+    src_h: usize,
+    dst: &mut [u8],
+    dst_w: usize,
+    dst_h: usize,
+    dst_stride: usize,
+) {
+    if src_w == 0 || src_h == 0 || dst_w == 0 || dst_h == 0 {
+        return;
+    }
+    for y in 0..dst_h {
+        let y0 = y * src_h / dst_h;
+        let y1 = ((y + 1) * src_h / dst_h).max(y0 + 1).min(src_h);
+        for x in 0..dst_w {
+            let x0 = x * src_w / dst_w;
+            let x1 = ((x + 1) * src_w / dst_w).max(x0 + 1).min(src_w);
+            let mut sums = [0u32; 4];
+            for sy in y0..y1 {
+                let row = sy * src_stride;
+                for sx in x0..x1 {
+                    let px = row + sx * 4;
+                    for (c, sum) in sums.iter_mut().enumerate() {
+                        *sum += u32::from(source[px + c]);
+                    }
+                }
+            }
+            let count = ((x1 - x0) * (y1 - y0)).max(1) as u32;
+            let out = y * dst_stride + x * 4;
+            for (c, sum) in sums.iter().enumerate() {
+                dst[out + c] = (sum / count) as u8;
+            }
+        }
     }
 }
 
