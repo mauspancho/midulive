@@ -25,9 +25,13 @@ pub use backend::{capture, draw, encode, exec, frame, input, media, net, render,
 mod macos;
 #[cfg(target_os = "macos")]
 use macos as backend;
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
+mod windows;
+#[cfg(target_os = "windows")]
+use windows as backend;
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 mod stub;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 use stub as backend;
 
 // Se compila también en macOS para que corran los tests del stub.
