@@ -46,6 +46,41 @@ jobs:
       - name: Test (platform)
         run: cargo test --locked -p midulive-platform
 
+  linux-platform:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      # El stub no necesita bibliotecas del sistema: sólo bytes y log.
+      - name: Check (platform)
+        run: cargo check --locked -p midulive-platform
+      - name: Clippy (platform)
+        run: cargo clippy --locked -p midulive-platform --all-targets -- -D warnings
+      - name: Test (platform)
+        run: cargo test --locked -p midulive-platform
+
+  linux-app:
+    runs-on: ubuntu-latest
+    # Todavía sin validar en un Linux real: informa, pero no bloquea el PR.
+    # Cuando pase, quitar `continue-on-error`.
+    continue-on-error: true
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Dependencias de GPUI
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfontconfig-dev libwayland-dev \
+            libxkbcommon-x11-dev libx11-xcb-dev libvulkan-dev libxcb1-dev pkg-config clang cmake
+      - name: Check (app)
+        run: cargo check --locked --bins
+
   windows-app:
     runs-on: windows-latest
     timeout-minutes: 60

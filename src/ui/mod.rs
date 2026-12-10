@@ -266,25 +266,58 @@ fn apply_theme(cx: &mut App) {
     });
 }
 
+/// Modificador primario de los atajos: Cmd en macOS, Ctrl en Windows y Linux.
+/// Etiqueta del atajo primario para la UI: «⌘Z» en macOS, «Ctrl+Z» en el resto.
+pub fn shortcut(key: &str) -> String {
+    if cfg!(target_os = "macos") {
+        format!("⌘{key}")
+    } else {
+        format!("Ctrl+{key}")
+    }
+}
+
+/// Igual que [`shortcut`], con Mayúsculas: «⇧⌘Z» o «Ctrl+Shift+Z».
+pub fn shortcut_shift(key: &str) -> String {
+    if cfg!(target_os = "macos") {
+        format!("⇧⌘{key}")
+    } else {
+        format!("Ctrl+Shift+{key}")
+    }
+}
+
+#[cfg(target_os = "macos")]
+macro_rules! primary {
+    ($key:literal) => {
+        concat!("cmd-", $key)
+    };
+}
+/// Modificador primario de los atajos: Cmd en macOS, Ctrl en Windows y Linux.
+#[cfg(not(target_os = "macos"))]
+macro_rules! primary {
+    ($key:literal) => {
+        concat!("ctrl-", $key)
+    };
+}
+
 fn bind_keys(cx: &mut App) {
     cx.bind_keys([
-        KeyBinding::new("cmd-q", Quit, None),
-        KeyBinding::new("cmd-,", OpenSettings, None),
-        KeyBinding::new("cmd-shift-s", ToggleStream, None),
-        KeyBinding::new("cmd-shift-r", ToggleRecord, None),
-        KeyBinding::new("cmd-1", Scene1, None),
-        KeyBinding::new("cmd-2", Scene2, None),
-        KeyBinding::new("cmd-3", Scene3, None),
-        KeyBinding::new("cmd-4", Scene4, None),
-        KeyBinding::new("cmd-5", Scene5, None),
-        KeyBinding::new("cmd-6", Scene6, None),
-        KeyBinding::new("cmd-7", Scene7, None),
-        KeyBinding::new("cmd-8", Scene8, None),
-        KeyBinding::new("cmd-9", Scene9, None),
+        KeyBinding::new(primary!("q"), Quit, None),
+        KeyBinding::new(primary!(","), OpenSettings, None),
+        KeyBinding::new(primary!("shift-s"), ToggleStream, None),
+        KeyBinding::new(primary!("shift-r"), ToggleRecord, None),
+        KeyBinding::new(primary!("1"), Scene1, None),
+        KeyBinding::new(primary!("2"), Scene2, None),
+        KeyBinding::new(primary!("3"), Scene3, None),
+        KeyBinding::new(primary!("4"), Scene4, None),
+        KeyBinding::new(primary!("5"), Scene5, None),
+        KeyBinding::new(primary!("6"), Scene6, None),
+        KeyBinding::new(primary!("7"), Scene7, None),
+        KeyBinding::new(primary!("8"), Scene8, None),
+        KeyBinding::new(primary!("9"), Scene9, None),
         // En teclados donde «+» va con mayúsculas, ⌘= también agranda.
-        KeyBinding::new("cmd-+", ChatZoomIn, None),
-        KeyBinding::new("cmd-=", ChatZoomIn, None),
-        KeyBinding::new("cmd--", ChatZoomOut, None),
+        KeyBinding::new(primary!("+"), ChatZoomIn, None),
+        KeyBinding::new(primary!("="), ChatZoomIn, None),
+        KeyBinding::new(primary!("-"), ChatZoomOut, None),
         KeyBinding::new("backspace", DeleteSelected, Some("Midulive")),
         KeyBinding::new("delete", DeleteSelected, Some("Midulive")),
         KeyBinding::new("left", NudgeLeft, Some("Midulive")),
@@ -293,11 +326,11 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("down", NudgeDown, Some("Midulive")),
         // En el contexto de la ventana principal: dentro de un campo de texto
         // ganan los atajos propios del campo (deshacer texto, copiar texto).
-        KeyBinding::new("cmd-z", Undo, Some("Midulive")),
-        KeyBinding::new("cmd-shift-z", Redo, Some("Midulive")),
-        KeyBinding::new("cmd-y", Redo, Some("Midulive")),
-        KeyBinding::new("cmd-c", CopyItem, Some("Midulive")),
-        KeyBinding::new("cmd-v", PasteItem, Some("Midulive")),
+        KeyBinding::new(primary!("z"), Undo, Some("Midulive")),
+        KeyBinding::new(primary!("shift-z"), Redo, Some("Midulive")),
+        KeyBinding::new(primary!("y"), Redo, Some("Midulive")),
+        KeyBinding::new(primary!("c"), CopyItem, Some("Midulive")),
+        KeyBinding::new(primary!("v"), PasteItem, Some("Midulive")),
     ]);
 }
 

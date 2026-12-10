@@ -502,6 +502,11 @@ cargo check --workspace --target x86_64-pc-windows-msvc   # desde Windows
 cargo check --workspace --target x86_64-unknown-linux-gnu # desde Linux
 ```
 
+En Windows sin Visual Studio, el toolchain `stable-x86_64-pc-windows-gnu` basta para la
+capa de plataforma y para comprobar el binario. Para compilar el binario completo hacen
+falta además gcc y nasm (WinLibs), CMake y `CC=gcc`, porque `aws-lc-sys` compila C; es la
+combinación que se usó para verificar esta fase 0.
+
 En macOS, además: `cargo test --workspace` y una emisión de prueba con
 `cargo run --release -- --selftest --secs 5 rtmp://127.0.0.1:1935/live` antes y después de
 cada PR de la fase 0, comparando CPU y fps.
@@ -561,15 +566,27 @@ la función de ocultar notificaciones de macOS.
   `$XDG_STATE_HOME/midulive/logs` en Linux; `open_urls()` abre con `rundll32`/`xdg-open`.
 - `platform::system::open_urls()`: macOS mantiene Helium; `src/` ya no invoca
   `/usr/bin/open` directamente.
+- `platform::system::app_running()`: `pgrep` en macOS/Linux y `tasklist` en Windows
+  (antes `obs_import` llamaba a `pgrep` también en Windows).
+- Atajos: `Cmd` en macOS y `Ctrl` en Windows/Linux, tanto en los `KeyBinding` como en
+  las etiquetas de la interfaz.
 - `enhanced.rs`: el informe a Twitch usa el nombre y la arquitectura reales del sistema.
 
 ### Verificado en esta máquina (Windows 11, sin Visual Studio)
 
 - `cargo check -p midulive-platform` y `cargo test -p midulive-platform` con el
   toolchain `stable-x86_64-pc-windows-gnu` (MinGW autocontenido): 15 tests OK.
+- `cargo check -p midulive-platform --all-targets --target x86_64-apple-darwin`: el
+  backend de macOS compila (type-check) desde Windows.
+- `cargo check -p midulive-platform --all-targets --target x86_64-unknown-linux-gnu`:
+  el stub de Linux compila.
+- `cargo check -p midulive --bins --all-targets` en Windows: la app completa, con el
+  stub, pasa el type-check.
+- `cargo test -p midulive --bins` en Windows (gcc de WinLibs y CMake portátiles para
+  `aws-lc-sys`): **211 tests OK**, 9 ignorados, 0 fallos.
 - `rustfmt --check` sobre los archivos tocados: sin errores de sintaxis.
-- **No verificado:** el binario completo (requiere compilar `aws-lc-sys` y GPUI, y aquí
-  no hay Visual Studio) ni macOS.
+- **No verificado:** macOS en hardware real (sólo type-check del backend) ni el runtime
+  de Windows/Linux: con el stub no hay captura, composición, codificación, audio ni web.
 
 ### Lo que falta para cerrar la fase 0
 
