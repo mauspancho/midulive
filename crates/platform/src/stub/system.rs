@@ -114,6 +114,33 @@ pub fn available_space(_dir: &Path) -> Option<u64> {
     None
 }
 
+/// ¿Hay otra instancia de Midulive (la app, no esta orden) en marcha?
+pub fn app_running() -> bool {
+    let own = std::process::id().to_string();
+    #[cfg(target_os = "windows")]
+    {
+        let out = std::process::Command::new("tasklist")
+            .args(["/FI", "IMAGENAME eq midulive.exe", "/FO", "CSV", "/NH"])
+            .output();
+        out.map(|out| {
+            String::from_utf8_lossy(&out.stdout).lines().any(|line| {
+                let mut fields = line.split("\",\"");
+                fields.next();
+                fields.next().is_some_and(|pid| pid.trim_matches('"').trim() != own)
+            })
+        })
+        .unwrap_or(false)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        std::process::Command::new("pgrep")
+            .args(["-x", "midulive"])
+            .output()
+            .map(|out| String::from_utf8_lossy(&out.stdout).lines().any(|pid| pid.trim() != own))
+            .unwrap_or(false)
+    }
+}
+
 /// Abre cada URL en el navegador por defecto del sistema.
 pub fn open_urls(urls: &[String]) -> Result<(), String> {
     for url in urls {

@@ -239,6 +239,16 @@ pub fn log_dir() -> Option<PathBuf> {
     Some(std::env::home_dir()?.join("Library/Logs/Midulive"))
 }
 
+/// ¿Hay otra instancia de Midulive (la app, no esta orden) en marcha?
+pub fn app_running() -> bool {
+    let own = std::process::id().to_string();
+    std::process::Command::new("pgrep")
+        .args(["-x", "midulive"])
+        .output()
+        .map(|out| String::from_utf8_lossy(&out.stdout).lines().any(|pid| pid.trim() != own))
+        .unwrap_or(false)
+}
+
 /// Bytes disponibles para el usuario en el volumen de `dir`.
 pub fn available_space(dir: &Path) -> Option<u64> {
     use std::os::unix::ffi::OsStrExt;

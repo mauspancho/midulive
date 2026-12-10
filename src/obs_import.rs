@@ -1140,12 +1140,7 @@ pub fn cli(args: &[String]) -> i32 {
 
 /// ¿Hay otra instancia de Midulive (la app, no esta orden) en marcha?
 fn app_running() -> bool {
-    let own = std::process::id().to_string();
-    std::process::Command::new("pgrep")
-        .args(["-x", "midulive"])
-        .output()
-        .map(|out| String::from_utf8_lossy(&out.stdout).lines().any(|pid| pid.trim() != own))
-        .unwrap_or(false)
+    platform::system::app_running()
 }
 
 fn print_report(result: &Import) {
