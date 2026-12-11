@@ -37,6 +37,45 @@ pub fn encoder_api() -> &'static str {
     }
 }
 
+/// Nombre de la API de audio del sistema, para mensajes y registros.
+pub fn audio_api() -> &'static str {
+    #[cfg(target_os = "macos")]
+    {
+        "AudioToolbox"
+    }
+    #[cfg(target_os = "windows")]
+    {
+        "Media Foundation"
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        "el sistema"
+    }
+}
+
+/// ¿Hay codificador AAC en esta fase? En macOS lo aporta AudioToolbox; en
+/// Windows y Linux Media Foundation todavía no lo implementa, así que se emite
+/// y se graba sin audio mientras llega la fase 2.
+pub fn audio_available() -> bool {
+    cfg!(target_os = "macos")
+}
+
+/// Nombre de la API de composición del sistema, para diagnósticos.
+pub fn render_api() -> &'static str {
+    #[cfg(target_os = "macos")]
+    {
+        "Metal"
+    }
+    #[cfg(target_os = "windows")]
+    {
+        "Direct3D 11"
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        "sin GPU"
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]

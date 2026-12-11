@@ -355,13 +355,21 @@ impl RecordQuality {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RecordCodec {
     /// HEVC (H.265) por hardware: mejor definición en texto y archivos más pequeños.
-    #[default]
     Hevc,
     /// H.264 por hardware: máxima compatibilidad en cualquier reproductor o app.
     H264,
+}
+
+impl Default for RecordCodec {
+    /// HEVC sólo es el valor por defecto donde el sistema lo codifica por
+    /// hardware (VideoToolbox en macOS). En Windows y Linux, Media Foundation
+    /// todavía no ofrece HEVC en esta fase, así que se graba H.264.
+    fn default() -> Self {
+        if cfg!(target_os = "macos") { Self::Hevc } else { Self::H264 }
+    }
 }
 
 impl RecordCodec {
@@ -529,7 +537,7 @@ impl Default for OutputSettings {
             audio_bitrate_kbps: 160,
             record_dir,
             record_quality: RecordQuality::High,
-            record_codec: RecordCodec::Hevc,
+            record_codec: RecordCodec::default(),
             auto_reconnect: true,
             // ≈10 minutos de reintentos (ver `output::retry_delay`).
             max_reconnect_attempts: 60,

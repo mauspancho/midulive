@@ -600,19 +600,20 @@ la función de ocultar notificaciones de macOS.
 4. Abrir el PR en `midudev/midulive` (sólo colaboradores) o publicarlo como fork con
    `NOTICE.md` y `TRADEMARKS.md`.
 
-## 16. Fase 1 (Windows: vídeo), primer corte
+## 16. Fase 1 (Windows: vídeo)
 
-Estado: **captura GDI y codificador H.264 por software de Media Foundation**. La app
-compila y los tests corren en Windows 11 con `stable-x86_64-pc-windows-gnu`; el directo
-completo todavía no, porque falta el compositor D3D11 (`Gpu::prepare()` devuelve `None`)
-y el audio (fase 2).
+Estado: **captura GDI, compositor Direct3D 11 y codificador H.264 por software de
+Media Foundation**. La app compila, compone y graba un MP4 en Windows 11 con
+`stable-x86_64-pc-windows-gnu`; el directo completo todavía no por el audio (fase 2)
+y por la captura WGC y el MFT de hardware (siguiente paso).
 
 ### Lo implementado
 
 - `crates/platform/src/windows/frame.rs` — frames en CPU (`PixelBuffer`/`BufferPool`):
   BGRA, NV12 de vídeo y de rango completo, y gris. Planos con stride, bloqueo de
-  lectura/escritura, igualdad por identidad (`Arc::ptr_eq`) y liberación de buffers
-  ociosos. La reducción BGRA por caja vive aquí y la comparten captura y codificador.
+  lectura/escritura, igualdad por identidad (`Arc::ptr_eq`), `id()` para cachear
+  texturas y liberación de buffers ociosos. La reducción BGRA por caja vive aquí y la
+  comparten captura y codificador.
 - `crates/platform/src/windows/capture.rs` — monitores (`EnumDisplayMonitors`,
   `EnumDisplaySettingsW`) y ventanas (`EnumWindows`, ruta del proceso); captura GDI
   (`BitBlt`/`GetDIBits`, `PrintWindow` para ventanas) a BGRA, cursor con `DrawIconEx`,
@@ -624,8 +625,45 @@ y el audio (fase 2).
   mismo que el lienzo; salida normalizada a AVCC con `avcC` en los keyframes.
 - `crates/platform/src/windows/system.rs` — versión, CPU, núcleos físicos, memoria,
   energía, locale, rutas, disco, instancias en marcha y apertura de URLs.
-- `crates/platform/src/windows/render.rs` — `GpuImage` envuelve un frame real; el resto
-  (`Gpu`, `Renderer`, `Batch`) sigue sin valores hasta el compositor D3D11.
+- `crates/platform/src/windows/render.rs` — compositor Direct3D 11 completo (ver abajo).
+
+### Compositor Direct3D 11
+
+- Dispositivo por hardware con WARP de reserva; se publican el nombre del adaptador y
+  su LUID (`Gpu::name()`/`registry_id()`) para los diagnósticos de la UI.
+- Shaders HLSL portados del MSL de macOS: `layer_vertex`/`layer_fragment` (color, BGRA,
+  NV12, máscara de persona, recorte redondeado, borde, sombra, P3 y conversión al
+  espacio del destino) y `box_vertex`/`box_fragment` (reducción por cajas). Se compilan
+  al preparar la GPU con `D3DCompile` en dos constant buffers: 144 bytes de
+  `QuadUniforms` y 16 de la reducción.
+- El destino NV12 son dos texturas: `R8_UNORM` para Y (`w×h`) y `R8G8_UNORM` para CbCr
+  (`w/2×h/2`). Cada capa se dibuja dos veces, una por plano, cambiando
+  `modes[2]` (1 = Y, 2 = CbCr); el *blend* premultiplicado (`ONE`/`INV_SRC_ALPHA`), el
+  sampler lineal con clamp y el triángulo sin búfer de vértices completan el pase.
+- Las fuentes de la CPU se suben a textura al dibujarlas (BGRA a `B8G8R8A8_UNORM`, NV12
+  a `R8`/`R8G8`, máscara a `R8`) y se conservan hasta `complete`. Con
+  `QuadSource::Rendered` se reutilizan los planos dibujados antes en el mismo envío:
+  así funcionan las transiciones y el preview encadenado sin copias intermedias.
+- Reducción fuerte: si una capa reduce más de 2,5×, antes se pasa por `box_fragment`
+  (potencia de 2, hasta 2×) y se guardan hasta 6 texturas reducidas para los frames
+  siguientes.
+- Readback NV12 con texturas *staging* `R8`/`R8G8` y `Map` en `complete`; se conservan
+  una o dos entradas por tamaño para no recrear las de salida y preview en cada frame.
+- Texturas de destino cacheadas por `PixelBuffer::id()` (8 entradas) y liberadas en
+  `release_unused`; `TargetPlanes` mantiene vivos los planos entre pases del envío.
+- `load_image`/`image_size` siguen devolviendo `None`: falta la decodificación WIC. Por
+  eso `--snapshot` todavía no guarda PNG en Windows.
+
+### Decisiones de plataforma
+
+- `platform::render_api()`, `encoder_api()` y `audio_api()` devuelven el nombre real
+  del backend («Direct3D 11», «Media Foundation»…) para la UI y los registros.
+- `RecordCodec` por defecto: HEVC en macOS y H.264 en Windows/Linux, porque Media
+  Foundation todavía no codifica HEVC en esta fase. HEVC sigue disponible en macOS.
+- Sin AAC (`audio_available()` es falso fuera de macOS) la sesión sigue sólo con vídeo
+  y el MP4 se escribe sin pista de sonido, en vez de fallar la emisión o la grabación.
+- El estado del compositor pasa de `Renderer::Metal` a `Renderer::Native`, con el
+  nombre del adaptador y la API del sistema.
 
 ### Decisiones del codificador
 
@@ -651,19 +689,26 @@ y el audio (fase 2).
 
 - `cargo check --workspace --all-targets`: limpio.
 - `cargo clippy -p midulive-platform --all-targets -- -D warnings`: limpio.
-- `cargo test -p midulive-platform`: **37 tests OK**, incluida captura real de pantalla a
-  640×360, codificación a 1080p y 360p, keyframes forzados con `ICodecAPI` y
-  comprobación de `avcC`/PTS.
+- `cargo test -p midulive-platform`: **46 tests OK**, incluida captura real de pantalla
+  a 640×360, codificación a 1080p y 360p, keyframes forzados con `ICodecAPI`,
+  comprobación de `avcC`/PTS y **11 tests del compositor D3D11**: color sólido BT.709 de
+  rango limitado, `clear` BT.601 de rango completo, origen BGRA, origen NV12, planos
+  `Rendered` en el mismo envío, reducción fuerte reutilizada y salida + preview.
 - `cargo test -p midulive --bins`: **211 tests OK**, 9 ignorados.
-- **No verificado:** composición ni preview en Windows (sin D3D11), MFT de hardware,
-  `--selftest` y regresiones en macOS (sólo type-check del backend).
+- `--selftest --software --secs 2`: **exit 0** sobre una RTX 4060 Ti (D3D11): 31 fps
+  compuestos, 43 frames H.264 y MP4 con `ftyp`/`moov`/`avc1` en
+  `%TEMP%\midulive-selftest`. Captura GDI y MFT por software van en CPU (≈21 fps
+  codificados en 2 s); el `--snapshot` PNG aún no se guarda en Windows.
+- **No verificado:** directo RTMP completo (falta el audio), MFT de hardware, captura
+  WGC, imágenes y regresiones en macOS (sólo type-check del backend).
 
 ### Lo que falta para cerrar la fase 1
 
-1. Captura WGC (pantalla/ventana) con DXGI de reserva y frames respaldados por textura.
-2. Compositor D3D11 con los shaders de Metal (NV12, máscaras, bordes, sombras, recorte)
-   y preview por readback.
-3. MFT de hardware (NVENC/QSV/AMF) con su ruta asíncrona, HEVC y `--selftest`.
+1. Captura WGC (pantalla/ventana) con DXGI de reserva y frames respaldados por textura,
+   para no subir cada frame de la CPU.
+2. MFT de hardware (NVENC/QSV/AMF) con su ruta asíncrona y HEVC.
+3. Imágenes por WIC para `load_image`/`image_size` y `--snapshot` (y las fuentes de
+   imagen de la UI).
 4. Audio WASAPI + AAC (fase 2) para poder emitir un directo completo.
 5. Sustituir los textos y diagnósticos que aún nombran Metal/VideoToolbox en la UI de
-   Windows (los del codificador ya usan `platform::encoder_api()`).
+   Windows (los del codificador, el compositor y el audio ya usan `platform::*_api()`).

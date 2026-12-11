@@ -141,6 +141,29 @@ impl PixelBuffer {
         false
     }
 
+    /// Identidad del buffer (dirección del `Arc`). La composición la usa para
+    /// reutilizar la textura de GPU de cada frame del pool.
+    pub(crate) fn id(&self) -> usize {
+        Arc::as_ptr(&self.0) as usize
+    }
+
+    /// Escribe un plano de un frame cedido en exclusiva por el pool. La
+    /// composición lo publica justo después y el pool no entrega el mismo
+    /// buffer dos veces, así que no hay otra lectura ni escritura a la vez;
+    /// el `Arc` que conserva el pool no toca los planos.
+    pub(crate) fn write_plane<R>(
+        &self,
+        index: usize,
+        f: impl FnOnce(&mut [u8], usize) -> R,
+    ) -> Option<R> {
+        // SAFETY: ver el comentario anterior; `index` se valida antes de crear
+        // la referencia y no se conserva más allá de la llamada.
+        let storage = unsafe { &mut *(Arc::as_ptr(&self.0) as *mut Storage) };
+        let stride = *storage.strides.get(index)?;
+        let data = storage.planes.get_mut(index)?;
+        Some(f(data, stride))
+    }
+
     pub fn lock_read(&self) -> Option<ReadLock<'_>> {
         Some(ReadLock { buf: &self.0 })
     }

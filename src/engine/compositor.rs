@@ -260,7 +260,7 @@ pub fn prepare_gpu() -> Option<Gpu> {
     let start = std::time::Instant::now();
     let gpu = Gpu::prepare()?;
     if super::frame_timings_enabled() {
-        log::info!("Preparación Metal: {:.2} ms", start.elapsed().as_secs_f64() * 1000.0);
+        log::info!("Preparación de la GPU: {:.2} ms", start.elapsed().as_secs_f64() * 1000.0);
     }
     Some(gpu)
 }
@@ -296,7 +296,7 @@ impl Compositor {
     /// Dispositivo de la GPU con el que compone.
     pub fn renderer(&self) -> super::gpu::Renderer {
         let gpu = self.renderer.gpu();
-        super::gpu::Renderer::Metal { name: gpu.name(), registry_id: gpu.registry_id() }
+        super::gpu::Renderer::Native { name: gpu.name(), registry_id: gpu.registry_id() }
     }
 
     pub fn set_canvas(&mut self, width: u32, height: u32) {

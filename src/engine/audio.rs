@@ -566,8 +566,9 @@ fn aac_encoder(rate: u32, bitrate_kbps: u32) -> Result<AacEncoder> {
         Err(status) => bail!(
             "{}",
             trf!(
-                "No se pudo crear el codificador AAC (AudioToolbox {status})",
-                "Could not create the AAC encoder (AudioToolbox {status})"
+                "No se pudo crear el codificador AAC ({} {status})",
+                "Could not create the AAC encoder ({} {status})",
+                platform::audio_api()
             )
         ),
     }

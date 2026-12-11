@@ -6,15 +6,16 @@ use crate::config::EncoderKind;
 use crate::i18n::tr;
 use std::time::{Duration, Instant};
 
-/// Estado del compositor Metal.
+/// Estado del compositor de la GPU.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Renderer {
     /// Todavía no se ha compuesto nada.
     #[default]
     Pending,
-    /// Compone en la GPU con este dispositivo.
-    Metal { name: String, registry_id: u64 },
-    /// No se pudo crear el dispositivo Metal o compilar los shaders.
+    /// Compone en la GPU con este dispositivo (Metal en macOS, Direct3D 11 en
+    /// Windows).
+    Native { name: String, registry_id: u64 },
+    /// No se pudo crear el dispositivo de la GPU o compilar los shaders.
     Failed,
 }
 
@@ -58,7 +59,7 @@ impl GpuSampler {
         if !self.last.is_some_and(|t| now.saturating_duration_since(t) < Duration::from_millis(900)) {
             self.last = Some(now);
             let registry_id = match renderer {
-                Renderer::Metal { registry_id, .. } => Some(*registry_id),
+                Renderer::Native { registry_id, .. } => Some(*registry_id),
                 _ => None,
             };
             self.utilization = device_utilization(registry_id);
@@ -131,14 +132,16 @@ pub fn diagnose(
         out.push(Finding {
             level: Level::Bad,
             title: tr("La composición no tiene GPU", "Compositing has no GPU").into(),
-            why: tr(
-                "No se pudo crear el dispositivo Metal del compositor: la escena no se compone y el preview, la emisión y la grabación se quedan sin imagen.",
-                "Could not create the compositor's Metal device: the scene is not composited and the preview, stream and recording get no picture.",
+            why: trf!(
+                "No se pudo crear el dispositivo {} del compositor: la escena no se compone y el preview, la emisión y la grabación se quedan sin imagen.",
+                "Could not create the compositor's {} device: the scene is not composited and the preview, stream and recording get no picture.",
+                platform::render_api()
             )
             .into(),
-            fix: tr(
-                "Reinicia Midulive y, si sigue igual, el Mac. En una máquina virtual, activa la aceleración gráfica (Metal).",
-                "Restart Midulive and, if it persists, the Mac. In a virtual machine, turn on graphics acceleration (Metal).",
+            fix: trf!(
+                "Reinicia Midulive y, si sigue igual, el equipo. En una máquina virtual, activa la aceleración gráfica ({}).",
+                "Restart Midulive and, if it persists, the machine. In a virtual machine, turn on graphics acceleration ({}).",
+                platform::render_api()
             )
             .into(),
             action: None,
@@ -269,7 +272,7 @@ mod tests {
 
     fn metal() -> GpuStats {
         GpuStats {
-            renderer: Renderer::Metal { name: "Apple M3".into(), registry_id: 1 },
+            renderer: Renderer::Native { name: "Apple M3".into(), registry_id: 1 },
             utilization: Some(30.),
             utilization_avg: Some(30.),
             ..GpuStats::default()
