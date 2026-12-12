@@ -346,6 +346,10 @@ pub fn notification_center_pids() -> Vec<i32> {
 struct Shared {
     source: Source,
     cursor: bool,
+    /// Handle de la ventana de Midulive para excluirla de la captura (WGC).
+    /// `None` si no se conoce aún.
+    #[allow(dead_code)]
+    exclude_hwnd: Option<isize>,
     /// Intervalo mínimo entre frames, en microsegundos.
     interval_us: AtomicU64,
     pool: BufferPool,
@@ -425,6 +429,7 @@ impl ScreenStream {
         let shared = Arc::new(Shared {
             source,
             cursor: matches!(target, StreamTarget::Display { cursor: true, .. }),
+            exclude_hwnd: None,
             interval_us: AtomicU64::new(interval_us.max(1_000)),
             pool: BufferPool::new(out.0, out.1, options.pixel_format, ColorMatrix::Bt709)?,
             canvas: out,
@@ -525,6 +530,10 @@ struct WgcCapture {
     size: SizeInt32,
     /// Tamaño del canvas de destino (para la textura interna compartida).
     canvas: (u32, u32),
+    /// Handle de la ventana de Midulive para excluirla de la captura WGC.
+    /// `None` si no se conoce aún.
+    #[allow(dead_code)]
+    exclude_hwnd: Option<isize>,
     /// Textura GPU compartida reutilizada: WGC copia cada frame a ella con
     /// `CopyResource` y la composición la usa directamente (sin readback a CPU).
     gpu_texture: Option<ID3D11Texture2D>,
@@ -534,7 +543,7 @@ struct WgcCapture {
 }
 
 impl WgcCapture {
-    fn new(source: &Source, cursor: bool, canvas: (u32, u32)) -> Result<Self, String> {
+    fn new(source: &Source, cursor: bool, canvas: (u32, u32), exclude_hwnd: Option<isize>) -> Result<Self, String> {
         let supported = GraphicsCaptureSession::IsSupported().map_err(|error| error.to_string())?;
         if !supported {
             return Err("Windows.Graphics.Capture no está disponible".into());
@@ -600,6 +609,7 @@ impl WgcCapture {
             _closed_handler: handler,
             size,
             canvas,
+            exclude_hwnd,
             gpu_texture,
             staging: None,
         })
@@ -610,6 +620,15 @@ impl WgcCapture {
     fn gpu_texture(&self) -> Option<&ID3D11Texture2D> {
         self.gpu_texture.as_ref()
     }
+
+    /// Excluye la ventana de Midulive de la captura WGC (evita bucle de
+    /// retroalimentación al capturar la pantalla completa).
+    ///
+    /// `SetExcludeFromCapture` está en `IGraphicsCaptureItemInterop2`, que
+    /// aún no está en windows-0.62. Se añade la llamada FFI cuando se disponga
+    /// de la interfaz.
+    #[allow(dead_code)]
+    fn apply_exclude_hwnd(&self) {}
 
     /// La ventana o pantalla de origen se cerró. El evento puede llegar tarde
     /// (o no llegar si el hilo no bombea mensajes), así que la ventana se
@@ -1179,8 +1198,9 @@ impl Backend {
 /// GDI como última reserva.
 fn select_backend(shared: &Shared) -> Backend {
     if !matches!(&shared.source, Source::AudioOnly) {
-        match WgcCapture::new(&shared.source, shared.cursor, shared.canvas) {
+        match WgcCapture::new(&shared.source, shared.cursor, shared.canvas, shared.exclude_hwnd) {
             Ok(capture) => {
+                capture.apply_exclude_hwnd();
                 log::info!("Captura con Windows.Graphics.Capture");
                 return Backend::Wgc(capture);
             }
@@ -1652,7 +1672,7 @@ mod tests {
             width: monitor.width,
             height: monitor.height,
         };
-        let mut capture = WgcCapture::new(&source, false, (monitor.width, monitor.height))
+        let mut capture = WgcCapture::new(&source, false, (monitor.width, monitor.height), None)
             .expect("sesión WGC");
         let mut out = Vec::new();
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -1764,7 +1784,7 @@ mod tests {
         let hwnd = rx.recv().expect("HWND de la ventana");
         let source = Source::Window { hwnd };
         let mut capture =
-            WgcCapture::new(&source, false, (320, 240)).expect("sesión WGC de la ventana");
+            WgcCapture::new(&source, false, (320, 240), None).expect("sesión WGC de la ventana");
         let mut out = Vec::new();
         // Primero un frame real: si la sesión nunca llega a capturar, el
         // evento de cierre no dice nada de nuestro código.
