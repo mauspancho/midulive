@@ -849,32 +849,302 @@ fn avcc(sps: &[u8], pps: &[u8]) -> Option<Bytes> {
 
 // ---------- AAC ----------
 
-/// Codificador AAC: llega con la fase 2 (MFT AAC de Media Foundation).
-pub enum AacEncoder {}
+use windows::Win32::Media::MediaFoundation::{
+    AACMFTEncoder, IMFMediaType, MFAudioFormat_AAC, MFAudioFormat_PCM, MFMediaType_Audio,
+    MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION, MF_MT_AAC_PAYLOAD_TYPE, MF_MT_AUDIO_AVG_BYTES_PER_SECOND,
+    MF_MT_AUDIO_BITS_PER_SAMPLE, MF_MT_AUDIO_BLOCK_ALIGNMENT, MF_MT_AUDIO_NUM_CHANNELS,
+    MF_MT_AUDIO_SAMPLES_PER_SECOND, MFT_MESSAGE_COMMAND_FLUSH, MF_E_BUFFERTOOSMALL,
+};
+
+/// Codificador AAC-LC con el MFT `AACMFTEncoder` de Media Foundation.
+///
+/// La salida es AAC crudo (`MF_MT_AAC_PAYLOAD_TYPE = 0`), un paquete de
+/// `frames_per_packet` muestras por cada bloque de entrada, que es justo lo que
+/// esperan el FLV y el grabador.
+pub struct AacEncoder {
+    /// `None` sólo durante `Drop`, para soltar el MFT antes de `MFShutdown`.
+    transform: Option<IMFTransform>,
+    channels: u32,
+    frames_per_packet: u32,
+    output_rate: u32,
+    /// Entrada (48 kHz) → salida: muestras de entrada por muestra de salida.
+    step: f64,
+    /// PCM pendiente para el remuestreador lineal (intercalado).
+    pending: Vec<f32>,
+    /// Posición fraccionaria dentro de `pending`, en frames.
+    position: f64,
+    resampled: Vec<f32>,
+    out: Vec<u8>,
+    /// Marca de tiempo del siguiente bloque, en unidades de 100 ns.
+    next_time: i64,
+    capacity: u32,
+    leading: u32,
+}
+
+// SAFETY: el MFT no se comparte entre hilos (`AacEncoder` se usa siempre con
+// `&mut self`) y los MFT en proceso de Media Foundation son libres de hilos; el
+// codificador se crea en un hilo y se usa en el del mezclador, pero nunca a la
+// vez. Los objetos COM sólo se liberan con normalidad.
+unsafe impl Send for AacEncoder {}
+
+fn to_i16(sample: f32) -> i16 {
+    (sample.clamp(-1.0, 1.0) * 32_767.0) as i16
+}
+
+fn audio_media_type(subtype: &GUID, channels: u32, rate: u32, avg_bytes: u32) -> Result<IMFMediaType, i32> {
+    // SAFETY: Media Foundation está inicializado y los atributos son válidos.
+    unsafe {
+        let media = MFCreateMediaType().map_err(|e| e.code().0)?;
+        media.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio).map_err(|e| e.code().0)?;
+        media.SetGUID(&MF_MT_SUBTYPE, subtype).map_err(|e| e.code().0)?;
+        media.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, channels).map_err(|e| e.code().0)?;
+        media.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, rate).map_err(|e| e.code().0)?;
+        media.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, avg_bytes).map_err(|e| e.code().0)?;
+        Ok(media)
+    }
+}
 
 impl AacEncoder {
-    /// Siempre falla con `unimpErr` (-4), el código «sin implementación» del
-    /// sistema de errores clásico (el mismo tipo de código que devuelve macOS).
+    /// `frames_per_packet` es el tamaño de bloque de `encode` (1024 en AAC-LC).
+    /// Si `output_rate` no es `sample_rate`, se remuestrea aquí con
+    /// interpolación lineal antes de codificar.
     pub fn new(
-        _sample_rate: u32,
-        _output_rate: u32,
-        _channels: u32,
-        _frames_per_packet: u32,
-        _bitrate_bps: u32,
+        sample_rate: u32,
+        output_rate: u32,
+        channels: u32,
+        frames_per_packet: u32,
+        bitrate_bps: u32,
     ) -> Result<Self, i32> {
-        Err(-4)
+        if !(8_000..=384_000).contains(&sample_rate)
+            || !(8_000..=96_000).contains(&output_rate)
+            || !(1..=8).contains(&channels)
+            || !(1..=4096).contains(&frames_per_packet)
+        {
+            return Err(-50); // paramErr
+        }
+        // SAFETY: inicializa Media Foundation en el proceso; se equilibra en
+        // `Drop` (también si el resto de `new` falla).
+        unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL) }.map_err(|e| e.code().0)?;
+        match Self::start(sample_rate, output_rate, channels, frames_per_packet, bitrate_bps) {
+            Ok(encoder) => Ok(encoder),
+            Err(code) => {
+                // SAFETY: equilibra el `MFStartup` de arriba.
+                unsafe {
+                    let _ = MFShutdown();
+                }
+                Err(code)
+            }
+        }
     }
 
+    fn start(
+        sample_rate: u32,
+        output_rate: u32,
+        channels: u32,
+        frames_per_packet: u32,
+        bitrate_bps: u32,
+    ) -> Result<Self, i32> {
+        let _com = com_init().map_err(|error| match error {
+            EncodeError::Os(code) => code,
+            _ => -50,
+        })?;
+        // SAFETY: COM y Media Foundation están inicializados en este hilo.
+        let transform: IMFTransform =
+            unsafe { CoCreateInstance(&AACMFTEncoder, None::<&IUnknown>, CLSCTX_INPROC_SERVER) }
+                .map_err(|e| e.code().0)?;
+        let block_align = channels.saturating_mul(2);
+        let input = audio_media_type(&MFAudioFormat_PCM, channels, output_rate, output_rate * block_align)?;
+        // SAFETY: tipos de medios recién creados y MFT válido.
+        unsafe {
+            input.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16).map_err(|e| e.code().0)?;
+            input.SetUINT32(&MF_MT_AUDIO_BLOCK_ALIGNMENT, block_align).map_err(|e| e.code().0)?;
+            transform.SetInputType(0, &input, 0).map_err(|e| e.code().0)?;
+        }
+        let avg_bytes = (bitrate_bps / 8).max(1);
+        let output = audio_media_type(&MFAudioFormat_AAC, channels, output_rate, avg_bytes)?;
+        // SAFETY: tipo de salida con los atributos documentados del MFT AAC.
+        unsafe {
+            output.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16).map_err(|e| e.code().0)?;
+            output.SetUINT32(&MF_MT_AAC_PAYLOAD_TYPE, 0).map_err(|e| e.code().0)?;
+            output.SetUINT32(&MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION, 0x29).map_err(|e| e.code().0)?;
+            transform.SetOutputType(0, &output, 0).map_err(|e| e.code().0)?;
+            let _ = transform.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
+            let _ = transform.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
+        }
+        let info = unsafe { transform.GetOutputStreamInfo(0) }.map_err(|e| e.code().0)?;
+        Ok(Self {
+            transform: Some(transform),
+            channels,
+            frames_per_packet,
+            output_rate,
+            step: f64::from(sample_rate) / f64::from(output_rate),
+            pending: Vec::new(),
+            position: 0.0,
+            resampled: Vec::new(),
+            out: Vec::new(),
+            next_time: 0,
+            capacity: info.cbSize.max(4 << 10),
+            // El MFT retiene el primer bloque (cebo) antes de emitir el primero:
+            // se adelanta el PTS para que el audio siga en sincronía con el vídeo.
+            leading: frames_per_packet,
+        })
+    }
+
+    /// Frames de retardo del codificador.
     pub fn leading_frames(&self) -> u32 {
-        match *self {}
+        self.leading
     }
 
-    pub fn encode(&mut self, _pcm: &[f32]) -> Result<Option<&[u8]>, i32> {
-        match *self {}
+    /// Codifica exactamente un bloque (`frames_per_packet` frames intercalados).
+    /// Devuelve el paquete AAC crudo, o `None` si aún se está acumulando PCM
+    /// (al remuestrear) o el codificador lo retiene.
+    pub fn encode(&mut self, pcm: &[f32]) -> Result<Option<&[u8]>, i32> {
+        let frames = self.frames_per_packet as usize;
+        let channels = self.channels as usize;
+        if pcm.len() != frames * channels {
+            return Err(-50); // paramErr
+        }
+        if (self.step - 1.0).abs() < f64::EPSILON {
+            let pcm16: Vec<i16> = pcm.iter().map(|sample| to_i16(*sample)).collect();
+            return Ok(self.feed(&pcm16)?.map(|len| &self.out[..len]));
+        }
+
+        self.pending.extend_from_slice(pcm);
+        let needed = (self.position + (frames.saturating_sub(1)) as f64 * self.step).floor() as usize + 2;
+        if self.pending.len() < needed * channels {
+            return Ok(None);
+        }
+        let mut resampled = std::mem::take(&mut self.resampled);
+        resampled.clear();
+        resampled.reserve(frames * channels);
+        for frame in 0..frames {
+            let at = self.position + frame as f64 * self.step;
+            let index = at.floor() as usize;
+            let fraction = (at - index as f64) as f32;
+            for channel in 0..channels {
+                let a = self.pending[index * channels + channel];
+                let b = self.pending[(index + 1) * channels + channel];
+                resampled.push(a + (b - a) * fraction);
+            }
+        }
+        self.position += frames as f64 * self.step;
+        let consumed = self.position.floor() as usize;
+        self.pending.drain(..consumed * channels);
+        self.position -= consumed as f64;
+        let pcm16: Vec<i16> = resampled.iter().map(|sample| to_i16(*sample)).collect();
+        self.resampled = resampled;
+        Ok(self.feed(&pcm16)?.map(|len| &self.out[..len]))
     }
 
+    fn feed(&mut self, pcm: &[i16]) -> Result<Option<usize>, i32> {
+        let Some(transform) = self.transform.as_ref() else { return Err(-4) };
+        // SAFETY: `pcm` es una vista de bytes válida y sólo de lectura; el
+        // búfer de MF copia los datos antes de que termine la llamada.
+        let bytes = unsafe { std::slice::from_raw_parts(pcm.as_ptr().cast::<u8>(), size_of_val(pcm)) };
+        // SAFETY: MF inicializado; el búfer y la muestra se liberan al final.
+        let buffer = unsafe { MFCreateMemoryBuffer(bytes.len().max(1) as u32) }.map_err(|e| e.code().0)?;
+        let mut target: *mut u8 = std::ptr::null_mut();
+        // SAFETY: búfer recién creado con capacidad suficiente para `bytes`.
+        unsafe {
+            buffer.Lock(&mut target, None, None).map_err(|e| e.code().0)?;
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), target, bytes.len());
+            buffer.Unlock().map_err(|e| e.code().0)?;
+            buffer.SetCurrentLength(bytes.len() as u32).map_err(|e| e.code().0)?;
+        }
+        let input = unsafe { MFCreateSample() }.map_err(|e| e.code().0)?;
+        let duration = (i64::from(self.frames_per_packet) * 10_000_000) / i64::from(self.output_rate.max(1));
+        // SAFETY: muestra y búfer válidos; los tiempos van en unidades de 100 ns.
+        unsafe {
+            input.AddBuffer(&buffer).map_err(|e| e.code().0)?;
+            input.SetSampleTime(self.next_time).map_err(|e| e.code().0)?;
+            input.SetSampleDuration(duration).map_err(|e| e.code().0)?;
+            transform.ProcessInput(0, &input, 0).map_err(|e| e.code().0)?;
+        }
+        self.next_time += duration;
+
+        let mut capacity = self.capacity;        for attempt in 0..4 {
+            // SAFETY: muestra de salida propia con un búfer del tamaño pedido.
+            let sample = unsafe { MFCreateSample() }.map_err(|e| e.code().0)?;
+            let out_buffer = unsafe { MFCreateMemoryBuffer(capacity) }.map_err(|e| e.code().0)?;
+            unsafe { sample.AddBuffer(&out_buffer).map_err(|e| e.code().0)? };
+            let mut data = MFT_OUTPUT_DATA_BUFFER {
+                dwStreamID: 0,
+                pSample: ManuallyDrop::new(Some(sample)),
+                dwStatus: 0,
+                pEvents: ManuallyDrop::new(None),
+            };
+            let mut status = 0u32;
+            // SAFETY: MFT y búfer de salida válidos; un solo flujo de salida.
+            let result = unsafe { transform.ProcessOutput(0, std::slice::from_mut(&mut data), &mut status) };
+            let produced = unsafe { ManuallyDrop::take(&mut data.pSample) };
+            let _ = unsafe { ManuallyDrop::take(&mut data.pEvents) };
+            match result {
+                Ok(()) => {
+                    let Some(sample) = produced else { return Ok(None) };
+                    // SAFETY: muestra de salida válida; el búfer contiguo se
+                    // desbloquea en el mismo bloque.
+                    unsafe {
+                        let buffer = sample.ConvertToContiguousBuffer().map_err(|e| e.code().0)?;
+                        let mut data: *mut u8 = std::ptr::null_mut();
+                        let mut length = 0u32;
+                        buffer.Lock(&mut data, None, Some(&mut length)).map_err(|e| e.code().0)?;
+                        if length > 0 && !data.is_null() {
+                            self.out.clear();
+                            self.out.extend_from_slice(std::slice::from_raw_parts(data, length as usize));
+                        }
+                        let _ = buffer.Unlock();
+                        return Ok((length > 0).then_some(length as usize));
+                    }
+                }
+                Err(error) if error.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => return Ok(None),
+                Err(error) if error.code() == MF_E_TRANSFORM_STREAM_CHANGE => {
+                    // El MFT cambió el tipo de salida: se toma el primero que
+                    // ofrezca y se sigue en la siguiente llamada.
+                    // SAFETY: MFT válido; el tipo pertenece al MFT.
+                    unsafe {
+                        let available = transform.GetOutputAvailableType(0, 0).map_err(|e| e.code().0)?;
+                        transform.SetOutputType(0, &available, 0).map_err(|e| e.code().0)?;
+                    }
+                    return Ok(None);
+                }
+                Err(error) if error.code() == MF_E_BUFFERTOOSMALL => {
+                    if attempt == 3 {
+                        return Err(MF_E_BUFFERTOOSMALL.0);
+                    }
+                    capacity = capacity.saturating_mul(2);
+                    continue;
+                }
+                Err(error) => return Err(error.code().0),
+            }
+        }
+        Err(-50)
+    }
+
+    /// Descarta lo que retiene el codificador (tras una discontinuidad).
     pub fn reset(&mut self) {
-        match *self {}
+        let Some(transform) = self.transform.as_ref() else { return };
+        // SAFETY: MFT válido; el mensaje de vaciado no usa parámetros.
+        unsafe {
+            let _ = transform.ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
+            let _ = transform.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
+            let _ = transform.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
+        }
+        self.pending.clear();
+        self.position = 0.0;
+        self.next_time = 0;
+    }
+}
+
+impl Drop for AacEncoder {
+    fn drop(&mut self) {
+        // Se suelta el MFT antes de apagar Media Foundation.
+        if let Some(transform) = self.transform.take() {
+            drop(transform);
+        }
+        // SAFETY: equilibra el `MFStartup` de `new`.
+        unsafe {
+            let _ = MFShutdown();
+        }
     }
 }
 
@@ -1052,7 +1322,36 @@ mod tests {
     fn hevc_is_not_supported_yet() {
         let cfg = session_config(320, 240, Codec::Hevc);
         assert!(matches!(VideoSession::new(&cfg, |_| {}), Err(EncodeError::Unsupported)));
-        assert!(matches!(AacEncoder::new(48_000, 48_000, 2, 1024, 160_000), Err(-4)));
+    }
+
+    #[test]
+    fn encodes_aac_silence() {
+        let mut encoder = AacEncoder::new(48_000, 48_000, 2, 1024, 128_000).expect("codificador AAC");
+        assert_eq!(encoder.leading_frames(), 1024);
+        let silence = vec![0.0f32; 1024 * 2];
+        let mut packets = 0;
+        for _ in 0..8 {
+            if let Some(packet) = encoder.encode(&silence).expect("AAC") {
+                assert!(!packet.is_empty());
+                packets += 1;
+            }
+        }
+        assert!(packets > 0, "el MFT AAC debe emitir al menos un paquete");
+        encoder.reset();
+    }
+
+    #[test]
+    fn aac_resamples_to_44k() {
+        let mut encoder = AacEncoder::new(48_000, 44_100, 2, 1024, 128_000).expect("codificador AAC a 44,1 kHz");
+        let tone: Vec<f32> = (0..1024 * 2).map(|i| ((i / 2) as f32 * 0.05).sin() * 0.25).collect();
+        let mut packets = 0;
+        for _ in 0..10 {
+            if let Some(packet) = encoder.encode(&tone).expect("AAC remuestreado") {
+                assert!(!packet.is_empty());
+                packets += 1;
+            }
+        }
+        assert!(packets > 0, "también debe emitir paquetes al remuestrear");
     }
 
     #[test]

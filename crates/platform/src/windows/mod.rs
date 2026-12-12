@@ -14,6 +14,8 @@ pub mod frame;
 pub mod render;
 pub mod system;
 
+mod audio;
+
 #[path = "../stub/draw.rs"]
 pub mod draw;
 #[path = "../stub/exec.rs"]

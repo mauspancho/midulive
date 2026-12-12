@@ -53,11 +53,10 @@ pub fn audio_api() -> &'static str {
     }
 }
 
-/// ¿Hay codificador AAC en esta fase? En macOS lo aporta AudioToolbox; en
-/// Windows y Linux Media Foundation todavía no lo implementa, así que se emite
-/// y se graba sin audio mientras llega la fase 2.
+/// ¿Hay codificador AAC en esta fase? En macOS lo aporta AudioToolbox y en
+/// Windows el MFT de Media Foundation; Linux sigue sin audio.
 pub fn audio_available() -> bool {
-    cfg!(target_os = "macos")
+    cfg!(any(target_os = "macos", target_os = "windows"))
 }
 
 /// Nombre de la API de composición del sistema, para diagnósticos.

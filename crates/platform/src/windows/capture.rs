@@ -37,6 +37,7 @@ pub use crate::types::{
     ShareWindow, ShareableContent, StopReason, StreamOptions, StreamTarget, WindowInfo,
 };
 use crate::types::PixelFormat;
+use crate::windows::audio;
 use crate::windows::frame::{self, BufferPool, ColorMatrix, PixelBuffer};
 
 /// `PW_RENDERFULLCONTENT`: captura también el contenido de ventanas que se
@@ -335,6 +336,8 @@ pub struct ScreenStream {
     display_id: Option<u32>,
     shared: Arc<Shared>,
     reason: Arc<Mutex<Option<StopReason>>>,
+    /// Loopback del sistema cuando el destino es `StreamTarget::SystemAudio`.
+    audio: Option<audio::AudioSource>,
     thread: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -393,8 +396,16 @@ impl ScreenStream {
             stopped: AtomicBool::new(false),
         });
         let reason = Arc::new(Mutex::new(None));
+        // Sólo audio del sistema: el loopback de WASAPI entrega los bloques y el
+        // hilo de captura sigue publicando frames negros para mantener vivo el
+        // motor (el audio no depende de que haya imagen).
+        let audio = if matches!(target, StreamTarget::SystemAudio) {
+            Some(audio::AudioSource::system(true, handler.clone())?)
+        } else {
+            None
+        };
         let thread = spawn_capture(shared.clone(), reason.clone(), handler);
-        Some(Self { display_id, shared, reason, thread: Mutex::new(Some(thread)) })
+        Some(Self { display_id, shared, reason, audio, thread: Mutex::new(Some(thread)) })
     }
 
     pub fn start(&self) {}
@@ -409,6 +420,9 @@ impl ScreenStream {
 
     pub fn stop(&self) {
         self.shared.stopped.store(true, Ordering::Relaxed);
+        if let Some(audio) = &self.audio {
+            audio.shutdown();
+        }
         if let Some(thread) = self.thread.lock().unwrap_or_else(|e| e.into_inner()).take() {
             let _ = thread.join();
         }
@@ -640,49 +654,63 @@ pub fn request_permission(_video: bool, then: impl Fn(bool) + Send + 'static) {
     then(true);
 }
 
-/// Cámaras y micrófonos: llegan con la fase 2 (Media Foundation y WASAPI).
-pub fn list_devices(_video: bool) -> Vec<DeviceInfo> {
-    Vec::new()
+/// Cámaras y micrófonos. El micrófono usa WASAPI (fase 2); la cámara llega con
+/// la captura por Media Foundation.
+pub fn list_devices(video: bool) -> Vec<DeviceInfo> {
+    audio::list_devices(video)
 }
 
-pub fn default_device(_video: bool) -> Option<DeviceInfo> {
-    None
+pub fn default_device(video: bool) -> Option<DeviceInfo> {
+    audio::default_device(video)
 }
 
-pub fn connected_device_id(_video: bool, _id: Option<&str>) -> Option<String> {
-    None
+pub fn connected_device_id(video: bool, id: Option<&str>) -> Option<String> {
+    audio::connected_device_id(video, id)
 }
 
-/// Sesión de cámara o micrófono: fase 2.
-pub struct CaptureSession;
+/// Sesión de micrófono (WASAPI). La cámara todavía no se captura en Windows.
+pub struct CaptureSession {
+    source: audio::AudioSource,
+}
 
 impl CaptureSession {
     pub fn build(
-        _video: bool,
+        video: bool,
         _canvas: Option<(u32, u32)>,
-        _device_id: Option<&str>,
+        device_id: Option<&str>,
         _pixel_format: PixelFormat,
         _audio_rate: u32,
-        _handler: Arc<dyn SampleHandler>,
-        _debug: bool,
+        handler: Arc<dyn SampleHandler>,
+        debug: bool,
     ) -> Option<Self> {
-        None
+        if video {
+            return None;
+        }
+        let source = audio::AudioSource::microphone(device_id, false, handler)?;
+        if debug {
+            log::info!("Micrófono WASAPI abierto ({})", source.device_id());
+        }
+        Some(Self { source })
     }
 
-    pub fn start(&self) {}
+    pub fn start(&self) {
+        self.source.start();
+    }
 
-    pub fn stop(&self) {}
+    pub fn stop(&self) {
+        self.source.pause();
+    }
 
     pub fn is_running(&self) -> bool {
-        false
+        self.source.is_running()
     }
 
     pub fn device_connected(&self) -> bool {
-        false
+        self.source.device_connected()
     }
 
     pub fn device_id(&self) -> String {
-        String::new()
+        self.source.device_id()
     }
 }
 

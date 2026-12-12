@@ -660,8 +660,9 @@ y por la captura WGC y el MFT de hardware (siguiente paso).
   del backend («Direct3D 11», «Media Foundation»…) para la UI y los registros.
 - `RecordCodec` por defecto: HEVC en macOS y H.264 en Windows/Linux, porque Media
   Foundation todavía no codifica HEVC en esta fase. HEVC sigue disponible en macOS.
-- Sin AAC (`audio_available()` es falso fuera de macOS) la sesión sigue sólo con vídeo
-  y el MP4 se escribe sin pista de sonido, en vez de fallar la emisión o la grabación.
+- Sin AAC (`audio_available()` es falso) la sesión sigue sólo con vídeo y el MP4 se
+  escribe sin pista de sonido, en vez de fallar la emisión o la grabación. Desde la
+  fase 2 esto ya no ocurre en Windows: allí `audio_available()` es verdadero.
 - El estado del compositor pasa de `Renderer::Metal` a `Renderer::Native`, con el
   nombre del adaptador y la API del sistema.
 
@@ -680,8 +681,7 @@ y por la captura WGC y el MFT de hardware (siguiente paso).
 - `HardwarePreference::Require` cae hoy a software: `is_hardware()` devuelve
   `Some(false)`, la interfaz lo marca como «en la CPU» y el registro avisa. Los MFT de
   hardware (NVENC/QSV/AMF) son asíncronos y llegan en el siguiente paso.
-- HEVC devuelve `Unsupported` y `AacEncoder::new` devuelve `-4` (`unimpErr`): el audio
-  es la fase 2.
+- HEVC devuelve `Unsupported`; el AAC va aparte, en la fase 2 (§17).
 - Se exigen dimensiones pares. Probado con 320×240, 640×360 (no múltiplo de 16) y
   1920×1080: el MFT no necesita padding.
 
@@ -699,8 +699,9 @@ y por la captura WGC y el MFT de hardware (siguiente paso).
   compuestos, 43 frames H.264 y MP4 con `ftyp`/`moov`/`avc1` en
   `%TEMP%\midulive-selftest`. Captura GDI y MFT por software van en CPU (≈21 fps
   codificados en 2 s); el `--snapshot` PNG aún no se guarda en Windows.
-- **No verificado:** directo RTMP completo (falta el audio), MFT de hardware, captura
-  WGC, imágenes y regresiones en macOS (sólo type-check del backend).
+- **No verificado:** directo RTMP completo, MFT de hardware, captura WGC, imágenes y
+  regresiones en macOS (sólo type-check del backend). El audio WASAPI + AAC se verificó
+  aparte en la fase 2 (§17).
 
 ### Lo que falta para cerrar la fase 1
 
@@ -709,6 +710,85 @@ y por la captura WGC y el MFT de hardware (siguiente paso).
 2. MFT de hardware (NVENC/QSV/AMF) con su ruta asíncrona y HEVC.
 3. Imágenes por WIC para `load_image`/`image_size` y `--snapshot` (y las fuentes de
    imagen de la UI).
-4. Audio WASAPI + AAC (fase 2) para poder emitir un directo completo.
+4. Audio WASAPI + AAC: hecho en la fase 2 (§17).
 5. Sustituir los textos y diagnósticos que aún nombran Metal/VideoToolbox en la UI de
    Windows (los del codificador, el compositor y el audio ya usan `platform::*_api()`).
+
+## 17. Fase 2 (Windows: audio con WASAPI y AAC)
+
+### Lo implementado
+
+- `crates/platform/src/windows/audio.rs` (nuevo): enumeración de micrófonos y captura
+  con WASAPI en modo compartido.
+  - `IMMDeviceEnumerator` + `IMMDeviceCollection` con `DEVICE_STATE_ACTIVE`;
+    `PKEY_Device_FriendlyName` para el nombre visible y `IMMDevice::GetId` como
+    identificador estable (el mismo que guarda la configuración).
+  - Micrófono (`eCapture`, endpoint pedido o predeterminado) y audio del sistema
+    (`eRender` + `AUDCLNT_STREAMFLAGS_LOOPBACK`).
+  - `IAudioClient`/`IAudioCaptureClient` en un hilo propio (`midulive-wasapi`), igual
+    que el resto de la capa: los objetos COM no cruzan de hilo.
+  - Conversión a `F32Planar` estéreo desde el formato del mezclador del sistema:
+    float32, PCM 16/24/32 y mono duplicado a los dos canales.
+  - `start`/`stop` del cliente según `running`, para que la pausa de cámara/micrófono
+    del motor no cierre el dispositivo; `stop`/`Drop` cierran y esperan al hilo.
+  - `device_connected()` vuelve a enumerar el endpoint (no comparte el `IMMDevice`
+    entre hilos) y `AudioBlock.rate` lleva la frecuencia real del dispositivo; el
+    mezclador ya remuestrea a 48 kHz.
+- `CaptureSession` de Windows: el micrófono usa WASAPI. La cámara sigue devolviendo
+  `None` (Media Foundation, fase de vídeo de dispositivos).
+- `ScreenStream` con `StreamTarget::SystemAudio`: arranca el loopback y mantiene el
+  hilo de captura publicando frames negros para que el motor siga vivo.
+- `crates/platform/src/windows/encode.rs`: `AacEncoder` real con el MFT
+  `AACMFTEncoder` de Media Foundation.
+  - Entrada PCM 16 bits intercalado y salida `MFAudioFormat_AAC` con
+    `MF_MT_AAC_PAYLOAD_TYPE = 0` (AAC crudo, sin ADTS), que es lo que esperan
+    `flv::audio_frame_track` y el grabador.
+  - `frames_per_packet` = 1024; `ProcessInput`/`ProcessOutput` por bloque y
+    `MF_E_TRANSFORM_NEED_MORE_INPUT`/`MF_E_BUFFERTOOSMALL`/`STREAM_CHANGE` tratados.
+  - Remuestreo lineal propio cuando `output_rate != sample_rate` (por ejemplo,
+    Instagram a 44,1 kHz): se acumula PCM y se emite un paquete por bloque de salida;
+    `encode` devuelve `None` mientras acumula.
+  - `leading_frames()` = 1024 para compensar el cebo del codificador; `reset()` vacía
+    el MFT y el remuestreador; `Drop` suelta el MFT antes de `MFShutdown`.
+- `platform::audio_available()` devuelve verdadero en Windows; la rama sin audio del
+  motor queda sólo para Linux.
+
+### Decisiones
+
+- El loopback de un endpoint inactivo no entrega ni silencio. Si pasan 30 ms sin
+  paquetes, el hilo genera bloques de silencio de 20 ms a la frecuencia del mezclador:
+  así el audio del sistema nunca se considera «parado» y el PTS no se rompe.
+- El MFT de AAC se crea en el hilo del motor pero se usa desde el hilo del mezclador;
+  los MFT en proceso son libres de hilos y el acceso está serializado con `&mut self`.
+  Se añade `unsafe impl Send` con esa justificación.
+- El micrófono concreto que ya no está cae al predeterminado (igual que macOS); una
+  cámara concreta no cae a otra. La cámara todavía no se abre en Windows.
+- `audio_rate()` de cada destino sigue decidiendo la frecuencia: 48 kHz para casi
+  todos, 44,1 kHz para Instagram, y el remuestreo vive en el codificador.
+
+### Verificado en esta máquina (Windows 11, MinGW)
+
+- `cargo check --workspace --all-targets`: limpio.
+- `cargo clippy -p midulive-platform --all-targets -- -D warnings`: limpio.
+- `cargo test --workspace`: **211 tests de la app** (9 ignorados) y **52 de
+  plataforma**, entre ellos:
+  - `encodes_aac_silence` y `aac_resamples_to_44k`: el MFT AAC emite paquetes no
+    vacíos a 48 y a 44,1 kHz.
+  - `devices_are_enumerable_without_panicking`, `captures_microphone_blocks` y
+    `captures_system_loopback_blocks`: enumeración real del micrófono, apertura del
+    endpoint y bloques `F32Planar` del micrófono y del loopback (si la máquina tiene
+    dispositivos; si no, el test no falla).
+- `--selftest --software --secs 2`: **exit 0**; ya no aparece el aviso «sin codificador
+  AAC» y el MP4 de `%TEMP%\midulive-selftest` tiene `ftyp`/`moov`/`trak`, pista `vide`
+  (`avc1`) y pista `soun` (`mp4a`).
+
+### Lo que falta para cerrar la fase 2
+
+1. Cámara en Windows por Media Foundation (enumeración, formato NV12, `IMFSourceReader`
+   y entrega de frames) para que `CaptureSession::build(video=true, …)` funcione.
+2. Reproducción de archivos de vídeo (`stub/media.rs`) y segmentación por fondo
+   (`stub/segment.rs`), que siguen siendo stubs en Windows.
+3. Seguir el cambio de dispositivo de salida predeterminado en el loopback (hoy se
+   queda con el endpoint abierto hasta que se reabre la captura).
+4. Regresiones en macOS: esta fase no toca el backend de macOS, pero no hay una
+   máquina Apple para ejecutar sus tests.

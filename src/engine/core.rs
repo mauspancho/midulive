@@ -883,9 +883,9 @@ impl Engine {
     fn ensure_session<'a>(&self, guard: &'a mut Option<Session>, config: &Config) -> Result<&'a mut Session> {
         if guard.is_none() {
             let audio = Arc::new(AudioFanout::default());
-            // Sin codificador AAC en la plataforma (Windows y Linux, fase 1) la
-            // sesión sigue sólo con vídeo; el archivo MP4 se escribe sin pista
-            // de sonido. En macOS un fallo del codificador sí es un error.
+            // Sin codificador AAC en la plataforma (Linux) la sesión sigue
+            // sólo con vídeo; el archivo MP4 se escribe sin pista de sonido.
+            // En macOS y Windows un fallo del codificador sí es un error.
             let started = if platform::audio_available() {
                 let sink = audio.clone();
                 self.inner.mixer.start_encoding(
