@@ -23,11 +23,12 @@ use windows::Graphics::SizeInt32;
 use windows::core::{BOOL, IInspectable, Interface, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, RECT, TRUE};
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_TEXTURE2D_DESC, ID3D11Device, ID3D11DeviceContext,
-    ID3D11Texture2D,
+    D3D11_BIND_SHADER_RESOURCE, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_TEXTURE2D_DESC,
+    D3D11_USAGE_DEFAULT, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
-    DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_MODE_ROTATION, DXGI_MODE_ROTATION_IDENTITY,
+    DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_MODE_ROTATION, DXGI_MODE_ROTATION_IDENTITY,
+    DXGI_SAMPLE_DESC,
 };
 use windows::Win32::Graphics::Dxgi::{
     DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO, IDXGIDevice,
@@ -522,12 +523,18 @@ struct WgcCapture {
     /// El manejador tiene que seguir vivo mientras dure la sesión.
     _closed_handler: TypedEventHandler<GraphicsCaptureItem, IInspectable>,
     size: SizeInt32,
-    /// Textura de lectura reutilizada mientras el tamaño no cambie.
+    /// Tamaño del canvas de destino (para la textura interna compartida).
+    canvas: (u32, u32),
+    /// Textura GPU compartida reutilizada: WGC copia cada frame a ella con
+    /// `CopyResource` y la composición la usa directamente (sin readback a CPU).
+    gpu_texture: Option<ID3D11Texture2D>,
+    /// Textura de lectura de respaldo (STAGING) si `CopyResource` no puede
+    /// usarse (tamaños distintos).
     staging: Option<(ID3D11Texture2D, u32, u32)>,
 }
 
 impl WgcCapture {
-    fn new(source: &Source, cursor: bool) -> Result<Self, String> {
+    fn new(source: &Source, cursor: bool, canvas: (u32, u32)) -> Result<Self, String> {
         let supported = GraphicsCaptureSession::IsSupported().map_err(|error| error.to_string())?;
         if !supported {
             return Err("Windows.Graphics.Capture no está disponible".into());
@@ -571,6 +578,16 @@ impl WgcCapture {
             Source::Window { hwnd } => Some(HWND(*hwnd as *mut _)),
             _ => None,
         };
+
+        // Textura GPU interna compartida: WGC copia cada frame a ella con
+        // CopyResource y la composición la usa directamente (sin readback a CPU).
+        let gpu_texture = create_shared_texture(
+            &device,
+            canvas.0,
+            canvas.1,
+            DXGI_FORMAT_B8G8R8A8_UNORM,
+        );
+
         Ok(Self {
             device,
             context,
@@ -582,8 +599,16 @@ impl WgcCapture {
             window,
             _closed_handler: handler,
             size,
+            canvas,
+            gpu_texture,
             staging: None,
         })
+    }
+
+    /// La textura GPU compartida, si se puede crear.
+    #[allow(dead_code)]
+    fn gpu_texture(&self) -> Option<&ID3D11Texture2D> {
+        self.gpu_texture.as_ref()
     }
 
     /// La ventana o pantalla de origen se cerró. El evento puede llegar tarde
@@ -605,7 +630,12 @@ impl WgcCapture {
     /// republica el último para no romper el ritmo). El frame se cierra
     /// siempre: el pool sólo tiene dos y no entregaría más si se quedaran
     /// retenidos.
-    fn capture(&mut self, out: &mut Vec<u8>) -> Result<Option<(u32, u32)>, u32> {
+    ///
+    /// Cuando hay textura GPU compartida, copia la superficie de WinRT a la
+    /// textura interna con `CopyResource` (GPU→GPU, sin readback a CPU) y
+    /// devuelve `CapturedFrame::Gpu`. Si los tamaños no coinciden o no hay
+    /// textura interna, cae a la lectura por CPU (`CapturedFrame::Cpu`).
+    fn capture(&mut self, out: &mut Vec<u8>) -> Result<Option<CapturedFrame>, u32> {
         // Algunos eventos de WinRT (el cierre del ítem, entre ellos) llegan
         // como mensajes de este hilo. Este hilo no tiene ventanas propias, así
         // que vaciar la cola no roba mensajes de nadie.
@@ -634,6 +664,33 @@ impl WgcCapture {
                 self.staging = None;
                 return Ok(None);
             }
+            // Intenta textura compartida (GPU→GPU, sin readback a CPU).
+            if let Some(gpu) = &self.gpu_texture
+                && size.Width as u32 == self.canvas.0
+                && size.Height as u32 == self.canvas.1
+            {
+                let surface = frame
+                    .Surface()
+                    .and_then(|surface| surface.cast::<IDirect3DDxgiInterfaceAccess>())
+                    .and_then(|access| {
+                        // SAFETY: la superficie envuelve una textura de nuestro
+                        // dispositivo; la interfaz pedida es `ID3D11Texture2D`.
+                        unsafe { access.GetInterface::<ID3D11Texture2D>() }
+                    })
+                    .map_err(|_| CAPTURE_SURFACE)?;
+                // SAFETY: la superficie y la textura interna tienen el mismo
+                // tamaño y formato; `CopyResource` es GPU→GPU y no implica CPU.
+                unsafe {
+                    self.context.CopyResource(&surface, gpu);
+                }
+                let _ = frame.Close();
+                return Ok(Some(CapturedFrame::Gpu(
+                    gpu.clone(),
+                    self.canvas.0,
+                    self.canvas.1,
+                )));
+            }
+            // Respaldo: leer a CPU mediante textura de staging.
             let texture = frame
                 .Surface()
                 .and_then(|surface| surface.cast::<IDirect3DDxgiInterfaceAccess>())
@@ -644,7 +701,11 @@ impl WgcCapture {
                 })
                 .map_err(|_| CAPTURE_SURFACE)?;
             read_bgra_texture(&self.device, &self.context, &mut self.staging, &texture, out)?;
-            Ok(Some((size.Width as u32, size.Height as u32)))
+            Ok(Some(CapturedFrame::Cpu(
+                std::mem::take(out),
+                size.Width as u32,
+                size.Height as u32,
+            )))
         })();
         let _ = frame.Close();
         result
@@ -656,6 +717,36 @@ impl Drop for WgcCapture {
         let _ = self._session.Close();
         let _ = self.pool.Close();
     }
+}
+
+/// Crea una textura GPU compartida (DEFAULT, SHADER_RESOURCE) que WGC rellena
+/// con `CopyResource` cada frame, evitando el readback a CPU.
+fn create_shared_texture(
+    device: &ID3D11Device,
+    width: u32,
+    height: u32,
+    format: DXGI_FORMAT,
+) -> Option<ID3D11Texture2D> {
+    let desc = D3D11_TEXTURE2D_DESC {
+        Width: width,
+        Height: height,
+        MipLevels: 1,
+        ArraySize: 1,
+        Format: format,
+        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+        Usage: D3D11_USAGE_DEFAULT,
+        BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
+        CPUAccessFlags: 0,
+        MiscFlags: 0,
+    };
+    let mut texture = None;
+    // SAFETY: el descriptor es válido y la salida apunta a un local.
+    unsafe {
+        device
+            .CreateTexture2D(&desc, None, Some(&mut texture as *mut _))
+            .ok()?;
+    }
+    texture
 }
 
 /// Vacía la cola de mensajes del hilo actual. WinRT puede entregar eventos
@@ -1053,12 +1144,22 @@ enum Backend {
     },
 }
 
+/// Resultado de capturar un frame: datos de CPU (GDI/DXGI) o textura GPU
+/// compartida (WGC).
+enum CapturedFrame {
+    Cpu(Vec<u8>, u32, u32),
+    Gpu(ID3D11Texture2D, u32, u32),
+}
+
 impl Backend {
-    fn capture(&mut self, shared: &Shared, out: &mut Vec<u8>) -> Result<Option<(u32, u32)>, u32> {
+    fn capture(&mut self, shared: &Shared, out: &mut Vec<u8>) -> Result<Option<CapturedFrame>, u32> {
         match self {
             Self::Wgc(capture) => capture.capture(out),
-            Self::Dxgi(capture) => capture.capture(out),
-            Self::Gdi { .. } => capture_frame(shared, out).map(Some),
+            Self::Dxgi(capture) => capture
+                .capture(out)
+                .map(|o| o.map(|(w, h)| CapturedFrame::Cpu(std::mem::take(out), w, h))),
+            Self::Gdi { .. } => capture_frame(shared, out)
+                .map(|(w, h)| Some(CapturedFrame::Cpu(std::mem::take(out), w, h))),
         }
     }
 
@@ -1078,7 +1179,7 @@ impl Backend {
 /// GDI como última reserva.
 fn select_backend(shared: &Shared) -> Backend {
     if !matches!(&shared.source, Source::AudioOnly) {
-        match WgcCapture::new(&shared.source, shared.cursor) {
+        match WgcCapture::new(&shared.source, shared.cursor, shared.canvas) {
             Ok(capture) => {
                 log::info!("Captura con Windows.Graphics.Capture");
                 return Backend::Wgc(capture);
@@ -1129,15 +1230,28 @@ fn spawn_capture(
             }
             let started = Instant::now();
             let result = backend.capture(&shared, &mut scratch);
-            let publish_now = match result {
-                Ok(Some(size)) => {
+            let (publish_now, cpu_data) = match result {
+                Ok(Some(CapturedFrame::Cpu(data, w, h))) => {
                     failures = 0;
-                    captured = Some(size);
-                    true
+                    captured = Some((w, h));
+                    (true, Some(data))
+                }
+                Ok(Some(CapturedFrame::Gpu(texture, w, h))) => {
+                    // Textura GPU compartida (WGC): no hay readback a CPU ni
+                    // subida por frame. Se crea un PixelBuffer del pool con la
+                    // textura ya en la GPU; la composición la usa directamente.
+                    failures = 0;
+                    captured = Some((w, h));
+                    if let Some(buffer) = shared.pool.next_mut() {
+                        let mut frame = buffer.into_shared();
+                        frame.set_gpu_texture(texture);
+                        handler.video(frame, Instant::now());
+                    }
+                    (true, None)
                 }
                 // Sin frame nuevo: se republica el último; si aún no hay
                 // ninguno, se espera al siguiente intervalo.
-                Ok(None) => captured.is_some(),
+                Ok(None) => (false, None),
                 Err(code) => {
                     failures += 1;
                     log::warn!("Captura fallida ({code}), intento {failures}");
@@ -1146,14 +1260,15 @@ fn spawn_capture(
                             Some(StopReason::System(i64::from(code)));
                         break;
                     }
-                    false
+                    (false, None)
                 }
             };
             if publish_now
                 && let Some((src_w, src_h)) = captured
                 && let Some(buffer) = shared.pool.next_mut()
             {
-                let frame = publish(&shared, &scratch, (src_w, src_h), buffer);
+                let source = cpu_data.as_deref().unwrap_or(&scratch);
+                let frame = publish(&shared, source, (src_w, src_h), buffer);
                 handler.video(frame, Instant::now());
             }
             let interval = Duration::from_micros(shared.interval_us.load(Ordering::Relaxed));
@@ -1537,15 +1652,24 @@ mod tests {
             width: monitor.width,
             height: monitor.height,
         };
-        let mut capture = WgcCapture::new(&source, false).expect("sesión WGC");
+        let mut capture = WgcCapture::new(&source, false, (monitor.width, monitor.height))
+            .expect("sesión WGC");
         let mut out = Vec::new();
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline {
-            if let Ok(Some((width, height))) = capture.capture(&mut out) {
-                assert!(width >= 2 && height >= 2);
-                assert_eq!(out.len(), width as usize * height as usize * 4);
-                assert!(out.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 255));
-                return;
+            if let Ok(Some(captured)) = capture.capture(&mut out) {
+                match captured {
+                    CapturedFrame::Gpu(_, width, height) => {
+                        assert!(width >= 2 && height >= 2);
+                        return;
+                    }
+                    CapturedFrame::Cpu(data, width, height) => {
+                        assert!(width >= 2 && height >= 2);
+                        assert_eq!(data.len(), width as usize * height as usize * 4);
+                        assert!(data.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 255));
+                        return;
+                    }
+                }
             }
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -1639,14 +1763,18 @@ mod tests {
         });
         let hwnd = rx.recv().expect("HWND de la ventana");
         let source = Source::Window { hwnd };
-        let mut capture = WgcCapture::new(&source, false).expect("sesión WGC de la ventana");
+        let mut capture =
+            WgcCapture::new(&source, false, (320, 240)).expect("sesión WGC de la ventana");
         let mut out = Vec::new();
         // Primero un frame real: si la sesión nunca llega a capturar, el
         // evento de cierre no dice nada de nuestro código.
         let deadline = Instant::now() + Duration::from_secs(5);
         let mut got_frame = false;
         while Instant::now() < deadline && !got_frame {
-            got_frame = matches!(capture.capture(&mut out), Ok(Some(_)));
+            got_frame = matches!(
+                capture.capture(&mut out),
+                Ok(Some(CapturedFrame::Gpu(..))) | Ok(Some(CapturedFrame::Cpu(..)))
+            );
             std::thread::sleep(Duration::from_millis(10));
         }
         assert!(got_frame, "WGC no capturó la ventana de prueba");

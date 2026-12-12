@@ -13,6 +13,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex};
 
 pub use crate::types::{ColorMatrix, PixelFormat};
+use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
 
 /// Tamaño máximo de un frame (igual que el límite de textura habitual).
 const MAX_SIDE: usize = 16384;
@@ -30,6 +31,10 @@ struct Storage {
     planes: Vec<Vec<u8>>,
     /// Bytes por fila de cada plano.
     strides: Vec<usize>,
+    /// Textura GPU compartida (WGC): si hay una, la composición la usa directamente
+    /// en lugar de subir los píxeles de la CPU. `None` para capturas GDI/DXGI y
+    /// para frames que vienen de archivos o imágenes estáticas.
+    gpu_texture: Option<ID3D11Texture2D>,
 }
 
 impl Storage {
@@ -54,7 +59,7 @@ impl Storage {
             PixelFormat::OneComponent8 => (vec![width], vec![width.checked_mul(height)?]),
         };
         let planes = lengths.iter().map(|&len| vec![0u8; len]).collect();
-        Some(Self { width, height, format, matrix, planes, strides })
+        Some(Self { width, height, format, matrix, planes, strides, gpu_texture: None })
     }
 
 }
@@ -120,6 +125,7 @@ impl PixelBuffer {
             matrix,
             planes: vec![data],
             strides: vec![stride],
+            gpu_texture: None,
         })))
     }
 
@@ -192,6 +198,20 @@ impl PixelBuffer {
         match self.0.format {
             PixelFormat::Bgra8 => Some((&self.0.planes[0], self.0.strides[0])),
             _ => None,
+        }
+    }
+
+    /// Textura GPU compartida (WGC), si hay una. La composición la usa
+    /// directamente en lugar de subir los píxeles de la CPU.
+    pub(crate) fn gpu_texture(&self) -> Option<&ID3D11Texture2D> {
+        self.0.gpu_texture.as_ref()
+    }
+
+    /// Asigna una textura GPU compartida al frame. Los datos de CPU pueden
+    /// quedarse vacíos: la composición usará la textura GPU directamente.
+    pub(crate) fn set_gpu_texture(&mut self, texture: ID3D11Texture2D) {
+        if let Some(storage) = Arc::get_mut(&mut self.0) {
+            storage.gpu_texture = Some(texture);
         }
     }
 }
@@ -395,6 +415,16 @@ impl BufferPool {
         .0))
     }
 }
+
+/// `ID3D11Texture2D` no es `Send` ni `Sync` en `windows-rs`, pero la textura
+/// compartida de WGC se usa con sincronización externa: el hilo de captura la
+/// llena con `CopyResource` y el hilo de composición la lee en el shader. El
+/// dispositivo se creó en MTA (free-threaded), así que no hay affinidad de
+/// hilo.
+unsafe impl Send for Storage {}
+unsafe impl Sync for Storage {}
+unsafe impl Send for PixelBuffer {}
+unsafe impl Sync for PixelBuffer {}
 
 #[cfg(test)]
 mod tests {
