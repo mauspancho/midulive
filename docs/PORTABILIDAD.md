@@ -1081,6 +1081,10 @@ API neutral (`ScreenStream`, `Shareable`, `--selftest`) no cambia.
 - **DXGI acepta escritorios girados**: `reacquire` guarda la rotación del
   adaptador y `capture` rota los píxeles BGRA (90/180/270) antes de entregar
   el frame, con el tamaño invertido para 90 y 270 grados.
+- **Cursor en DXGI**: `DxgiCapture` almacena si se pidió el cursor y, tras
+  leer el frame, lo compone con `GetCursorInfo`/`GetIconInfo`/`DrawIconEx`
+  sobre un DIB sección mapeado al buffer de CPU. Si el escritorio está
+  girado, el cursor se deja a WGC o GDI.
 
 ### Verificado en esta máquina (Windows 11, MinGW)
 
@@ -1090,13 +1094,13 @@ API neutral (`ScreenStream`, `Shareable`, `--selftest`) no cambia.
   y **65 de plataforma** (3 ignorados), sin fallos.
 - `cargo test -p midulive-platform -- --ignored`: **3 OK** — frame real de
   pantalla con WGC (0,22 s, alfa opaco), frame real con DXGI (0,26 s, incluida
-  rotación de escritorio) y aviso de cierre de una ventana WGC.
+  rotación de escritorio y cursor del sistema) y aviso de cierre de una ventana
+  WGC.
 - `--selftest --software --secs 2`: **exit 0**, MP4 con `avc1`/`mp4a`.
 
 ### Lo que falta de la captura
 
 - Frames respaldados por textura compartida (sin readback por frame) y
   exclusión de la ventana propia (`SetExcludeFromCapture`).
-- Cursor en la ruta DXGI (hoy lo cubre WGC o GDI; la rotación ya está).
 - Quitar el borde amarillo en Windows 10 (no hay API) y validar en Windows 11
   24H2+.

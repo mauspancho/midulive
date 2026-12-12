@@ -34,10 +34,11 @@ use windows::Win32::Graphics::Dxgi::{
     IDXGIOutput1, IDXGIOutputDuplication, IDXGIResource,
 };
 use windows::Win32::Graphics::Gdi::{
-    BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, EnumDisplayDevicesW,
-    EnumDisplayMonitors, EnumDisplaySettingsW, GetDC, GetDIBits, GetMonitorInfoW, ReleaseDC, SelectObject, BITMAPINFO,
-    BITMAPINFOHEADER, BI_RGB, CAPTUREBLT, DEVMODEW, DIB_RGB_COLORS, DISPLAY_DEVICEW, ENUM_CURRENT_SETTINGS, HDC,
-    HGDIOBJ, HMONITOR, MONITORINFO, MONITORINFOEXW, ROP_CODE, SRCCOPY,
+    BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject,
+    EnumDisplayDevicesW, EnumDisplayMonitors, EnumDisplaySettingsW, GetDC, GetDIBits,
+    GetMonitorInfoW, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CAPTUREBLT,
+    DEVMODEW, DIB_RGB_COLORS, DISPLAY_DEVICEW, ENUM_CURRENT_SETTINGS, HDC, HGDIOBJ, HMONITOR,
+    MONITORINFO, MONITORINFOEXW, RGBQUAD, ROP_CODE, SRCCOPY,
 };
 use windows::Win32::System::WinRT::Direct3D11::{
     CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess,
@@ -751,6 +752,10 @@ struct DxgiCapture {
     size: (u32, u32),
     /// Rotación del escritorio respecto al sistema de coordenadas de captura.
     rotation: DXGI_MODE_ROTATION,
+    /// Coordenadas del monitor en el escritorio (origen de la captura).
+    desktop_origin: (i32, i32),
+    /// Si se pide el cursor del sistema, se compone encima del frame.
+    cursor: bool,
     staging: Option<(ID3D11Texture2D, u32, u32)>,
 }
 
@@ -762,7 +767,7 @@ enum Acquired {
 }
 
 impl DxgiCapture {
-    fn new(source: &Source) -> Result<Self, String> {
+    fn new(source: &Source, cursor: bool) -> Result<Self, String> {
         let Source::Display { handle, .. } = source else {
             return Err("DXGI sólo captura pantallas".into());
         };
@@ -773,6 +778,7 @@ impl DxgiCapture {
         // consulta con un índice acotado.
         let adapter = unsafe { dxgi.GetAdapter() }.map_err(|error| error.to_string())?;
         let mut output = None;
+        let mut desktop_origin = (0, 0);
         for index in 0..16 {
             // SAFETY: `EnumOutputs` devuelve error al pasar del último.
             let Ok(candidate) = (unsafe { adapter.EnumOutputs(index) }) else {
@@ -784,6 +790,8 @@ impl DxgiCapture {
             };
             if desc.AttachedToDesktop.as_bool() && desc.Monitor.0 as isize == *handle {
                 output = Some(candidate);
+                // SAFETY: `DesktopCoordinates` es un `RECT` válido del descriptor.
+                desktop_origin = (desc.DesktopCoordinates.left, desc.DesktopCoordinates.top);
                 break;
             }
         }
@@ -797,6 +805,8 @@ impl DxgiCapture {
             duplication: None,
             size: (0, 0),
             rotation: DXGI_MODE_ROTATION_IDENTITY,
+            desktop_origin,
+            cursor,
             staging: None,
         };
         capture.reacquire().map_err(|_| {
@@ -869,6 +879,12 @@ impl DxgiCapture {
             if self.rotation != DXGI_MODE_ROTATION_IDENTITY {
                 *out = rotate_bgra(out, w, h, self.rotation);
             }
+            // El cursor del sistema no va en la textura de DXGI: se compone
+            // encima si se pide y el escritorio no está girado (la rotación
+            // desplaza el cursor y se deja para un corte posterior).
+            if self.cursor && self.rotation == DXGI_MODE_ROTATION_IDENTITY {
+                unsafe { draw_cursor_on_buffer(out, w, h, self.desktop_origin) };
+            }
             let delivered = match self.rotation.0 {
                 2 | 4 => (h, w),
                 _ => (w, h),
@@ -930,6 +946,102 @@ fn rotate_bgra(src: &[u8], width: u32, height: u32, rotation: DXGI_MODE_ROTATION
     }
 }
 
+/// Dibuja el cursor del sistema encima de `out` (BGRA, arriba abajo,
+/// `width × height` píxeles de 4 bytes), en coordenadas locales de la
+/// captura. `origin` es el origen del monitor en el escritorio. Si el cursor
+/// no está visible o no se puede leer, no se dibuja nada.
+unsafe fn draw_cursor_on_buffer(out: &mut [u8], width: u32, height: u32, origin: (i32, i32)) {
+    let mut info = CURSORINFO {
+        cbSize: size_of::<CURSORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: estructura local con `cbSize` relleno.
+    if unsafe { GetCursorInfo(&mut info) }.is_err()
+        || info.flags.0 & CURSOR_SHOWING.0 == 0
+    {
+        return;
+    }
+    let mut icon = ICONINFO::default();
+    // SAFETY: cursor del sistema; `icon` es local y sus mapas de bits se
+    // liberan al final de esta función.
+    if unsafe { GetIconInfo(HICON(info.hCursor.0), &mut icon) }.is_err() {
+        return;
+    }
+    let hotspot = (icon.xHotspot as i32, icon.yHotspot as i32);
+    let cursor_x = info.ptScreenPos.x - origin.0 - hotspot.0;
+    let cursor_y = info.ptScreenPos.y - origin.1 - hotspot.1;
+
+    // SAFETY: `mem_dc` es un DC de memoria creado y destruido aquí.
+    let mem_dc = unsafe { CreateCompatibleDC(None) };
+    if mem_dc.is_invalid() {
+        unsafe { release_icon_bitmaps(&icon) };
+        return;
+    }
+    let bmi = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: width as i32,
+            biHeight: -(height as i32), // top-down, igual que `out`
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            biSizeImage: 0,
+            biXPelsPerMeter: 0,
+            biYPelsPerMeter: 0,
+            biClrUsed: 0,
+            biClrImportant: 0,
+        },
+        bmiColors: [RGBQUAD::default(); 1],
+    };
+    let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
+    // SAFETY: `bmi` describe un DIB 32bpp BGRA top-down; `bits` recibe el
+    // puntero a la memoria asignada por `CreateDIBSection`.
+    let dib_result = unsafe {
+        CreateDIBSection(None, &bmi, DIB_RGB_COLORS, &mut bits, None, 0)
+    };
+    let Ok(dib) = dib_result else {
+        let _ = unsafe { DeleteDC(mem_dc) };
+        unsafe { release_icon_bitmaps(&icon) };
+        return;
+    };
+    let old = unsafe { SelectObject(mem_dc, HGDIOBJ(dib.0)) };
+    let len = (width as usize) * (height as usize) * 4;
+    // Copia el frame al bitmap, dibuja el cursor y copia el resultado de
+    // vuelta a `out`.
+    unsafe { std::ptr::copy_nonoverlapping(out.as_ptr(), bits as *mut u8, len) };
+    // SAFETY: `mem_dc` tiene seleccionado el DIB de 32bpp; `DrawIconEx`
+    // compone el cursor con su máscara de alpha.
+    let _ = unsafe {
+        DrawIconEx(
+            mem_dc,
+            cursor_x,
+            cursor_y,
+            HICON(info.hCursor.0),
+            0,
+            0,
+            0,
+            None,
+            DI_NORMAL,
+        )
+    };
+    unsafe { std::ptr::copy_nonoverlapping(bits as *mut u8, out.as_mut_ptr(), len) };
+    // SAFETY: equilibra los objetos GDI creados/seleccionados aquí.
+    unsafe { SelectObject(mem_dc, old) };
+    let _ = unsafe { DeleteObject(HGDIOBJ(dib.0)) };
+    let _ = unsafe { DeleteDC(mem_dc) };
+    unsafe { release_icon_bitmaps(&icon) };
+}
+
+/// Libera los mapas de bits que `GetIconInfo` duplicó del cursor del sistema.
+unsafe fn release_icon_bitmaps(icon: &ICONINFO) {
+    if !icon.hbmColor.is_invalid() {
+        let _ = unsafe { DeleteObject(HGDIOBJ(icon.hbmColor.0)) };
+    }
+    if !icon.hbmMask.is_invalid() {
+        let _ = unsafe { DeleteObject(HGDIOBJ(icon.hbmMask.0)) };
+    }
+}
+
 // ---------- Selección de backend ----------
 
 enum Backend {
@@ -973,9 +1085,10 @@ fn select_backend(shared: &Shared) -> Backend {
             }
             Err(error) => log::info!("WGC no disponible: {error}"),
         }
-        // DXGI no dibuja el cursor; cuando se pide, GDI lo compone.
-        if !shared.cursor && matches!(&shared.source, Source::Display { .. }) {
-            match DxgiCapture::new(&shared.source) {
+        // DXGI compone el cursor del sistema si se pidió; cuando no se pide,
+        // GDI lo dibuja.
+        if matches!(&shared.source, Source::Display { .. }) {
+            match DxgiCapture::new(&shared.source, shared.cursor) {
                 Ok(capture) => {
                     log::info!("Captura con DXGI Desktop Duplication");
                     return Backend::Dxgi(capture);
@@ -1455,7 +1568,7 @@ mod tests {
             width: monitor.width,
             height: monitor.height,
         };
-        let mut capture = DxgiCapture::new(&source).expect("duplicación DXGI");
+        let mut capture = DxgiCapture::new(&source, false).expect("duplicación DXGI");
         let mut out = Vec::new();
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline {
