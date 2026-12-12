@@ -646,13 +646,8 @@ impl Renderer {
                     });
                 }
                 QuadSource::Bgra(frame) => {
-                    // Textura GPU compartida (WGC): usar directamente sin
-                    // subir los píxeles de la CPU. Si no hay, subir como de
-                    // costumbre.
-                    let texture = if let Some(gpu) = frame.gpu_texture() {
-                        texture_ref(&self.gpu.device, gpu)?
-                    } else {
-                        upload_bgra(&self.gpu.device, frame)?
+                    let Some(texture) = upload_bgra(&self.gpu.device, frame) else {
+                        continue;
                     };
                     self.batch_sources.push(texture.texture.clone());
                     prepared.push(Prepared {

@@ -23,23 +23,21 @@ use windows::Graphics::SizeInt32;
 use windows::core::{BOOL, IInspectable, Interface, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, RECT, TRUE};
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_BIND_SHADER_RESOURCE, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_TEXTURE2D_DESC,
-    D3D11_USAGE_DEFAULT, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D,
+    D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_TEXTURE2D_DESC, ID3D11Device, ID3D11DeviceContext,
+    ID3D11Texture2D,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
-    DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_MODE_ROTATION, DXGI_MODE_ROTATION_IDENTITY,
-    DXGI_SAMPLE_DESC,
+    DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_MODE_ROTATION_IDENTITY,
 };
 use windows::Win32::Graphics::Dxgi::{
     DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO, IDXGIDevice,
     IDXGIOutput1, IDXGIOutputDuplication, IDXGIResource,
 };
 use windows::Win32::Graphics::Gdi::{
-    BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject,
-    EnumDisplayDevicesW, EnumDisplayMonitors, EnumDisplaySettingsW, GetDC, GetDIBits,
-    GetMonitorInfoW, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CAPTUREBLT,
-    DEVMODEW, DIB_RGB_COLORS, DISPLAY_DEVICEW, ENUM_CURRENT_SETTINGS, HDC, HGDIOBJ, HMONITOR,
-    MONITORINFO, MONITORINFOEXW, RGBQUAD, ROP_CODE, SRCCOPY,
+    BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, EnumDisplayDevicesW,
+    EnumDisplayMonitors, EnumDisplaySettingsW, GetDC, GetDIBits, GetMonitorInfoW, ReleaseDC, SelectObject, BITMAPINFO,
+    BITMAPINFOHEADER, BI_RGB, CAPTUREBLT, DEVMODEW, DIB_RGB_COLORS, DISPLAY_DEVICEW, ENUM_CURRENT_SETTINGS, HDC,
+    HGDIOBJ, HMONITOR, MONITORINFO, MONITORINFOEXW, ROP_CODE, SRCCOPY,
 };
 use windows::Win32::System::WinRT::Direct3D11::{
     CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess,
@@ -346,10 +344,6 @@ pub fn notification_center_pids() -> Vec<i32> {
 struct Shared {
     source: Source,
     cursor: bool,
-    /// Handle de la ventana de Midulive para excluirla de la captura (WGC).
-    /// `None` si no se conoce aún.
-    #[allow(dead_code)]
-    exclude_hwnd: Option<isize>,
     /// Intervalo mínimo entre frames, en microsegundos.
     interval_us: AtomicU64,
     pool: BufferPool,
@@ -429,7 +423,6 @@ impl ScreenStream {
         let shared = Arc::new(Shared {
             source,
             cursor: matches!(target, StreamTarget::Display { cursor: true, .. }),
-            exclude_hwnd: None,
             interval_us: AtomicU64::new(interval_us.max(1_000)),
             pool: BufferPool::new(out.0, out.1, options.pixel_format, ColorMatrix::Bt709)?,
             canvas: out,
@@ -508,6 +501,8 @@ const WGC_CLOSED: u32 = 24;
 const DXGI_ACQUIRE: u32 = 30;
 /// DXGI: el escritorio cambió (bloqueo, modo, UAC); hay que recrear.
 const DXGI_ACCESS_LOST: u32 = 31;
+/// DXGI: la pantalla está girada y esta ruta no la rota.
+const DXGI_ROTATED: u32 = 32;
 
 /// Una captura WGC en marcha, siempre en el hilo que la creó: las interfaces
 /// COM y el pool libre de hilos no cruzan de hilo.
@@ -528,22 +523,12 @@ struct WgcCapture {
     /// El manejador tiene que seguir vivo mientras dure la sesión.
     _closed_handler: TypedEventHandler<GraphicsCaptureItem, IInspectable>,
     size: SizeInt32,
-    /// Tamaño del canvas de destino (para la textura interna compartida).
-    canvas: (u32, u32),
-    /// Handle de la ventana de Midulive para excluirla de la captura WGC.
-    /// `None` si no se conoce aún.
-    #[allow(dead_code)]
-    exclude_hwnd: Option<isize>,
-    /// Textura GPU compartida reutilizada: WGC copia cada frame a ella con
-    /// `CopyResource` y la composición la usa directamente (sin readback a CPU).
-    gpu_texture: Option<ID3D11Texture2D>,
-    /// Textura de lectura de respaldo (STAGING) si `CopyResource` no puede
-    /// usarse (tamaños distintos).
+    /// Textura de lectura reutilizada mientras el tamaño no cambie.
     staging: Option<(ID3D11Texture2D, u32, u32)>,
 }
 
 impl WgcCapture {
-    fn new(source: &Source, cursor: bool, canvas: (u32, u32), exclude_hwnd: Option<isize>) -> Result<Self, String> {
+    fn new(source: &Source, cursor: bool) -> Result<Self, String> {
         let supported = GraphicsCaptureSession::IsSupported().map_err(|error| error.to_string())?;
         if !supported {
             return Err("Windows.Graphics.Capture no está disponible".into());
@@ -587,16 +572,6 @@ impl WgcCapture {
             Source::Window { hwnd } => Some(HWND(*hwnd as *mut _)),
             _ => None,
         };
-
-        // Textura GPU interna compartida: WGC copia cada frame a ella con
-        // CopyResource y la composición la usa directamente (sin readback a CPU).
-        let gpu_texture = create_shared_texture(
-            &device,
-            canvas.0,
-            canvas.1,
-            DXGI_FORMAT_B8G8R8A8_UNORM,
-        );
-
         Ok(Self {
             device,
             context,
@@ -608,27 +583,9 @@ impl WgcCapture {
             window,
             _closed_handler: handler,
             size,
-            canvas,
-            exclude_hwnd,
-            gpu_texture,
             staging: None,
         })
     }
-
-    /// La textura GPU compartida, si se puede crear.
-    #[allow(dead_code)]
-    fn gpu_texture(&self) -> Option<&ID3D11Texture2D> {
-        self.gpu_texture.as_ref()
-    }
-
-    /// Excluye la ventana de Midulive de la captura WGC (evita bucle de
-    /// retroalimentación al capturar la pantalla completa).
-    ///
-    /// `SetExcludeFromCapture` está en `IGraphicsCaptureItemInterop2`, que
-    /// aún no está en windows-0.62. Se añade la llamada FFI cuando se disponga
-    /// de la interfaz.
-    #[allow(dead_code)]
-    fn apply_exclude_hwnd(&self) {}
 
     /// La ventana o pantalla de origen se cerró. El evento puede llegar tarde
     /// (o no llegar si el hilo no bombea mensajes), así que la ventana se
@@ -649,12 +606,7 @@ impl WgcCapture {
     /// republica el último para no romper el ritmo). El frame se cierra
     /// siempre: el pool sólo tiene dos y no entregaría más si se quedaran
     /// retenidos.
-    ///
-    /// Cuando hay textura GPU compartida, copia la superficie de WinRT a la
-    /// textura interna con `CopyResource` (GPU→GPU, sin readback a CPU) y
-    /// devuelve `CapturedFrame::Gpu`. Si los tamaños no coinciden o no hay
-    /// textura interna, cae a la lectura por CPU (`CapturedFrame::Cpu`).
-    fn capture(&mut self, out: &mut Vec<u8>) -> Result<Option<CapturedFrame>, u32> {
+    fn capture(&mut self, out: &mut Vec<u8>) -> Result<Option<(u32, u32)>, u32> {
         // Algunos eventos de WinRT (el cierre del ítem, entre ellos) llegan
         // como mensajes de este hilo. Este hilo no tiene ventanas propias, así
         // que vaciar la cola no roba mensajes de nadie.
@@ -683,33 +635,6 @@ impl WgcCapture {
                 self.staging = None;
                 return Ok(None);
             }
-            // Intenta textura compartida (GPU→GPU, sin readback a CPU).
-            if let Some(gpu) = &self.gpu_texture
-                && size.Width as u32 == self.canvas.0
-                && size.Height as u32 == self.canvas.1
-            {
-                let surface = frame
-                    .Surface()
-                    .and_then(|surface| surface.cast::<IDirect3DDxgiInterfaceAccess>())
-                    .and_then(|access| {
-                        // SAFETY: la superficie envuelve una textura de nuestro
-                        // dispositivo; la interfaz pedida es `ID3D11Texture2D`.
-                        unsafe { access.GetInterface::<ID3D11Texture2D>() }
-                    })
-                    .map_err(|_| CAPTURE_SURFACE)?;
-                // SAFETY: la superficie y la textura interna tienen el mismo
-                // tamaño y formato; `CopyResource` es GPU→GPU y no implica CPU.
-                unsafe {
-                    self.context.CopyResource(&surface, gpu);
-                }
-                let _ = frame.Close();
-                return Ok(Some(CapturedFrame::Gpu(
-                    gpu.clone(),
-                    self.canvas.0,
-                    self.canvas.1,
-                )));
-            }
-            // Respaldo: leer a CPU mediante textura de staging.
             let texture = frame
                 .Surface()
                 .and_then(|surface| surface.cast::<IDirect3DDxgiInterfaceAccess>())
@@ -720,11 +645,7 @@ impl WgcCapture {
                 })
                 .map_err(|_| CAPTURE_SURFACE)?;
             read_bgra_texture(&self.device, &self.context, &mut self.staging, &texture, out)?;
-            Ok(Some(CapturedFrame::Cpu(
-                std::mem::take(out),
-                size.Width as u32,
-                size.Height as u32,
-            )))
+            Ok(Some((size.Width as u32, size.Height as u32)))
         })();
         let _ = frame.Close();
         result
@@ -736,36 +657,6 @@ impl Drop for WgcCapture {
         let _ = self._session.Close();
         let _ = self.pool.Close();
     }
-}
-
-/// Crea una textura GPU compartida (DEFAULT, SHADER_RESOURCE) que WGC rellena
-/// con `CopyResource` cada frame, evitando el readback a CPU.
-fn create_shared_texture(
-    device: &ID3D11Device,
-    width: u32,
-    height: u32,
-    format: DXGI_FORMAT,
-) -> Option<ID3D11Texture2D> {
-    let desc = D3D11_TEXTURE2D_DESC {
-        Width: width,
-        Height: height,
-        MipLevels: 1,
-        ArraySize: 1,
-        Format: format,
-        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
-        Usage: D3D11_USAGE_DEFAULT,
-        BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
-        CPUAccessFlags: 0,
-        MiscFlags: 0,
-    };
-    let mut texture = None;
-    // SAFETY: el descriptor es válido y la salida apunta a un local.
-    unsafe {
-        device
-            .CreateTexture2D(&desc, None, Some(&mut texture as *mut _))
-            .ok()?;
-    }
-    texture
 }
 
 /// Vacía la cola de mensajes del hilo actual. WinRT puede entregar eventos
@@ -860,12 +751,6 @@ struct DxgiCapture {
     output: IDXGIOutput1,
     duplication: Option<IDXGIOutputDuplication>,
     size: (u32, u32),
-    /// Rotación del escritorio respecto al sistema de coordenadas de captura.
-    rotation: DXGI_MODE_ROTATION,
-    /// Coordenadas del monitor en el escritorio (origen de la captura).
-    desktop_origin: (i32, i32),
-    /// Si se pide el cursor del sistema, se compone encima del frame.
-    cursor: bool,
     staging: Option<(ID3D11Texture2D, u32, u32)>,
 }
 
@@ -877,7 +762,7 @@ enum Acquired {
 }
 
 impl DxgiCapture {
-    fn new(source: &Source, cursor: bool) -> Result<Self, String> {
+    fn new(source: &Source) -> Result<Self, String> {
         let Source::Display { handle, .. } = source else {
             return Err("DXGI sólo captura pantallas".into());
         };
@@ -888,7 +773,6 @@ impl DxgiCapture {
         // consulta con un índice acotado.
         let adapter = unsafe { dxgi.GetAdapter() }.map_err(|error| error.to_string())?;
         let mut output = None;
-        let mut desktop_origin = (0, 0);
         for index in 0..16 {
             // SAFETY: `EnumOutputs` devuelve error al pasar del último.
             let Ok(candidate) = (unsafe { adapter.EnumOutputs(index) }) else {
@@ -900,8 +784,6 @@ impl DxgiCapture {
             };
             if desc.AttachedToDesktop.as_bool() && desc.Monitor.0 as isize == *handle {
                 output = Some(candidate);
-                // SAFETY: `DesktopCoordinates` es un `RECT` válido del descriptor.
-                desktop_origin = (desc.DesktopCoordinates.left, desc.DesktopCoordinates.top);
                 break;
             }
         }
@@ -914,9 +796,6 @@ impl DxgiCapture {
             output,
             duplication: None,
             size: (0, 0),
-            rotation: DXGI_MODE_ROTATION_IDENTITY,
-            desktop_origin,
-            cursor,
             staging: None,
         };
         capture.reacquire().map_err(|_| {
@@ -936,14 +815,13 @@ impl DxgiCapture {
             unsafe { self.output.DuplicateOutput(&self.device) }.map_err(|_| DXGI_ACCESS_LOST)?;
         // SAFETY: la duplicación es válida; el descriptor se copia a un local.
         let desc = unsafe { duplication.GetDesc() };
+        if desc.Rotation != DXGI_MODE_ROTATION_IDENTITY {
+            return Err(DXGI_ROTATED);
+        }
         if desc.ModeDesc.Width < 2 || desc.ModeDesc.Height < 2 {
             return Err(DXGI_ACQUIRE);
         }
         self.size = (desc.ModeDesc.Width, desc.ModeDesc.Height);
-        // Guarda la rotación del escritorio: el lector rota los píxeles al
-        // entregar el frame, así que DXGI sirve incluso si el escritorio está
-        // girado 90, 180 o 270 grados.
-        self.rotation = desc.Rotation;
         self.staging = None;
         self.duplication = Some(duplication);
         Ok(())
@@ -983,172 +861,11 @@ impl DxgiCapture {
         let result = (|| {
             let texture: ID3D11Texture2D = resource.cast().map_err(|_| DXGI_ACQUIRE)?;
             read_bgra_texture(&self.device, &self.context, &mut self.staging, &texture, out)?;
-            // Rota los píxeles si el escritorio está girado: DXGI entrega el
-            // frame en coordenadas del adaptador, no en las de pantalla.
-            let (w, h) = self.size;
-            if self.rotation != DXGI_MODE_ROTATION_IDENTITY {
-                *out = rotate_bgra(out, w, h, self.rotation);
-            }
-            // El cursor del sistema no va en la textura de DXGI: se compone
-            // encima si se pide y el escritorio no está girado (la rotación
-            // desplaza el cursor y se deja para un corte posterior).
-            if self.cursor && self.rotation == DXGI_MODE_ROTATION_IDENTITY {
-                unsafe { draw_cursor_on_buffer(out, w, h, self.desktop_origin) };
-            }
-            let delivered = match self.rotation.0 {
-                2 | 4 => (h, w),
-                _ => (w, h),
-            };
-            Ok(Some(delivered))
+            Ok(Some(self.size))
         })();
         // SAFETY: el frame se suelta después de copiarlo y antes de pedir otro.
         let _ = unsafe { duplication.ReleaseFrame() };
         result
-    }
-}
-
-/// Rota los píxeles BGRA de `src` (fila principal, arriba abajo, `width ×
-/// height` píxeles de 4 bytes) según `rotation` y devuelve el resultado en
-/// un nuevo búfer. Para rotaciones de 90 y 270 grados el tamaño se invierte.
-fn rotate_bgra(src: &[u8], width: u32, height: u32, rotation: DXGI_MODE_ROTATION) -> Vec<u8> {
-    if rotation == DXGI_MODE_ROTATION_IDENTITY {
-        return src.to_vec();
-    }
-    let (w, h) = (width as usize, height as usize);
-    match rotation.0 {
-        3 => {
-            // ROTATE180: mismo tamaño, cada píxel va a (w-1-x, h-1-y).
-            let mut out = vec![0u8; src.len()];
-            for y in 0..h {
-                for x in 0..w {
-                    let si = (y * w + x) * 4;
-                    let di = ((h - 1 - y) * w + (w - 1 - x)) * 4;
-                    out[di..di + 4].copy_from_slice(&src[si..si + 4]);
-                }
-            }
-            out
-        }
-        2 => {
-            // ROTATE90: tamaño (h × w): (x, y) → (y, w-1-x).
-            let mut out = vec![0u8; w * h * 4];
-            for y in 0..h {
-                for x in 0..w {
-                    let si = (y * w + x) * 4;
-                    let di = ((w - 1 - x) * h + y) * 4;
-                    out[di..di + 4].copy_from_slice(&src[si..si + 4]);
-                }
-            }
-            out
-        }
-        4 => {
-            // ROTATE270: tamaño (h × w): (x, y) → (h-1-y, x).
-            let mut out = vec![0u8; w * h * 4];
-            for y in 0..h {
-                for x in 0..w {
-                    let si = (y * w + x) * 4;
-                    let di = (x * h + (h - 1 - y)) * 4;
-                    out[di..di + 4].copy_from_slice(&src[si..si + 4]);
-                }
-            }
-            out
-        }
-        _ => src.to_vec(),
-    }
-}
-
-/// Dibuja el cursor del sistema encima de `out` (BGRA, arriba abajo,
-/// `width × height` píxeles de 4 bytes), en coordenadas locales de la
-/// captura. `origin` es el origen del monitor en el escritorio. Si el cursor
-/// no está visible o no se puede leer, no se dibuja nada.
-unsafe fn draw_cursor_on_buffer(out: &mut [u8], width: u32, height: u32, origin: (i32, i32)) {
-    let mut info = CURSORINFO {
-        cbSize: size_of::<CURSORINFO>() as u32,
-        ..Default::default()
-    };
-    // SAFETY: estructura local con `cbSize` relleno.
-    if unsafe { GetCursorInfo(&mut info) }.is_err()
-        || info.flags.0 & CURSOR_SHOWING.0 == 0
-    {
-        return;
-    }
-    let mut icon = ICONINFO::default();
-    // SAFETY: cursor del sistema; `icon` es local y sus mapas de bits se
-    // liberan al final de esta función.
-    if unsafe { GetIconInfo(HICON(info.hCursor.0), &mut icon) }.is_err() {
-        return;
-    }
-    let hotspot = (icon.xHotspot as i32, icon.yHotspot as i32);
-    let cursor_x = info.ptScreenPos.x - origin.0 - hotspot.0;
-    let cursor_y = info.ptScreenPos.y - origin.1 - hotspot.1;
-
-    // SAFETY: `mem_dc` es un DC de memoria creado y destruido aquí.
-    let mem_dc = unsafe { CreateCompatibleDC(None) };
-    if mem_dc.is_invalid() {
-        unsafe { release_icon_bitmaps(&icon) };
-        return;
-    }
-    let bmi = BITMAPINFO {
-        bmiHeader: BITMAPINFOHEADER {
-            biSize: size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: width as i32,
-            biHeight: -(height as i32), // top-down, igual que `out`
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB.0,
-            biSizeImage: 0,
-            biXPelsPerMeter: 0,
-            biYPelsPerMeter: 0,
-            biClrUsed: 0,
-            biClrImportant: 0,
-        },
-        bmiColors: [RGBQUAD::default(); 1],
-    };
-    let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
-    // SAFETY: `bmi` describe un DIB 32bpp BGRA top-down; `bits` recibe el
-    // puntero a la memoria asignada por `CreateDIBSection`.
-    let dib_result = unsafe {
-        CreateDIBSection(None, &bmi, DIB_RGB_COLORS, &mut bits, None, 0)
-    };
-    let Ok(dib) = dib_result else {
-        let _ = unsafe { DeleteDC(mem_dc) };
-        unsafe { release_icon_bitmaps(&icon) };
-        return;
-    };
-    let old = unsafe { SelectObject(mem_dc, HGDIOBJ(dib.0)) };
-    let len = (width as usize) * (height as usize) * 4;
-    // Copia el frame al bitmap, dibuja el cursor y copia el resultado de
-    // vuelta a `out`.
-    unsafe { std::ptr::copy_nonoverlapping(out.as_ptr(), bits as *mut u8, len) };
-    // SAFETY: `mem_dc` tiene seleccionado el DIB de 32bpp; `DrawIconEx`
-    // compone el cursor con su máscara de alpha.
-    let _ = unsafe {
-        DrawIconEx(
-            mem_dc,
-            cursor_x,
-            cursor_y,
-            HICON(info.hCursor.0),
-            0,
-            0,
-            0,
-            None,
-            DI_NORMAL,
-        )
-    };
-    unsafe { std::ptr::copy_nonoverlapping(bits as *mut u8, out.as_mut_ptr(), len) };
-    // SAFETY: equilibra los objetos GDI creados/seleccionados aquí.
-    unsafe { SelectObject(mem_dc, old) };
-    let _ = unsafe { DeleteObject(HGDIOBJ(dib.0)) };
-    let _ = unsafe { DeleteDC(mem_dc) };
-    unsafe { release_icon_bitmaps(&icon) };
-}
-
-/// Libera los mapas de bits que `GetIconInfo` duplicó del cursor del sistema.
-unsafe fn release_icon_bitmaps(icon: &ICONINFO) {
-    if !icon.hbmColor.is_invalid() {
-        let _ = unsafe { DeleteObject(HGDIOBJ(icon.hbmColor.0)) };
-    }
-    if !icon.hbmMask.is_invalid() {
-        let _ = unsafe { DeleteObject(HGDIOBJ(icon.hbmMask.0)) };
     }
 }
 
@@ -1163,22 +880,12 @@ enum Backend {
     },
 }
 
-/// Resultado de capturar un frame: datos de CPU (GDI/DXGI) o textura GPU
-/// compartida (WGC).
-enum CapturedFrame {
-    Cpu(Vec<u8>, u32, u32),
-    Gpu(ID3D11Texture2D, u32, u32),
-}
-
 impl Backend {
-    fn capture(&mut self, shared: &Shared, out: &mut Vec<u8>) -> Result<Option<CapturedFrame>, u32> {
+    fn capture(&mut self, shared: &Shared, out: &mut Vec<u8>) -> Result<Option<(u32, u32)>, u32> {
         match self {
             Self::Wgc(capture) => capture.capture(out),
-            Self::Dxgi(capture) => capture
-                .capture(out)
-                .map(|o| o.map(|(w, h)| CapturedFrame::Cpu(std::mem::take(out), w, h))),
-            Self::Gdi { .. } => capture_frame(shared, out)
-                .map(|(w, h)| Some(CapturedFrame::Cpu(std::mem::take(out), w, h))),
+            Self::Dxgi(capture) => capture.capture(out),
+            Self::Gdi { .. } => capture_frame(shared, out).map(Some),
         }
     }
 
@@ -1198,18 +905,16 @@ impl Backend {
 /// GDI como última reserva.
 fn select_backend(shared: &Shared) -> Backend {
     if !matches!(&shared.source, Source::AudioOnly) {
-        match WgcCapture::new(&shared.source, shared.cursor, shared.canvas, shared.exclude_hwnd) {
+        match WgcCapture::new(&shared.source, shared.cursor) {
             Ok(capture) => {
-                capture.apply_exclude_hwnd();
                 log::info!("Captura con Windows.Graphics.Capture");
                 return Backend::Wgc(capture);
             }
             Err(error) => log::info!("WGC no disponible: {error}"),
         }
-        // DXGI compone el cursor del sistema si se pidió; cuando no se pide,
-        // GDI lo dibuja.
-        if matches!(&shared.source, Source::Display { .. }) {
-            match DxgiCapture::new(&shared.source, shared.cursor) {
+        // DXGI no dibuja el cursor; cuando se pide, GDI lo compone.
+        if !shared.cursor && matches!(&shared.source, Source::Display { .. }) {
+            match DxgiCapture::new(&shared.source) {
                 Ok(capture) => {
                     log::info!("Captura con DXGI Desktop Duplication");
                     return Backend::Dxgi(capture);
@@ -1250,28 +955,15 @@ fn spawn_capture(
             }
             let started = Instant::now();
             let result = backend.capture(&shared, &mut scratch);
-            let (publish_now, cpu_data) = match result {
-                Ok(Some(CapturedFrame::Cpu(data, w, h))) => {
+            let publish_now = match result {
+                Ok(Some(size)) => {
                     failures = 0;
-                    captured = Some((w, h));
-                    (true, Some(data))
-                }
-                Ok(Some(CapturedFrame::Gpu(texture, w, h))) => {
-                    // Textura GPU compartida (WGC): no hay readback a CPU ni
-                    // subida por frame. Se crea un PixelBuffer del pool con la
-                    // textura ya en la GPU; la composición la usa directamente.
-                    failures = 0;
-                    captured = Some((w, h));
-                    if let Some(buffer) = shared.pool.next_mut() {
-                        let mut frame = buffer.into_shared();
-                        frame.set_gpu_texture(texture);
-                        handler.video(frame, Instant::now());
-                    }
-                    (true, None)
+                    captured = Some(size);
+                    true
                 }
                 // Sin frame nuevo: se republica el último; si aún no hay
                 // ninguno, se espera al siguiente intervalo.
-                Ok(None) => (false, None),
+                Ok(None) => captured.is_some(),
                 Err(code) => {
                     failures += 1;
                     log::warn!("Captura fallida ({code}), intento {failures}");
@@ -1280,15 +972,14 @@ fn spawn_capture(
                             Some(StopReason::System(i64::from(code)));
                         break;
                     }
-                    (false, None)
+                    false
                 }
             };
             if publish_now
                 && let Some((src_w, src_h)) = captured
                 && let Some(buffer) = shared.pool.next_mut()
             {
-                let source = cpu_data.as_deref().unwrap_or(&scratch);
-                let frame = publish(&shared, source, (src_w, src_h), buffer);
+                let frame = publish(&shared, &scratch, (src_w, src_h), buffer);
                 handler.video(frame, Instant::now());
             }
             let interval = Duration::from_micros(shared.interval_us.load(Ordering::Relaxed));
@@ -1672,24 +1363,15 @@ mod tests {
             width: monitor.width,
             height: monitor.height,
         };
-        let mut capture = WgcCapture::new(&source, false, (monitor.width, monitor.height), None)
-            .expect("sesión WGC");
+        let mut capture = WgcCapture::new(&source, false).expect("sesión WGC");
         let mut out = Vec::new();
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline {
-            if let Ok(Some(captured)) = capture.capture(&mut out) {
-                match captured {
-                    CapturedFrame::Gpu(_, width, height) => {
-                        assert!(width >= 2 && height >= 2);
-                        return;
-                    }
-                    CapturedFrame::Cpu(data, width, height) => {
-                        assert!(width >= 2 && height >= 2);
-                        assert_eq!(data.len(), width as usize * height as usize * 4);
-                        assert!(data.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 255));
-                        return;
-                    }
-                }
+            if let Ok(Some((width, height))) = capture.capture(&mut out) {
+                assert!(width >= 2 && height >= 2);
+                assert_eq!(out.len(), width as usize * height as usize * 4);
+                assert!(out.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 255));
+                return;
             }
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -1712,7 +1394,7 @@ mod tests {
             width: monitor.width,
             height: monitor.height,
         };
-        let mut capture = DxgiCapture::new(&source, false).expect("duplicación DXGI");
+        let mut capture = DxgiCapture::new(&source).expect("duplicación DXGI");
         let mut out = Vec::new();
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline {
@@ -1783,18 +1465,14 @@ mod tests {
         });
         let hwnd = rx.recv().expect("HWND de la ventana");
         let source = Source::Window { hwnd };
-        let mut capture =
-            WgcCapture::new(&source, false, (320, 240), None).expect("sesión WGC de la ventana");
+        let mut capture = WgcCapture::new(&source, false).expect("sesión WGC de la ventana");
         let mut out = Vec::new();
         // Primero un frame real: si la sesión nunca llega a capturar, el
         // evento de cierre no dice nada de nuestro código.
         let deadline = Instant::now() + Duration::from_secs(5);
         let mut got_frame = false;
         while Instant::now() < deadline && !got_frame {
-            got_frame = matches!(
-                capture.capture(&mut out),
-                Ok(Some(CapturedFrame::Gpu(..))) | Ok(Some(CapturedFrame::Cpu(..)))
-            );
+            got_frame = matches!(capture.capture(&mut out), Ok(Some(_)));
             std::thread::sleep(Duration::from_millis(10));
         }
         assert!(got_frame, "WGC no capturó la ventana de prueba");
