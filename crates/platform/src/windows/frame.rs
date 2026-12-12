@@ -259,11 +259,16 @@ impl PixelBufferMut {
         Some(WriteLock { storage: Arc::get_mut(&mut self.0)? })
     }
 
-    /// Dibuja `image` en la esquina superior izquierda con mezcla «source-over».
-    /// Sin dibujo de imágenes en este paso de la fase 1: el tipo `Image` todavía
-    /// no tiene valores, así que nunca hay nada que pintar.
-    pub fn draw_image(&mut self, _image: &super::draw::Image) -> bool {
-        false
+    /// Dibuja `image` cubriendo todo el buffer (BGRA premultiplicado en sRGB),
+    /// copiando sus píxeles tal cual (sin mezclar con lo que hubiera, como el
+    /// blend `Copy` de CoreGraphics). Sólo con buffers `Bgra8`.
+    pub fn draw_image(&mut self, image: &super::draw::Image) -> bool {
+        if self.0.format != PixelFormat::Bgra8 {
+            return false;
+        }
+        let Some(mut lock) = self.lock() else { return false };
+        let Some(plane) = lock.plane_mut(0) else { return false };
+        image.blit(plane.data, plane.stride, plane.width, plane.height)
     }
 
     /// El buffer, ya escrito, para publicarlo.

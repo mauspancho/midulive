@@ -708,8 +708,8 @@ y por la captura WGC y el MFT de hardware (siguiente paso).
 1. Captura WGC (pantalla/ventana) con DXGI de reserva y frames respaldados por textura,
    para no subir cada frame de la CPU.
 2. MFT de hardware (NVENC/QSV/AMF) con su ruta asíncrona y HEVC.
-3. Imágenes por WIC para `load_image`/`image_size`: hecho (§19); el `--snapshot`
-   falta (necesita `draw::write_png`).
+3. Imágenes por WIC para `load_image`/`image_size`: hecho (§19). `draw::write_png`
+   ya escribe el `--snapshot` (§20).
 4. Audio WASAPI + AAC: hecho en la fase 2 (§17).
 5. Sustituir los textos y diagnósticos que aún nombran Metal/VideoToolbox en la UI de
    Windows (los del codificador, el compositor y el audio ya usan `platform::*_api()`).
@@ -889,8 +889,8 @@ La cámara y la lectura de archivos de vídeo ya están implementadas: ver §18.
 ## 19. Fase 3 (Windows: imágenes de archivo con WIC)
 
 Estado: **las fuentes de imagen del directo y `image_size` de la importación de OBS
-funcionan en Windows**. Es el primer corte de la fase 3; el texto y el rasterizado
-(como los avatares de las tarjetas de chat) siguen con el `draw` de reserva.
+funcionan en Windows**. El texto y el rasterizado llegaron en el corte siguiente
+(§20), con el que la fase 3 queda cerrada salvo la segmentación por fondo.
 
 ### Lo implementado
 
@@ -937,8 +937,80 @@ funcionan en Windows**. Es el primer corte de la fase 3; el texto y el rasteriza
 
 ### Lo que falta de la fase 3
 
-1. `draw` real en Windows (DirectWrite + Direct2D): fuentes, `TextLayout`, `Image`
-   y `Painter` para las tarjetas de chat, los avisos y `write_png` del `--snapshot`.
-2. Segmentación por fondo (`stub/segment.rs`), todavía stub.
-3. Regresiones en macOS: esta fase no toca el backend de macOS, pero no hay una
+1. Segmentación por fondo (`stub/segment.rs`), todavía stub.
+2. Regresiones en macOS: esta fase no toca el backend de macOS, pero no hay una
    máquina Apple para ejecutar sus tests.
+
+## 20. Fase 3 (Windows: dibujo real con DirectWrite y Direct2D)
+
+Estado: **el rasterizado de Windows ya no es el stub**. Fuentes del sistema,
+medición y dibujo de texto, lienzos en memoria con primitivas, imágenes y PNG del
+`--snapshot` funcionan con DirectWrite, Direct2D y WIC, con el mismo contrato que
+macOS (rectángulos con el origen abajo a la izquierda, píxeles de arriba abajo).
+
+### Lo implementado
+
+- `crates/platform/src/windows/draw.rs` (nuevo; sustituye al stub):
+  - `TextFont`/`LineFont` sobre `IDWriteTextFormat`: `Segoe UI` para `Default` y
+    `Rounded`, `Georgia` para `Serif` y `Consolas` para `Monospaced`, con los pesos
+    de `FontWeight` mapeados a `DWRITE_FONT_WEIGHT`. Cifras tabulares con
+    `DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES` y `SetTypography`.
+  - `TextLayout::new`/`line`: mide con `GetMetrics` y `GetOverhangMetrics` (la caja
+    incluye lo que sobresale del renglón, como en CoreText), sin partir renglones.
+  - `Painter`: `ID2D1Factory` (single-threaded) + `ID2D1RenderTarget` **software**
+    sobre un `IWICBitmap` `32bppPBGRA`; `BeginDraw` en `new` y `EndDraw` en
+    `into_image` (Direct2D sólo admite dibujar entre ambos).
+  - Primitivas: `fill_rounded_rect` (con el radio limitado a media caja),
+    `clip_rounded_rect` (capa con máscara geométrica, atada al `save`/`restore`
+    más cercano), `draw_text` (sombra detrás con el mismo layout), `draw_image`
+    (estirado, con sombra) e `into_image`.
+  - `CanvasFormat::LinearF16` se compone internamente en sRGB premultiplicado de
+    8 bits y se etiqueta como lineal 16 bits al salir; al copiarlo a un frame se
+    vuelve a convertir a sRGB, como hace CoreImage en macOS.
+  - `Image::decode` usa WIC (vía `imaging::decode_bytes`), `Bitmap::draw`/`row` y
+    `Bitmap::width`/`height` para las tarjetas de chat.
+  - `write_png`: frame BGRA o NV12 → `IWICBitmap` → codificador PNG de WIC. Con
+    esto el `--snapshot` del `--selftest` ya guarda el PNG en Windows.
+- `crates/platform/src/windows/frame.rs`: `PixelBufferMut::draw_image` real, que
+  copia la imagen BGRA estirada al plano (blend `Copy`, como CoreGraphics).
+
+### Decisiones
+
+- El render target es software sobre un bitmap de WIC y no un `HWND`/DXGI: el
+  motor rasteriza tarjetas y avatares fuera del hilo de composición y luego sube
+  el resultado como textura; así no hace falta ventana ni contexto de dispositivo.
+- `Painter` no es `Send`/`Sync` (`windows` 0.62 no implementa esas traits para las
+  interfaces COM): vive y muere en el hilo que lo crea. El `ComGuard` es el último
+  campo para que las interfaces se suelten antes que el apartamento.
+- La sombra **no** usa `FillOpacityMask`: Direct2D 1.0 sobre un bitmap de WIC la
+  rechaza con `D2DERR_WRONG_STATE`. En su lugar se tiñe la silueta de la imagen y
+  se dibuja en un disco de 9 muestras; el alfa de cada muestra se ajusta para que
+  las copias solapadas den el alfa pedido. El texto usa `DrawTextLayout` con un
+  pincel del color de la sombra.
+- `localeName = NULL` en `CreateTextFormat` devuelve `E_INVALIDARG` en Windows 11;
+  se pasa `GetUserDefaultLocaleName` (y una cadena vacía si falla) para que
+  DirectWrite elija la variante regional de la fuente.
+- Se mantiene el contrato y-up: `Painter::flip` convierte los rectángulos al
+  sistema de Direct2D, que tiene el origen arriba.
+
+### Verificado en esta máquina (Windows 11, MinGW)
+
+- `cargo check --workspace --all-targets`: limpio.
+- `cargo clippy -p midulive-platform --all-targets -- -D warnings`: limpio.
+- `cargo test --workspace`: **211 tests de la app** (9 ignorados) y **64 de
+  plataforma**, entre los nuevos:
+  - `every_design_resolves` y `text_rasterizes_to_its_extent`: las cuatro
+    tipografías y los pesos miden y rasterizan texto con alfa.
+  - `card_primitives_compose`: relleno redondeado, recorte por capa, imagen
+    estirada con sombra y `Bitmap::draw`/`row`.
+  - `linear_f16_roundtrips_to_srgb`: un lienzo `LinearF16` blanco sale como
+    `[65535; 4]` y se copia a un frame BGRA como `[255; 4]`.
+  - `write_png_of_bgra_and_nv12_roundtrips`: escribe un PNG de un frame BGRA y de
+    uno NV12 y lo vuelve a leer con WIC.
+- `--selftest --software --secs 2`: **exit 0**, MP4 con `avc1` y `mp4a`.
+
+### Lo que falta de la fase 3
+
+- Segmentación por fondo (`stub/segment.rs`), todavía stub.
+- Captura WGC, MFT de hardware y HEVC de la fase 1.
+- Validar regresiones en macOS: no hay máquina Apple disponible.

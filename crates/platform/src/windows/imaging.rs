@@ -12,7 +12,7 @@
 use windows::core::{IUnknown, PCWSTR};
 use windows::Win32::Foundation::GENERIC_READ;
 use windows::Win32::Graphics::Imaging::{
-    CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA, IWICBitmapDecoder, IWICBitmapFrameDecode,
+    CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA, IWICBitmapFrameDecode,
     IWICImagingFactory, WICBitmapDitherTypeNone, WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnDemand,
 };
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
@@ -25,7 +25,7 @@ fn wide(text: &str) -> Vec<u16> {
 
 /// Fábrica de WIC. El objeto es libre de hilos, pero COM se inicializa en el
 /// hilo llamante, como en el resto de la capa.
-fn factory() -> Result<IWICImagingFactory, i32> {
+pub(crate) fn factory() -> Result<IWICImagingFactory, i32> {
     // SAFETY: COM inicializado en este hilo; el CLSID es el documentado.
     unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None::<&IUnknown>, CLSCTX_INPROC_SERVER) }
         .map_err(|e| e.code().0)
@@ -40,7 +40,7 @@ pub(crate) struct Decoded {
 }
 
 /// Primer frame decodificable del archivo (si el códec existe).
-fn open_frame(path: &str, factory: &IWICImagingFactory) -> Option<(IWICBitmapDecoder, IWICBitmapFrameDecode)> {
+fn open_frame(path: &str, factory: &IWICImagingFactory) -> Option<IWICBitmapFrameDecode> {
     if path.is_empty() || !std::path::Path::new(path).is_file() {
         return None;
     }
@@ -51,14 +51,14 @@ fn open_frame(path: &str, factory: &IWICImagingFactory) -> Option<(IWICBitmapDec
             .ok()?;
     // SAFETY: decodificador válido; el frame 0 es el que dibuja el sistema.
     let frame = unsafe { decoder.GetFrame(0) }.ok()?;
-    Some((decoder, frame))
+    Some(frame)
 }
 
 /// Tamaño en píxeles de una imagen en disco.
 pub(crate) fn size_file(path: &str) -> Option<(usize, usize)> {
     let Ok(_guard) = com_init() else { return None };
     let factory = factory().ok()?;
-    let (_, frame) = open_frame(path, &factory)?;
+    let frame = open_frame(path, &factory)?;
     let (mut width, mut height) = (0u32, 0u32);
     // SAFETY: frame válido; punteros de salida locales.
     unsafe { frame.GetSize(&mut width, &mut height) }.ok()?;
@@ -66,18 +66,15 @@ pub(crate) fn size_file(path: &str) -> Option<(usize, usize)> {
     (width > 0 && height > 0 && width <= 16384 && height <= 16384).then_some((width, height))
 }
 
-/// Píxeles BGRA premultiplicados de la imagen en disco.
-pub(crate) fn decode_file(path: &str) -> Option<Decoded> {
-    let Ok(_guard) = com_init() else { return None };
-    let factory = factory().ok()?;
-    let (_, frame) = open_frame(path, &factory)?;
-    // El conversor entrega BGRA premultiplicado, el formato del compositor: con
-    // alfa opaca son los valores originales, con transparencia ya escalados.
+/// Convierte el frame del códec a BGRA premultiplicado, el formato del
+/// compositor: con alfa opaca son los valores originales, con transparencia ya
+/// escalados.
+fn decode_frame(factory: &IWICImagingFactory, frame: &IWICBitmapFrameDecode) -> Option<Decoded> {
     // SAFETY: fábrica válida.
     let converter = unsafe { factory.CreateFormatConverter() }.ok()?;
     // SAFETY: origen válido, GUID de formato constante y sin paleta (opcional).
     unsafe {
-        converter.Initialize(&frame, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom)
+        converter.Initialize(frame, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom)
     }
     .ok()?;
     let (mut width, mut height) = (0u32, 0u32);
@@ -93,6 +90,32 @@ pub(crate) fn decode_file(path: &str) -> Option<Decoded> {
     // pedido; WIC escribe sólo ahí y el `Vec` sigue vivo hasta el final.
     unsafe { converter.CopyPixels(std::ptr::null(), stride as u32, &mut pixels) }.ok()?;
     Some(Decoded { width, height, pixels })
+}
+
+/// Píxeles BGRA premultiplicados de la imagen en disco.
+pub(crate) fn decode_file(path: &str) -> Option<Decoded> {
+    let Ok(_guard) = com_init() else { return None };
+    let factory = factory().ok()?;
+    let frame = open_frame(path, &factory)?;
+    decode_frame(&factory, &frame)
+}
+
+/// Píxeles BGRA premultiplicados de la imagen en memoria (PNG, JPEG, WebP…).
+pub(crate) fn decode_bytes(bytes: &[u8]) -> Option<Decoded> {
+    if bytes.is_empty() {
+        return None;
+    }
+    let Ok(_guard) = com_init() else { return None };
+    let factory = factory().ok()?;
+    // SAFETY: fábrica válida; el stream copia los bytes al crearlo.
+    let stream = unsafe { factory.CreateStream() }.ok()?;
+    // SAFETY: `bytes` vive durante la llamada.
+    unsafe { stream.InitializeFromMemory(bytes) }.ok()?;
+    // SAFETY: stream válido y sin proveedor (puntero nulo permitido).
+    let decoder = unsafe { factory.CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand) }.ok()?;
+    // SAFETY: decodificador válido; el frame 0 es el que dibuja el sistema.
+    let frame = unsafe { decoder.GetFrame(0) }.ok()?;
+    decode_frame(&factory, &frame)
 }
 
 #[cfg(test)]

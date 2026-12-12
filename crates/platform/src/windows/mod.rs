@@ -21,7 +21,6 @@ mod com;
 mod imaging;
 mod mf;
 
-#[path = "../stub/draw.rs"]
 pub mod draw;
 #[path = "../stub/exec.rs"]
 pub mod exec;
