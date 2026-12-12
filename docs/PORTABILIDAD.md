@@ -1078,22 +1078,25 @@ API neutral (`ScreenStream`, `Shareable`, `--selftest`) no cambia.
   para el endurecimiento, igual que en el resto de la fase 1.
 - WGC no existe antes de Windows 10 1903; `IsSupported` y el error de creación
   se tratan como «usar DXGI/GDI», no como fallo de la captura.
+- **DXGI acepta escritorios girados**: `reacquire` guarda la rotación del
+  adaptador y `capture` rota los píxeles BGRA (90/180/270) antes de entregar
+  el frame, con el tamaño invertido para 90 y 270 grados.
 
 ### Verificado en esta máquina (Windows 11, MinGW)
 
 - `cargo check --workspace --all-targets`: limpio.
 - `cargo clippy -p midulive-platform --all-targets -- -D warnings`: limpio.
 - `cargo test --workspace --all-targets`: **211 tests de la app** (9 ignorados)
-  y **64 de plataforma** (3 ignorados), sin fallos.
+  y **65 de plataforma** (3 ignorados), sin fallos.
 - `cargo test -p midulive-platform -- --ignored`: **3 OK** — frame real de
-  pantalla con WGC (0,22 s, alfa opaco), frame real con DXGI (0,26 s) y aviso
-  de cierre de una ventana WGC.
+  pantalla con WGC (0,22 s, alfa opaco), frame real con DXGI (0,26 s, incluida
+  rotación de escritorio) y aviso de cierre de una ventana WGC.
 - `--selftest --software --secs 2`: **exit 0**, MP4 con `avc1`/`mp4a`.
 
 ### Lo que falta de la captura
 
 - Frames respaldados por textura compartida (sin readback por frame) y
   exclusión de la ventana propia (`SetExcludeFromCapture`).
-- Cursor y rotación en la ruta DXGI (hoy los cubre WGC o GDI).
+- Cursor en la ruta DXGI (hoy lo cubre WGC o GDI; la rotación ya está).
 - Quitar el borde amarillo en Windows 10 (no hay API) y validar en Windows 11
   24H2+.

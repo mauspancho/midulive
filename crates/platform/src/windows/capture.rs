@@ -27,7 +27,7 @@ use windows::Win32::Graphics::Direct3D11::{
     ID3D11Texture2D,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
-    DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_MODE_ROTATION_IDENTITY,
+    DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_MODE_ROTATION, DXGI_MODE_ROTATION_IDENTITY,
 };
 use windows::Win32::Graphics::Dxgi::{
     DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO, IDXGIDevice,
@@ -501,8 +501,6 @@ const WGC_CLOSED: u32 = 24;
 const DXGI_ACQUIRE: u32 = 30;
 /// DXGI: el escritorio cambió (bloqueo, modo, UAC); hay que recrear.
 const DXGI_ACCESS_LOST: u32 = 31;
-/// DXGI: la pantalla está girada y esta ruta no la rota.
-const DXGI_ROTATED: u32 = 32;
 
 /// Una captura WGC en marcha, siempre en el hilo que la creó: las interfaces
 /// COM y el pool libre de hilos no cruzan de hilo.
@@ -751,6 +749,8 @@ struct DxgiCapture {
     output: IDXGIOutput1,
     duplication: Option<IDXGIOutputDuplication>,
     size: (u32, u32),
+    /// Rotación del escritorio respecto al sistema de coordenadas de captura.
+    rotation: DXGI_MODE_ROTATION,
     staging: Option<(ID3D11Texture2D, u32, u32)>,
 }
 
@@ -796,6 +796,7 @@ impl DxgiCapture {
             output,
             duplication: None,
             size: (0, 0),
+            rotation: DXGI_MODE_ROTATION_IDENTITY,
             staging: None,
         };
         capture.reacquire().map_err(|_| {
@@ -815,13 +816,14 @@ impl DxgiCapture {
             unsafe { self.output.DuplicateOutput(&self.device) }.map_err(|_| DXGI_ACCESS_LOST)?;
         // SAFETY: la duplicación es válida; el descriptor se copia a un local.
         let desc = unsafe { duplication.GetDesc() };
-        if desc.Rotation != DXGI_MODE_ROTATION_IDENTITY {
-            return Err(DXGI_ROTATED);
-        }
         if desc.ModeDesc.Width < 2 || desc.ModeDesc.Height < 2 {
             return Err(DXGI_ACQUIRE);
         }
         self.size = (desc.ModeDesc.Width, desc.ModeDesc.Height);
+        // Guarda la rotación del escritorio: el lector rota los píxeles al
+        // entregar el frame, así que DXGI sirve incluso si el escritorio está
+        // girado 90, 180 o 270 grados.
+        self.rotation = desc.Rotation;
         self.staging = None;
         self.duplication = Some(duplication);
         Ok(())
@@ -861,11 +863,70 @@ impl DxgiCapture {
         let result = (|| {
             let texture: ID3D11Texture2D = resource.cast().map_err(|_| DXGI_ACQUIRE)?;
             read_bgra_texture(&self.device, &self.context, &mut self.staging, &texture, out)?;
-            Ok(Some(self.size))
+            // Rota los píxeles si el escritorio está girado: DXGI entrega el
+            // frame en coordenadas del adaptador, no en las de pantalla.
+            let (w, h) = self.size;
+            if self.rotation != DXGI_MODE_ROTATION_IDENTITY {
+                *out = rotate_bgra(out, w, h, self.rotation);
+            }
+            let delivered = match self.rotation.0 {
+                2 | 4 => (h, w),
+                _ => (w, h),
+            };
+            Ok(Some(delivered))
         })();
         // SAFETY: el frame se suelta después de copiarlo y antes de pedir otro.
         let _ = unsafe { duplication.ReleaseFrame() };
         result
+    }
+}
+
+/// Rota los píxeles BGRA de `src` (fila principal, arriba abajo, `width ×
+/// height` píxeles de 4 bytes) según `rotation` y devuelve el resultado en
+/// un nuevo búfer. Para rotaciones de 90 y 270 grados el tamaño se invierte.
+fn rotate_bgra(src: &[u8], width: u32, height: u32, rotation: DXGI_MODE_ROTATION) -> Vec<u8> {
+    if rotation == DXGI_MODE_ROTATION_IDENTITY {
+        return src.to_vec();
+    }
+    let (w, h) = (width as usize, height as usize);
+    match rotation.0 {
+        3 => {
+            // ROTATE180: mismo tamaño, cada píxel va a (w-1-x, h-1-y).
+            let mut out = vec![0u8; src.len()];
+            for y in 0..h {
+                for x in 0..w {
+                    let si = (y * w + x) * 4;
+                    let di = ((h - 1 - y) * w + (w - 1 - x)) * 4;
+                    out[di..di + 4].copy_from_slice(&src[si..si + 4]);
+                }
+            }
+            out
+        }
+        2 => {
+            // ROTATE90: tamaño (h × w): (x, y) → (y, w-1-x).
+            let mut out = vec![0u8; w * h * 4];
+            for y in 0..h {
+                for x in 0..w {
+                    let si = (y * w + x) * 4;
+                    let di = ((w - 1 - x) * h + y) * 4;
+                    out[di..di + 4].copy_from_slice(&src[si..si + 4]);
+                }
+            }
+            out
+        }
+        4 => {
+            // ROTATE270: tamaño (h × w): (x, y) → (h-1-y, x).
+            let mut out = vec![0u8; w * h * 4];
+            for y in 0..h {
+                for x in 0..w {
+                    let si = (y * w + x) * 4;
+                    let di = (x * h + (h - 1 - y)) * 4;
+                    out[di..di + 4].copy_from_slice(&src[si..si + 4]);
+                }
+            }
+            out
+        }
+        _ => src.to_vec(),
     }
 }
 
