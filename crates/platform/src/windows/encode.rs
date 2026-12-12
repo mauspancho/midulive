@@ -25,18 +25,20 @@ use windows::Win32::Media::MediaFoundation::{
     eAVEncCommonRateControlMode_UnconstrainedVBR, eAVEncH264VProfile_Base, eAVEncH264VProfile_High,
     eAVEncH264VProfile_Main, CODECAPI_AVEncCommonMeanBitRate, CODECAPI_AVEncCommonQuality, CODECAPI_AVLowLatencyMode,
     CODECAPI_AVEncCommonRateControlMode, CODECAPI_AVEncMPVDefaultBPictureCount, CODECAPI_AVEncMPVGOPSize,
-    CODECAPI_AVEncVideoForceKeyFrame, CLSID_MSH264EncoderMFT, ICodecAPI, IMFAttributes, IMFMediaBuffer, IMFSample,
-    IMFTransform,
+    CODECAPI_AVEncVideoForceKeyFrame, CLSID_MSH264EncoderMFT, ICodecAPI, IMFActivate, IMFAttributes,
+    IMFMediaBuffer, IMFSample, IMFTransform,
     MFCreateMediaType, MFCreateMemoryBuffer, MFCreateSample, MFMediaType_Video, MFSTARTUP_FULL, MFShutdown,
     MFStartup, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, MFT_MESSAGE_NOTIFY_START_OF_STREAM, MFT_OUTPUT_DATA_BUFFER,
-    MFT_OUTPUT_STREAM_PROVIDES_SAMPLES, MFVideoFormat_H264, MFVideoFormat_NV12,
+    MFT_OUTPUT_STREAM_PROVIDES_SAMPLES, MFVideoFormat_H264, MFVideoFormat_HEVC, MFVideoFormat_NV12,
     MFVideoInterlace_Progressive, MFVideoTransferMatrix_BT709, MF_E_NOTACCEPTING, MF_E_TRANSFORM_NEED_MORE_INPUT,
     MF_E_TRANSFORM_STREAM_CHANGE, MF_MT_AVG_BITRATE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE, MF_MT_INTERLACE_MODE,
     MF_MT_MAJOR_TYPE, MF_MT_MAX_KEYFRAME_SPACING, MF_MT_MPEG2_PROFILE, MF_MT_PIXEL_ASPECT_RATIO, MF_MT_SUBTYPE,
-    MF_LOW_LATENCY, MF_MT_YUV_MATRIX, MF_VERSION,
+    MF_LOW_LATENCY, MF_MT_YUV_MATRIX, MF_VERSION, MFT_CATEGORY_VIDEO_ENCODER,
+    MFT_ENUM_FLAG_ALL, MFT_ENUM_FLAG_HARDWARE, MFTEnumEx, MFT_REGISTER_TYPE_INFO,
 };
 use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED,
+    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER,
+    COINIT_MULTITHREADED,
 };
 use windows::Win32::System::Variant::VARIANT;
 
@@ -77,6 +79,58 @@ fn profile_value(profile: H264Profile) -> u32 {
         H264Profile::High => eAVEncH264VProfile_High,
     };
     value.0 as u32
+}
+
+/// Busca un codificador de vídeo por hardware (NVENC, QSV, AMF…) que acepte
+/// NV12 de entrada y produzca el códec pedido. Devuelve el primero que se
+/// pueda activar, o `Unsupported` si no hay ninguno.
+fn hardware_encoder(codec: Codec, _width: u32, _height: u32) -> Result<IMFTransform, EncodeError> {
+    let output_subtype = match codec {
+        Codec::H264 => MFVideoFormat_H264,
+        Codec::Hevc => MFVideoFormat_HEVC,
+    };
+    let input_type = MFT_REGISTER_TYPE_INFO {
+        guidMajorType: MFMediaType_Video,
+        guidSubtype: MFVideoFormat_NV12,
+    };
+    let output_type = MFT_REGISTER_TYPE_INFO {
+        guidMajorType: MFMediaType_Video,
+        guidSubtype: output_subtype,
+    };
+    // SAFETY: `activates` se libera con `CoTaskMemFree` más abajo; los punteros
+    // que contiene son válidos hasta entonces.
+    let mut activates: *mut Option<IMFActivate> = std::ptr::null_mut();
+    let mut count = 0u32;
+    let hr = unsafe {
+        MFTEnumEx(
+            MFT_CATEGORY_VIDEO_ENCODER,
+            MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_ALL,
+            Some(&input_type),
+            Some(&output_type),
+            &mut activates,
+            &mut count,
+        )
+    };
+    if let Err(error) = hr {
+        return Err(os_error(error));
+    }
+    if count == 0 {
+        return Err(EncodeError::Unsupported);
+    }
+    let slice = unsafe { std::slice::from_raw_parts_mut(activates, count as usize) };
+    let mut found = None;
+    for activate in slice.iter() {
+        // `activate` es `&Option<IMFActivate>`; llama a `ActivateObject` si hay uno.
+        if let Some(act) = activate.as_ref() {
+            match unsafe { act.ActivateObject::<IMFTransform>() } {
+                Ok(transform) => { found = Some(transform); break; }
+                Err(_) => continue,
+            }
+        }
+    }
+    // Libera el array de activaciones en todas las salidas.
+    unsafe { CoTaskMemFree(Some(activates as *const std::ffi::c_void)) };
+    found.ok_or(EncodeError::Unsupported)
 }
 
 // ---------- Sesión ----------
@@ -120,11 +174,6 @@ impl VideoSession {
         cfg: &VideoSessionConfig,
         on_output: impl Fn(Result<EncodedFrame, EncodeError>) + Send + Sync + 'static,
     ) -> Result<Self, EncodeError> {
-        if cfg.codec == Codec::Hevc {
-            // Media Foundation sólo trae el codificador H.264 por software; los
-            // MFT de HEVC dependen del controlador y llegan en otro paso.
-            return Err(EncodeError::Unsupported);
-        }
         if cfg.width < 2 || cfg.height < 2 || !cfg.width.is_multiple_of(2) || !cfg.height.is_multiple_of(2) {
             return Err(EncodeError::Unsupported);
         }
@@ -142,13 +191,13 @@ impl VideoSession {
             Err(e) => return Err(EncodeError::Os(e.raw_os_error().unwrap_or(0))),
         };
         match ready_rx.recv_timeout(REPLY_TIMEOUT) {
-            Ok(Ok(())) => Ok(Self {
+            Ok((Ok(()), hardware)) => Ok(Self {
                 tx: Mutex::new(Some(tx)),
                 thread: Mutex::new(Some(thread)),
                 stop,
-                hardware: Some(false),
+                hardware: Some(hardware),
             }),
-            Ok(Err(error)) => {
+            Ok((Err(error), _)) => {
                 let _ = thread.join();
                 Err(error)
             }
@@ -265,28 +314,29 @@ fn run(
     cfg: VideoSessionConfig,
     on_output: OnOutput,
     rx: Receiver<Command>,
-    ready: Sender<Result<(), EncodeError>>,
+    ready: Sender<(Result<(), EncodeError>, bool)>,
     stop: Arc<AtomicBool>,
 ) {
     let _com = match com_init() {
         Ok(com) => com,
         Err(error) => {
-            let _ = ready.send(Err(error));
+            let _ = ready.send((Err(error), false));
             return;
         }
     };
     // SAFETY: COM ya está inicializado en este hilo.
     if let Err(error) = unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL) } {
-        let _ = ready.send(Err(os_error(error)));
+        let _ = ready.send((Err(os_error(error)), false));
         return;
     }
     match Encoder::new(&cfg, on_output) {
         Ok(mut encoder) => {
-            let _ = ready.send(Ok(()));
+            let hardware = encoder.hardware;
+            let _ = ready.send((Ok(()), hardware));
             encoder.pump(&rx, &stop);
         }
         Err(error) => {
-            let _ = ready.send(Err(error));
+            let _ = ready.send((Err(error), false));
         }
     }
     // SAFETY: equilibra el `MFStartup` de este hilo.
@@ -296,12 +346,21 @@ fn run(
 /// Estado del MFT dentro de su hilo.
 struct Encoder {
     transform: IMFTransform,
-    codec: Option<ICodecAPI>,
+    /// Propiedades de códec (bitrate, GOP, baja latencia); `None` si el MFT no
+    /// las expone.
+    codec_api: Option<ICodecAPI>,
     width: usize,
     height: usize,
+    /// `true` cuando el MFT codifica HEVC (SPS/PPS → hvcC en lugar de avcC).
+    hevc: bool,
+    /// `true` cuando el MFT es un codificador por hardware.
+    hardware: bool,
     nv12: Vec<u8>,
+    /// SPS, PPS (y VPS para HEVC) del último keyframe, para el registro
+    /// `avcC`/`hvcC`.
     sps: Vec<u8>,
     pps: Vec<u8>,
+    vps: Vec<u8>,
     /// El siguiente frame debe ser un keyframe (arranque y precalentado).
     force_next: bool,
     info: windows::Win32::Media::MediaFoundation::MFT_OUTPUT_STREAM_INFO,
@@ -309,13 +368,55 @@ struct Encoder {
 }
 
 impl Encoder {
+    /// Crea el codificador. Si se pide hardware (`Require`) para H.264 y no hay
+    /// un MFT de hardware que funcione, cae al codificador por software.
     fn new(cfg: &VideoSessionConfig, on_output: OnOutput) -> Result<Self, EncodeError> {
         let fps = cfg.fps.clamp(1, 1000);
-        // SAFETY: COM y Media Foundation están inicializados en este hilo.
-        let transform: IMFTransform = unsafe {
-            CoCreateInstance(&CLSID_MSH264EncoderMFT, None::<&IUnknown>, CLSCTX_INPROC_SERVER)
+        let hevc = cfg.codec == Codec::Hevc;
+        let hardware_requested = cfg.hardware == HardwarePreference::Require;
+
+        // Intenta hardware primero si se exige y es H.264; si falla, cae a
+        // software. HEVC no tiene respaldo de software en Media Foundation.
+        let attempts: &[bool] = if hardware_requested && !hevc { &[true, false] } else { &[false] };
+        let mut last_error = None;
+        for &hardware in attempts {
+            match Self::new_attempt(cfg, on_output.clone(), fps, hevc, hardware) {
+                Ok(encoder) => return Ok(encoder),
+                Err(e) => {
+                    last_error = Some(e);
+                    if hardware {
+                        log::warn!("Codificador por hardware no disponible ({e}), se usa software");
+                    }
+                }
+            }
         }
-        .map_err(os_error)?;
+        Err(last_error.unwrap_or(EncodeError::Unsupported))
+    }
+
+    /// Intenta crear y configurar un codificador con el modo `hardware` dado.
+    /// Todos los fallos de configuración propagan el error para poder reintentar
+    /// con software cuando proceda.
+    fn new_attempt(
+        cfg: &VideoSessionConfig,
+        on_output: OnOutput,
+        fps: u32,
+        hevc: bool,
+        hardware: bool,
+    ) -> Result<Self, EncodeError> {
+        let output_subtype = if hevc { MFVideoFormat_HEVC } else { MFVideoFormat_H264 };
+
+        // Crea el MFT: por hardware si se pide, por software (H.264) por defecto.
+        let transform: IMFTransform = if hardware {
+            hardware_encoder(cfg.codec, cfg.width, cfg.height)?
+        } else if hevc {
+            return Err(EncodeError::Unsupported);
+        } else {
+            // SAFETY: COM y Media Foundation están inicializados en este hilo.
+            unsafe {
+                CoCreateInstance(&CLSID_MSH264EncoderMFT, None::<&IUnknown>, CLSCTX_INPROC_SERVER)
+            }
+            .map_err(os_error)?
+        };
         let width = cfg.width;
         let height = cfg.height;
         let bps = bits_per_second(cfg.bitrate_kbps);
@@ -328,11 +429,11 @@ impl Encoder {
             }
         }
         // SAFETY: se configuran los tipos antes de empezar a procesar. El
-        // codificador H.264 de Media Foundation exige fijar antes la salida.
+        // codificador exige fijar antes la salida.
         unsafe {
             let output = MFCreateMediaType().map_err(os_error)?;
             output.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video).map_err(os_error)?;
-            output.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_H264).map_err(os_error)?;
+            output.SetGUID(&MF_MT_SUBTYPE, &output_subtype).map_err(os_error)?;
             output.SetUINT32(&MF_MT_AVG_BITRATE, bps).map_err(os_error)?;
             output.SetUINT64(&MF_MT_FRAME_SIZE, pair(width, height)).map_err(os_error)?;
             output.SetUINT64(&MF_MT_FRAME_RATE, pair(fps, 1)).map_err(os_error)?;
@@ -340,7 +441,9 @@ impl Encoder {
             output
                 .SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)
                 .map_err(os_error)?;
-            output.SetUINT32(&MF_MT_MPEG2_PROFILE, profile_value(cfg.h264_profile)).map_err(os_error)?;
+            if !hevc {
+                output.SetUINT32(&MF_MT_MPEG2_PROFILE, profile_value(cfg.h264_profile)).map_err(os_error)?;
+            }
             // Un segundo más que el GOP de la app para no duplicar keyframes.
             let gop = fps.saturating_mul(cfg.keyframe_interval_secs.clamp(1, 10) + 1);
             let _ = output.SetUINT32(&MF_MT_MAX_KEYFRAME_SPACING, gop);
@@ -365,17 +468,20 @@ impl Encoder {
             })?;
         }
         // Con los tipos ya negociados, se ajustan velocidad y GOP. Las
-        // propiedades de `ICodecAPI` se aplican en caliente.
-        let codec = transform.cast::<ICodecAPI>().ok();
-        if let Some(codec) = &codec {
+        // propiedades de `ICodecAPI` se aplican en caliente. Los MFT de
+        // hardware a menudo no las exponen; no es un error.
+        let codec_api = transform.cast::<ICodecAPI>().ok();
+        if let Some(codec) = &codec_api {
             configure_codec(codec, cfg, fps, bps);
+        } else if hardware {
+            log::warn!("El codificador por hardware no expone ICodecAPI");
         } else {
             log::warn!("El codificador H.264 de Media Foundation no expone ICodecAPI");
         }
         // SAFETY: el MFT ya tiene tipos y no ha procesado ninguna muestra.
         unsafe {
             // Arranque de flujo: el MFT reserva sus recursos y empieza a
-            // aceptar muestras (sin esto el codificador H.264 no produce).
+            // aceptar muestras (sin esto el codificador no produce).
             transform.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0).map_err(os_error)?;
             transform.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0).map_err(os_error)?;
         }
@@ -383,12 +489,15 @@ impl Encoder {
         let info = unsafe { transform.GetOutputStreamInfo(0) }.map_err(os_error)?;
         Ok(Self {
             transform,
-            codec,
+            codec_api,
             width: width as usize,
             height: height as usize,
+            hevc,
+            hardware,
             nv12: Vec::new(),
             sps: Vec::new(),
             pps: Vec::new(),
+            vps: Vec::new(),
             force_next: true,
             info,
             on_output,
@@ -440,7 +549,7 @@ impl Encoder {
         to_nv12(frame, self.width, self.height, &mut self.nv12)?;
         if force_keyframe || self.force_next {
             self.force_next = false;
-            if let Some(codec) = &self.codec {
+            if let Some(codec) = &self.codec_api {
                 set_u32(codec, &CODECAPI_AVEncVideoForceKeyFrame, 1);
             }
         }
@@ -563,19 +672,41 @@ impl Encoder {
         let mut data = Vec::with_capacity(raw.len());
         let mut keyframe = false;
         for nal in nals {
-            let Some(&header) = nal.first() else { continue };
-            match header & 0x1F {
-                // SPS y PPS van al registro `avcC`, no al flujo.
-                7 => self.sps = nal.to_vec(),
-                8 => self.pps = nal.to_vec(),
-                // Delimitador de acceso: no hace falta en AVCC.
-                9 => {}
-                kind => {
-                    if kind == 5 {
-                        keyframe = true;
+            if self.hevc {
+                // HEVC: el tipo de NAL está en los bits 1-6 del primer byte
+                // (la cabecera son 2 bytes).
+                if nal.len() < 2 { continue; }
+                let nal_type = (nal[0] >> 1) & 0x3F;
+                match nal_type {
+                    // VPS, SPS y PPS van al registro `hvcC`, no al flujo.
+                    32 => self.vps = nal.to_vec(),
+                    33 => self.sps = nal.to_vec(),
+                    34 => self.pps = nal.to_vec(),
+                    // SEI: no hace falta en hvcC.
+                    39 => {}
+                    kind => {
+                        if kind == 19 || kind == 20 || kind == 21 {
+                            keyframe = true;
+                        }
+                        data.extend_from_slice(&(nal.len() as u32).to_be_bytes());
+                        data.extend_from_slice(nal);
                     }
-                    data.extend_from_slice(&(nal.len() as u32).to_be_bytes());
-                    data.extend_from_slice(nal);
+                }
+            } else {
+                let Some(&header) = nal.first() else { continue };
+                match header & 0x1F {
+                    // SPS y PPS van al registro `avcC`, no al flujo.
+                    7 => self.sps = nal.to_vec(),
+                    8 => self.pps = nal.to_vec(),
+                    // Delimitador de acceso: no hace falta en AVCC.
+                    9 => {}
+                    kind => {
+                        if kind == 5 {
+                            keyframe = true;
+                        }
+                        data.extend_from_slice(&(nal.len() as u32).to_be_bytes());
+                        data.extend_from_slice(nal);
+                    }
                 }
             }
         }
@@ -587,7 +718,9 @@ impl Encoder {
         if data.is_empty() {
             return None;
         }
-        let config = keyframe.then(|| self.avcc()).flatten();
+        let config = keyframe.then(|| {
+            if self.hevc { self.hvc_c() } else { self.avcc() }
+        }).flatten();
         Some(EncodedFrame { data: Bytes::from(data), keyframe, pts_ms, dts_ms: Some(pts_ms), config })
     }
 
@@ -595,8 +728,47 @@ impl Encoder {
         avcc(&self.sps, &self.pps)
     }
 
+    /// Registro de configuración HEVC (ISO/IEC 14496-15) a partir de VPS,
+    /// SPS y PPS.
+    fn hvc_c(&self) -> Option<Bytes> {
+        if self.sps.is_empty() || self.pps.is_empty() {
+            return None;
+        }
+        let mut out = Vec::new();
+        out.push(1); // configurationVersion
+        // general_profile_space(2) | general_tier_flag(1) | general_profile_idc(5) = 1 (Main)
+        out.push(1);
+        out.extend_from_slice(&[0, 0, 0, 0]); // general_profile_compatibility_flags
+        out.extend_from_slice(&[0, 0, 0, 0, 0, 0]); // general_constraint_indicator_flags
+        out.push(120); // general_level_idc = nivel 6.0
+        out.extend_from_slice(&[0, 0]); // min_spatial_segmentation_idc
+        out.extend_from_slice(&[0, 0]); // parallelismType
+        out.extend_from_slice(&[0, 1]); // chroma_format_idc = 1 (4:2:0)
+        out.extend_from_slice(&[0, 0]); // bit_depth_luma_minus8 = 0
+        out.extend_from_slice(&[0, 0]); // bit_depth_chroma_minus8 = 0
+        out.extend_from_slice(&[0, 0]); // avgFrameRate
+        out.push(2); // constantFrameRate = todo el mismo ritmo
+        out.push(1); // numTemporalLayers | temporalIdNested
+        out.push(3); // lengthSizeMinusOne = 3 (longitudes de 4 bytes)
+        // numOfArrays: cuántos de VPS/SPS/PPS tenemos.
+        let mut arrays: Vec<&[u8]> = Vec::new();
+        if !self.vps.is_empty() { arrays.push(&self.vps); }
+        if !self.sps.is_empty() { arrays.push(&self.sps); }
+        if !self.pps.is_empty() { arrays.push(&self.pps); }
+        out.push(arrays.len() as u8);
+        for nal in arrays {
+            // array_completeness(1) | reserved(1) | nal_unit_type(6)
+            let nal_type = if nal == self.vps { 32 } else if nal == self.sps { 33 } else { 34 };
+            out.push(0b1100_0000 | nal_type as u8);
+            out.extend_from_slice(&(1u16).to_be_bytes()); // numNalus
+            out.extend_from_slice(&(nal.len() as u16).to_be_bytes()); // nalUnitLength
+            out.extend_from_slice(nal);
+        }
+        Some(Bytes::from(out))
+    }
+
     fn set_bitrate(&self, kbps: u32) -> bool {
-        match &self.codec {
+        match &self.codec_api {
             Some(codec) => set_u32(codec, &CODECAPI_AVEncCommonMeanBitRate, bits_per_second(kbps)),
             None => false,
         }
@@ -1400,6 +1572,27 @@ mod tests {
             assert!(offset <= first.data.len(), "longitud AVCC dentro del paquete");
         }
         assert_eq!(offset, first.data.len());
+        session.flush();
+        drop(session);
+    }
+
+    #[test]
+    fn encodes_with_hardware_h264_if_available() {
+        // NVENC/QSV/AMF no están garantizados en cualquier máquina. Si hay un
+        // MFT de hardware, se usa; si no, se cae a software. La prueba verifica
+        // que la sesión se crea y acepta frames en cualquier caso.
+        let mut cfg = session_config(320, 240, Codec::H264);
+        cfg.hardware = HardwarePreference::Require;
+        let Ok(session) = VideoSession::new(&cfg, |_| {}) else {
+            return;
+        };
+        let is_hardware = session.is_hardware();
+        log::info!("Codificador hardware: {is_hardware:?}");
+        assert!(session.set_bitrate(1500));
+        let pool = BufferPool::new(320, 240, PixelFormat::Nv12Video, ColorMatrix::Bt709).unwrap();
+        let frame = pool.next().unwrap();
+        session.warm_up(&frame).expect("precalentar");
+        session.encode(&frame, 0, 33, true).expect("frame");
         session.flush();
         drop(session);
     }

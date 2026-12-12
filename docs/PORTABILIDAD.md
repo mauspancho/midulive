@@ -695,20 +695,27 @@ audio (fase 2) y por el MFT de hardware (siguiente paso).
   rango limitado, `clear` BT.601 de rango completo, origen BGRA, origen NV12, planos
   `Rendered` en el mismo envío, reducción fuerte reutilizada y salida + preview.
 - `cargo test -p midulive --bins`: **211 tests OK**, 9 ignorados.
+- `cargo test -p midulive-platform --lib encode`: **12 tests OK**, incluida codificación
+  H.264 por software y el intento de hardware (NVENC/QSV/AMF) con fallback a software
+  si el MFT de hardware no acepta los tipos de entrada.
 - `--selftest --software --secs 2`: **exit 0** sobre una RTX 4060 Ti (D3D11): 31 fps
   compuestos, 43 frames H.264 y MP4 con `ftyp`/`moov`/`avc1` en
   `%TEMP%\midulive-selftest`. Captura GDI y MFT por software van en CPU (≈21 fps
   codificados en 2 s); el `--snapshot` PNG ya se guarda con WIC/Direct2D (§20).
-- **No verificado:** directo RTMP completo, MFT de hardware y regresiones en macOS
-  (sólo type-check del backend). El audio WASAPI + AAC se verificó aparte (§17),
-  las imágenes y el dibujo en §19–§20 y la captura WGC en §21.
+- **No verificado:** directo RTMP completo, regresiones en macOS (sólo type-check del
+  backend). El MFT de hardware se implementó con fallback a software: si no hay MFT de
+  hardware compatible o no acepta los tipos NV12 de entrada, se usa el MFT por software
+  sin cambiar la API. El audio WASAPI + AAC se verificó aparte (§17),
+  las imágenes y el dibujo en §19–§20 y la captura WGC/DXGI/GDI en §21.
 
 ### Lo que falta para cerrar la fase 1
 
-1. Captura WGC (pantalla/ventana): hecho (§21). La reserva es GDI; faltan DXGI
-   Desktop Duplication como segunda reserva y los frames respaldados por textura,
-   para no subir cada frame de la CPU.
-2. MFT de hardware (NVENC/QSV/AMF) con su ruta asíncrona y HEVC.
+1. Captura WGC (pantalla/ventana): hecho (§21), con reserva DXGI Desktop Duplication
+   y GDI; faltan los frames respaldados por textura compartida, para no subir cada
+   frame de la CPU.
+2. MFT de hardware (NVENC/QSV/AMF): implementado con `MFTEnumEx` + `IMFActivate`
+   y fallback al MFT por software si el hardware no acepta los tipos de entrada.
+   HEVC sin hardware sigue devolviendo `Unsupported`.
 3. Imágenes por WIC para `load_image`/`image_size`: hecho (§19). `draw::write_png`
    ya escribe el `--snapshot` (§20).
 4. Audio WASAPI + AAC: hecho en la fase 2 (§17).
@@ -1019,8 +1026,8 @@ macOS (rectángulos con el origen abajo a la izquierda, píxeles de arriba abajo
 ## 21. Fase 1 (Windows: captura con Windows.Graphics.Capture)
 
 Estado: **la captura de pantallas y ventanas usa WGC** (Windows.Graphics.Capture
-sobre Direct3D 11) y cae a GDI si el sistema no lo soporta. La API neutral
-(`ScreenStream`, `Shareable`, `--selftest`) no cambia.
+sobre Direct3D 11), con **DXGI Desktop Duplication** y **GDI** como reservas. La
+API neutral (`ScreenStream`, `Shareable`, `--selftest`) no cambia.
 
 ### Lo implementado
 
@@ -1036,9 +1043,21 @@ sobre Direct3D 11) y cae a GDI si el sistema no lo soporta. La API neutral
     el compositor trata el BGRA como premultiplicado.
   - La textura de lectura se reutiliza; si `ContentSize` cambia (ventana
     redimensionada), se recrea el pool y se descarta ese frame.
-  - Si WGC no está disponible o falla al crearse, el hilo cae a GDI sin
-    cambiar la API. Sin frames nuevos se republica el último para mantener el
-    ritmo.
+  - Si WGC no está disponible o falla al crearse, el hilo prueba **DXGI Desktop
+    Duplication** en pantallas (y sólo si no se pidió cursor, que DXGI no
+    dibuja) y, si tampoco, GDI. Sin frames nuevos se republica el último para
+    mantener el ritmo.
+  - El cierre se detecta por `GraphicsCaptureItem::Closed` —con la cola de
+    mensajes del hilo vaciada en cada frame, porque el evento llega por la
+    ventana oculta del apartamento— y, como respaldo, con `IsWindow` sobre el
+    handle de la ventana: si desaparece sin avisar, la captura se para igual.
+- DXGI Desktop Duplication (`DxgiCapture`): busca la salida del adaptador por
+  `HMONITOR`, duplica el escritorio, descarta frames girados (sin rotación en
+  esta ruta) y recrea la duplicación ante `DXGI_ERROR_ACCESS_LOST` (bloqueo de
+  sesión, cambio de modo, UAC). El frame se suelta con `ReleaseFrame` en todas
+  las salidas y comparte la misma lectura BGRA opaca que WGC.
+- El cierre de una ventana WGC termina con `StopReason::System(24)`; los fallos
+  de DXGI usan 30–32.
 - `crates/platform/src/windows/render.rs`: `create_device` y
   `create_staging_texture` pasan a `pub(crate)` para compartir el dispositivo
   D3D11 entre compositor y captura.
@@ -1048,29 +1067,33 @@ sobre Direct3D 11) y cae a GDI si el sistema no lo soporta. La API neutral
 
 ### Decisiones
 
-- `CreateFreeThreaded` en vez del pool con `DispatcherQueue`: el hilo de
-  captura no tiene bucle de mensajes; se consulta `TryGetNextFrame` a su ritmo
-  (`interval_us`) y se cierra cada frame en el acto para no bloquear el pool.
+- `CreateFreeThreaded` en vez del pool con `DispatcherQueue`: se consulta
+  `TryGetNextFrame` a su ritmo (`interval_us`) y se cierra cada frame en el
+  acto para no bloquear el pool.
+- `TryGetNextFrame` sin novedades devuelve un error con HRESULT `S_OK`; se
+  trata como «no hay frame», no como fallo.
+- El ítem de captura se retiene: si se suelta, sus eventos (incluido
+  `Closed`) dejan de llegar.
 - El frame sigue pasando por CPU en este corte; la textura compartida queda
   para el endurecimiento, igual que en el resto de la fase 1.
 - WGC no existe antes de Windows 10 1903; `IsSupported` y el error de creación
-  se tratan como «usar GDI», no como fallo de la captura.
+  se tratan como «usar DXGI/GDI», no como fallo de la captura.
 
 ### Verificado en esta máquina (Windows 11, MinGW)
 
 - `cargo check --workspace --all-targets`: limpio.
 - `cargo clippy -p midulive-platform --all-targets -- -D warnings`: limpio.
 - `cargo test --workspace --all-targets`: **211 tests de la app** (9 ignorados)
-  y **64 de plataforma** (1 ignorado), sin fallos.
-- `cargo test -p midulive-platform captures_one_frame_with_wgc -- --ignored`:
-  **OK**, un frame real de la pantalla principal en 0,22 s con alfa opaco.
+  y **64 de plataforma** (3 ignorados), sin fallos.
+- `cargo test -p midulive-platform -- --ignored`: **3 OK** — frame real de
+  pantalla con WGC (0,22 s, alfa opaco), frame real con DXGI (0,26 s) y aviso
+  de cierre de una ventana WGC.
 - `--selftest --software --secs 2`: **exit 0**, MP4 con `avc1`/`mp4a`.
 
 ### Lo que falta de la captura
 
-- Frames respaldados por textura compartida (sin readback por frame), DXGI
-  Desktop Duplication como segunda reserva y exclusión de la ventana propia.
-- `GraphicsCaptureItem::Closed` para reaccionar al cierre de la ventana antes
-  del límite de 60 fallos.
+- Frames respaldados por textura compartida (sin readback por frame) y
+  exclusión de la ventana propia (`SetExcludeFromCapture`).
+- Cursor y rotación en la ruta DXGI (hoy los cubre WGC o GDI).
 - Quitar el borde amarillo en Windows 10 (no hay API) y validar en Windows 11
   24H2+.

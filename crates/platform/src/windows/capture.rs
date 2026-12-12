@@ -3,10 +3,11 @@
 // section 7 of the license (attribution, trademarks): see NOTICE.md.
 //! Captura de pantalla y de ventanas en Windows.
 //!
-//! Enumeración real de pantallas y ventanas con Win32 y dos backends de
+//! Enumeración real de pantallas y ventanas con Win32 y tres backends de
 //! captura a frames BGRA en memoria: Windows.Graphics.Capture (WGC) sobre
-//! Direct3D 11 cuando el sistema lo soporta, y GDI (`BitBlt` para pantallas,
-//! `PrintWindow` para ventanas) como reserva. La API neutral no cambia.
+//! Direct3D 11 cuando el sistema lo soporta, DXGI Desktop Duplication para
+//! pantallas y GDI (`BitBlt` para pantallas, `PrintWindow` para ventanas) como
+//! última reserva. La API neutral no cambia.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -14,18 +15,24 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use windows::Foundation::TypedEventHandler;
 use windows::Graphics::Capture::{Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession};
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
 use windows::Graphics::SizeInt32;
-use windows::core::{BOOL, Interface, PCWSTR, PWSTR};
+use windows::core::{BOOL, IInspectable, Interface, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, RECT, TRUE};
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_TEXTURE2D_DESC, ID3D11Device, ID3D11DeviceContext,
     ID3D11Texture2D,
 };
-use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
-use windows::Win32::Graphics::Dxgi::IDXGIDevice;
+use windows::Win32::Graphics::Dxgi::Common::{
+    DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_MODE_ROTATION_IDENTITY,
+};
+use windows::Win32::Graphics::Dxgi::{
+    DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO, IDXGIDevice,
+    IDXGIOutput1, IDXGIOutputDuplication, IDXGIResource,
+};
 use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, EnumDisplayDevicesW,
     EnumDisplayMonitors, EnumDisplaySettingsW, GetDC, GetDIBits, GetMonitorInfoW, ReleaseDC, SelectObject, BITMAPINFO,
@@ -41,8 +48,10 @@ use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DrawIconEx, EnumWindows, GetCursorInfo, GetIconInfo, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
-    GetWindowThreadProcessId, IsWindowVisible, CURSORINFO, CURSOR_SHOWING, DI_NORMAL, HICON, ICONINFO,
+    DispatchMessageW, DrawIconEx, EnumWindows, GetCursorInfo, GetIconInfo, GetWindowRect,
+    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsWindow, IsWindowVisible,
+    MSG, PM_REMOVE, PeekMessageW, TranslateMessage, CURSORINFO, CURSOR_SHOWING, DI_NORMAL, HICON,
+    ICONINFO,
 };
 
 pub use crate::types::{
@@ -481,11 +490,19 @@ fn window_size(hwnd: isize) -> Option<(u32, u32)> {
 
 // ---------- Captura con Windows.Graphics.Capture ----------
 
-/// Códigos propios de WGC: se registran como `StopReason::System`.
-const WGC_FRAME: u32 = 20;
-const WGC_SURFACE: u32 = 21;
-const WGC_READ: u32 = 22;
-const WGC_MAP: u32 = 23;
+/// Códigos propios de captura: se registran como `StopReason::System`.
+const CAPTURE_FRAME: u32 = 20;
+const CAPTURE_SURFACE: u32 = 21;
+const CAPTURE_READ: u32 = 22;
+const CAPTURE_MAP: u32 = 23;
+/// WGC: la ventana o la pantalla capturada se cerró.
+const WGC_CLOSED: u32 = 24;
+/// DXGI: no se pudo adquirir el frame.
+const DXGI_ACQUIRE: u32 = 30;
+/// DXGI: el escritorio cambió (bloqueo, modo, UAC); hay que recrear.
+const DXGI_ACCESS_LOST: u32 = 31;
+/// DXGI: la pantalla está girada y esta ruta no la rota.
+const DXGI_ROTATED: u32 = 32;
 
 /// Una captura WGC en marcha, siempre en el hilo que la creó: las interfaces
 /// COM y el pool libre de hilos no cruzan de hilo.
@@ -494,8 +511,17 @@ struct WgcCapture {
     context: ID3D11DeviceContext,
     winrt_device: IDirect3DDevice,
     pool: Direct3D11CaptureFramePool,
+    /// Hay que retenerlo: al soltar el ítem se pierden sus eventos.
+    _item: GraphicsCaptureItem,
     /// Mantiene viva la sesión: al soltarse se detiene la captura.
     _session: GraphicsCaptureSession,
+    /// Se activa cuando la ventana o pantalla capturada se cierra.
+    closed: Arc<AtomicBool>,
+    /// Ventana capturada: si desaparece sin avisar el evento, se usa para
+    /// detenerse igualmente.
+    window: Option<HWND>,
+    /// El manejador tiene que seguir vivo mientras dure la sesión.
+    _closed_handler: TypedEventHandler<GraphicsCaptureItem, IInspectable>,
     size: SizeInt32,
     /// Textura de lectura reutilizada mientras el tamaño no cambie.
     staging: Option<(ID3D11Texture2D, u32, u32)>,
@@ -532,8 +558,48 @@ impl WgcCapture {
         // captura sigue con el borde y el cursor que decida el sistema.
         let _ = session.SetIsCursorCaptureEnabled(cursor);
         let _ = session.SetIsBorderRequired(false);
+        // El cierre de la ventana llega por evento: así se para en el acto en
+        // vez de esperar a que fallen 60 intentos seguidos.
+        let closed = Arc::new(AtomicBool::new(false));
+        let flag = closed.clone();
+        let handler = TypedEventHandler::new(move |_sender, _args| {
+            flag.store(true, Ordering::Relaxed);
+            Ok(())
+        });
+        item.Closed(&handler).map_err(|error| error.to_string())?;
         session.StartCapture().map_err(|error| error.to_string())?;
-        Ok(Self { device, context, winrt_device, pool, _session: session, size, staging: None })
+        let window = match source {
+            Source::Window { hwnd } => Some(HWND(*hwnd as *mut _)),
+            _ => None,
+        };
+        Ok(Self {
+            device,
+            context,
+            winrt_device,
+            pool,
+            _item: item,
+            _session: session,
+            closed,
+            window,
+            _closed_handler: handler,
+            size,
+            staging: None,
+        })
+    }
+
+    /// La ventana o pantalla de origen se cerró. El evento puede llegar tarde
+    /// (o no llegar si el hilo no bombea mensajes), así que la ventana se
+    /// comprueba también directamente.
+    fn closed(&self) -> bool {
+        if self.closed.load(Ordering::Relaxed) {
+            return true;
+        }
+        match self.window {
+            // SAFETY: consultar un handle no lo modifica; si ya no existe,
+            // `IsWindow` devuelve falso.
+            Some(hwnd) => unsafe { !IsWindow(Some(hwnd)).as_bool() },
+            None => false,
+        }
     }
 
     /// Un frame nuevo en `out`, o `None` si aún no hay novedades (quien llama
@@ -541,12 +607,18 @@ impl WgcCapture {
     /// siempre: el pool sólo tiene dos y no entregaría más si se quedaran
     /// retenidos.
     fn capture(&mut self, out: &mut Vec<u8>) -> Result<Option<(u32, u32)>, u32> {
+        // Algunos eventos de WinRT (el cierre del ítem, entre ellos) llegan
+        // como mensajes de este hilo. Este hilo no tiene ventanas propias, así
+        // que vaciar la cola no roba mensajes de nadie.
+        pump_thread_messages();
         let frame = match self.pool.TryGetNextFrame() {
             Ok(frame) => frame,
+            // Sin frame nuevo el pool devuelve error con HRESULT S_OK: no es
+            // un fallo, sólo que no hubo cambios desde la última vez.
             Err(_) => return Ok(None),
         };
         let result = (|| {
-            let size = frame.ContentSize().map_err(|_| WGC_FRAME)?;
+            let size = frame.ContentSize().map_err(|_| CAPTURE_FRAME)?;
             if size.Width < 2 || size.Height < 2 {
                 return Ok(None);
             }
@@ -571,65 +643,12 @@ impl WgcCapture {
                     // dispositivo; la interfaz pedida es `ID3D11Texture2D`.
                     unsafe { access.GetInterface::<ID3D11Texture2D>() }
                 })
-                .map_err(|_| WGC_SURFACE)?;
-            self.read_texture(&texture, out)?;
+                .map_err(|_| CAPTURE_SURFACE)?;
+            read_bgra_texture(&self.device, &self.context, &mut self.staging, &texture, out)?;
             Ok(Some((size.Width as u32, size.Height as u32)))
         })();
         let _ = frame.Close();
         result
-    }
-
-    /// Copia la textura de la GPU a `out` como BGRA opaco de arriba abajo.
-    fn read_texture(&mut self, texture: &ID3D11Texture2D, out: &mut Vec<u8>) -> Result<(), u32> {
-        let mut desc = D3D11_TEXTURE2D_DESC::default();
-        // SAFETY: `texture` es válida y `desc` es un local del tamaño que
-        // espera la API.
-        unsafe { texture.GetDesc(&mut desc) };
-        if desc.Width < 2 || desc.Height < 2 {
-            return Err(WGC_READ);
-        }
-        let (width, height) = (desc.Width, desc.Height);
-        let reusable = matches!(
-            &self.staging,
-            Some((_, w, h)) if *w == width && *h == height
-        );
-        if !reusable {
-            let created = super::render::create_staging_texture(
-                &self.device,
-                width,
-                height,
-                DXGI_FORMAT_B8G8R8A8_UNORM,
-            )
-            .ok_or(WGC_READ)?;
-            self.staging = Some((created, width, height));
-        }
-        let staging = self.staging.as_ref().map(|(texture, _, _)| texture.clone()).ok_or(WGC_READ)?;
-        let row = width as usize * 4;
-        out.resize(row * height as usize, 0);
-        let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-        // SAFETY: la textura STAGING tiene el mismo tamaño y formato que la de
-        // origen; `Map` la expone para lectura hasta `Unmap`, y `out` tiene
-        // exactamente `row * height` bytes.
-        unsafe {
-            self.context.CopyResource(&staging, texture);
-            self.context
-                .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
-                .map_err(|_| WGC_MAP)?;
-            let pitch = mapped.RowPitch as usize;
-            let source = mapped.pData as *const u8;
-            for y in 0..height as usize {
-                let from = std::slice::from_raw_parts(source.add(y * pitch), row);
-                let to = &mut out[y * row..(y + 1) * row];
-                to.copy_from_slice(from);
-                // El escritorio es opaco: el compositor trata el BGRA como
-                // premultiplicado y un alfa 0 lo volvería negro.
-                for pixel in to.as_chunks_mut::<4>().0 {
-                    pixel[3] = 255;
-                }
-            }
-            self.context.Unmap(&staging, 0);
-        }
-        Ok(())
     }
 }
 
@@ -638,6 +657,73 @@ impl Drop for WgcCapture {
         let _ = self._session.Close();
         let _ = self.pool.Close();
     }
+}
+
+/// Vacía la cola de mensajes del hilo actual. WinRT puede entregar eventos
+/// (como el cierre del ítem de captura) por la ventana oculta del apartamento.
+fn pump_thread_messages() {
+    let mut message = MSG::default();
+    // SAFETY: sólo se consumen los mensajes de este hilo; `message` es un
+    // local del tamaño que espera la API.
+    unsafe {
+        while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
+            let _ = TranslateMessage(&message);
+            let _ = DispatchMessageW(&message);
+        }
+    }
+}
+
+/// Copia una textura BGRA de la GPU a `out` como píxeles opacos de arriba
+/// abajo, reutilizando la textura de lectura mientras no cambie el tamaño.
+fn read_bgra_texture(
+    device: &ID3D11Device,
+    context: &ID3D11DeviceContext,
+    staging: &mut Option<(ID3D11Texture2D, u32, u32)>,
+    texture: &ID3D11Texture2D,
+    out: &mut Vec<u8>,
+) -> Result<(), u32> {
+    let mut desc = D3D11_TEXTURE2D_DESC::default();
+    // SAFETY: `texture` es válida y `desc` es un local del tamaño que espera
+    // la API.
+    unsafe { texture.GetDesc(&mut desc) };
+    if desc.Width < 2 || desc.Height < 2 || desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM {
+        return Err(CAPTURE_READ);
+    }
+    let (width, height) = (desc.Width, desc.Height);
+    let reusable = matches!(staging.as_ref(), Some((_, w, h)) if *w == width && *h == height);
+    if !reusable {
+        let created =
+            super::render::create_staging_texture(device, width, height, DXGI_FORMAT_B8G8R8A8_UNORM)
+                .ok_or(CAPTURE_READ)?;
+        *staging = Some((created, width, height));
+    }
+    let staging = staging.as_ref().map(|(texture, _, _)| texture.clone()).ok_or(CAPTURE_READ)?;
+    let row = width as usize * 4;
+    out.resize(row * height as usize, 0);
+    let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+    // SAFETY: la textura STAGING tiene el mismo tamaño y formato que la de
+    // origen; `Map` la expone para lectura hasta `Unmap`, y `out` tiene
+    // exactamente `row * height` bytes.
+    unsafe {
+        context.CopyResource(&staging, texture);
+        context
+            .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
+            .map_err(|_| CAPTURE_MAP)?;
+        let pitch = mapped.RowPitch as usize;
+        let source = mapped.pData as *const u8;
+        for y in 0..height as usize {
+            let from = std::slice::from_raw_parts(source.add(y * pitch), row);
+            let to = &mut out[y * row..(y + 1) * row];
+            to.copy_from_slice(from);
+            // El escritorio es opaco: el compositor trata el BGRA como
+            // premultiplicado y un alfa 0 lo volvería negro.
+            for pixel in to.as_chunks_mut::<4>().0 {
+                pixel[3] = 255;
+            }
+        }
+        context.Unmap(&staging, 0);
+    }
+    Ok(())
 }
 
 /// Elemento de captura WGC para la pantalla o la ventana del origen.
@@ -655,6 +741,196 @@ fn capture_item(source: &Source) -> windows::core::Result<GraphicsCaptureItem> {
     }
 }
 
+// ---------- Captura con DXGI Desktop Duplication ----------
+
+/// Duplicación del escritorio para una pantalla. Sólo se usa cuando WGC no
+/// está disponible; no compone el cursor del sistema.
+struct DxgiCapture {
+    device: ID3D11Device,
+    context: ID3D11DeviceContext,
+    output: IDXGIOutput1,
+    duplication: Option<IDXGIOutputDuplication>,
+    size: (u32, u32),
+    staging: Option<(ID3D11Texture2D, u32, u32)>,
+}
+
+enum Acquired {
+    Frame { duplication: IDXGIOutputDuplication, resource: IDXGIResource },
+    Timeout,
+    Lost,
+    Failed,
+}
+
+impl DxgiCapture {
+    fn new(source: &Source) -> Result<Self, String> {
+        let Source::Display { handle, .. } = source else {
+            return Err("DXGI sólo captura pantallas".into());
+        };
+        let (device, context) =
+            super::render::create_device().ok_or_else(|| "no se pudo crear Direct3D 11".to_string())?;
+        let dxgi: IDXGIDevice = device.cast().map_err(|error| error.to_string())?;
+        // SAFETY: el dispositivo DXGI es válido y la lista de salidas se
+        // consulta con un índice acotado.
+        let adapter = unsafe { dxgi.GetAdapter() }.map_err(|error| error.to_string())?;
+        let mut output = None;
+        for index in 0..16 {
+            // SAFETY: `EnumOutputs` devuelve error al pasar del último.
+            let Ok(candidate) = (unsafe { adapter.EnumOutputs(index) }) else {
+                break;
+            };
+            // SAFETY: la salida es válida; el descriptor se copia a un local.
+            let Ok(desc) = (unsafe { candidate.GetDesc() }) else {
+                continue;
+            };
+            if desc.AttachedToDesktop.as_bool() && desc.Monitor.0 as isize == *handle {
+                output = Some(candidate);
+                break;
+            }
+        }
+        let output =
+            output.ok_or_else(|| "la pantalla no está en el adaptador de Direct3D".to_string())?;
+        let output: IDXGIOutput1 = output.cast().map_err(|error| error.to_string())?;
+        let mut capture = Self {
+            device,
+            context,
+            output,
+            duplication: None,
+            size: (0, 0),
+            staging: None,
+        };
+        capture.reacquire().map_err(|_| {
+            "no se pudo duplicar el escritorio (¿pantalla girada o en otro adaptador?)".to_string()
+        })?;
+        Ok(capture)
+    }
+
+    /// (Re)crea la duplicación: el escritorio cambió de modo o se bloqueó y
+    /// la anterior deja de ser válida.
+    fn reacquire(&mut self) -> Result<(), u32> {
+        // Soltar la anterior antes de pedir otra: DXGI sólo admite una.
+        self.duplication = None;
+        // SAFETY: la salida y el dispositivo siguen vivos; la duplicación se
+        // guarda y se suelta con la estructura.
+        let duplication =
+            unsafe { self.output.DuplicateOutput(&self.device) }.map_err(|_| DXGI_ACCESS_LOST)?;
+        // SAFETY: la duplicación es válida; el descriptor se copia a un local.
+        let desc = unsafe { duplication.GetDesc() };
+        if desc.Rotation != DXGI_MODE_ROTATION_IDENTITY {
+            return Err(DXGI_ROTATED);
+        }
+        if desc.ModeDesc.Width < 2 || desc.ModeDesc.Height < 2 {
+            return Err(DXGI_ACQUIRE);
+        }
+        self.size = (desc.ModeDesc.Width, desc.ModeDesc.Height);
+        self.staging = None;
+        self.duplication = Some(duplication);
+        Ok(())
+    }
+
+    fn acquire(&self) -> Acquired {
+        let Some(duplication) = self.duplication.as_ref() else {
+            return Acquired::Lost;
+        };
+        let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
+        let mut resource: Option<IDXGIResource> = None;
+        // SAFETY: la duplicación es válida; `info` y `resource` son locales y
+        // el recurso queda retenido hasta `ReleaseFrame`.
+        match unsafe { duplication.AcquireNextFrame(0, &mut info, &mut resource) } {
+            Ok(()) => match resource {
+                Some(resource) => Acquired::Frame { duplication: duplication.clone(), resource },
+                None => Acquired::Failed,
+            },
+            Err(error) if error.code() == DXGI_ERROR_WAIT_TIMEOUT => Acquired::Timeout,
+            Err(error) if error.code() == DXGI_ERROR_ACCESS_LOST => Acquired::Lost,
+            Err(_) => Acquired::Failed,
+        }
+    }
+
+    fn capture(&mut self, out: &mut Vec<u8>) -> Result<Option<(u32, u32)>, u32> {
+        let (duplication, resource) = match self.acquire() {
+            Acquired::Frame { duplication, resource } => (duplication, resource),
+            Acquired::Timeout => return Ok(None),
+            Acquired::Lost => {
+                // Bloqueo de sesión, cambio de modo o UAC: se recrea y se
+                // espera al siguiente frame.
+                self.reacquire()?;
+                return Ok(None);
+            }
+            Acquired::Failed => return Err(DXGI_ACQUIRE),
+        };
+        let result = (|| {
+            let texture: ID3D11Texture2D = resource.cast().map_err(|_| DXGI_ACQUIRE)?;
+            read_bgra_texture(&self.device, &self.context, &mut self.staging, &texture, out)?;
+            Ok(Some(self.size))
+        })();
+        // SAFETY: el frame se suelta después de copiarlo y antes de pedir otro.
+        let _ = unsafe { duplication.ReleaseFrame() };
+        result
+    }
+}
+
+// ---------- Selección de backend ----------
+
+enum Backend {
+    Wgc(WgcCapture),
+    Dxgi(DxgiCapture),
+    Gdi {
+        /// Ventana de origen, para notar su cierre sin esperar a los fallos.
+        window: Option<HWND>,
+    },
+}
+
+impl Backend {
+    fn capture(&mut self, shared: &Shared, out: &mut Vec<u8>) -> Result<Option<(u32, u32)>, u32> {
+        match self {
+            Self::Wgc(capture) => capture.capture(out),
+            Self::Dxgi(capture) => capture.capture(out),
+            Self::Gdi { .. } => capture_frame(shared, out).map(Some),
+        }
+    }
+
+    fn closed(&self) -> bool {
+        // SAFETY: consultar un handle no lo modifica; si ya no existe,
+        // `IsWindow` devuelve falso.
+        let gone = |hwnd: &HWND| unsafe { !IsWindow(Some(*hwnd)).as_bool() };
+        match self {
+            Self::Wgc(capture) => capture.closed(),
+            Self::Dxgi(_) => false,
+            Self::Gdi { window } => window.as_ref().is_some_and(gone),
+        }
+    }
+}
+
+/// WGC si se puede; si no, DXGI para pantallas (salvo que se pida cursor);
+/// GDI como última reserva.
+fn select_backend(shared: &Shared) -> Backend {
+    if !matches!(&shared.source, Source::AudioOnly) {
+        match WgcCapture::new(&shared.source, shared.cursor) {
+            Ok(capture) => {
+                log::info!("Captura con Windows.Graphics.Capture");
+                return Backend::Wgc(capture);
+            }
+            Err(error) => log::info!("WGC no disponible: {error}"),
+        }
+        // DXGI no dibuja el cursor; cuando se pide, GDI lo compone.
+        if !shared.cursor && matches!(&shared.source, Source::Display { .. }) {
+            match DxgiCapture::new(&shared.source) {
+                Ok(capture) => {
+                    log::info!("Captura con DXGI Desktop Duplication");
+                    return Backend::Dxgi(capture);
+                }
+                Err(error) => log::info!("DXGI no disponible: {error}"),
+            }
+        }
+    }
+    let window = match &shared.source {
+        Source::Window { hwnd } => Some(HWND(*hwnd as *mut _)),
+        _ => None,
+    };
+    log::info!("Captura con GDI");
+    Backend::Gdi { window }
+}
+
 fn spawn_capture(
     shared: Arc<Shared>,
     reason: Arc<Mutex<Option<StopReason>>>,
@@ -664,30 +940,21 @@ fn spawn_capture(
         // COM en este hilo: lo necesita el pool libre de hilos de WGC y la
         // fábrica de interop.
         let _com = super::com::com_init();
-        let mut wgc = if matches!(&shared.source, Source::AudioOnly) {
-            None
-        } else {
-            match WgcCapture::new(&shared.source, shared.cursor) {
-                Ok(capture) => {
-                    log::info!("Captura con Windows.Graphics.Capture");
-                    Some(capture)
-                }
-                Err(error) => {
-                    log::info!("Captura con GDI: {error}");
-                    None
-                }
-            }
-        };
+        let mut backend = select_backend(&shared);
         let mut failures = 0u32;
         let mut next = Instant::now();
         let mut scratch = Vec::new();
         let mut captured: Option<(u32, u32)> = None;
         while !shared.stopped.load(Ordering::Relaxed) {
+            // El cierre de una ventana WGC se detecta por evento: se para sin
+            // esperar al límite de fallos.
+            if backend.closed() {
+                *reason.lock().unwrap_or_else(|e| e.into_inner()) =
+                    Some(StopReason::System(i64::from(WGC_CLOSED)));
+                break;
+            }
             let started = Instant::now();
-            let result = match &mut wgc {
-                Some(capture) => capture.capture(&mut scratch),
-                None => capture_frame(&shared, &mut scratch).map(Some),
-            };
+            let result = backend.capture(&shared, &mut scratch);
             let publish_now = match result {
                 Ok(Some(size)) => {
                     failures = 0;
@@ -1109,5 +1376,117 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         panic!("WGC no entregó ningún frame en 5 s");
+    }
+
+    /// Captura real con DXGI, a mano:
+    /// `cargo test -p midulive-platform captures_one_frame_with_dxgi -- --ignored`.
+    /// Igual que WGC, necesita un escritorio interactivo.
+    #[test]
+    #[ignore = "DXGI necesita un escritorio interactivo"]
+    fn captures_one_frame_with_dxgi() {
+        let _com = super::super::com::com_init();
+        let monitor =
+            monitors().into_iter().find(|m| m.id == main_display_id()).expect("una pantalla principal");
+        let source = Source::Display {
+            handle: monitor.handle,
+            x: monitor.x,
+            y: monitor.y,
+            width: monitor.width,
+            height: monitor.height,
+        };
+        let mut capture = DxgiCapture::new(&source).expect("duplicación DXGI");
+        let mut out = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            if let Ok(Some((width, height))) = capture.capture(&mut out) {
+                assert!(width >= 2 && height >= 2);
+                assert_eq!(out.len(), width as usize * height as usize * 4);
+                assert!(out.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 255));
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("DXGI no entregó ningún frame en 5 s");
+    }
+
+    /// El evento `Closed` de WGC tiene que avisar al destruir la ventana.
+    /// `cargo test -p midulive-platform wgc_reports_a_closed_window -- --ignored`
+    #[test]
+    #[ignore = "WGC necesita un escritorio interactivo"]
+    fn wgc_reports_a_closed_window() {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DestroyWindow, DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, SW_SHOW,
+            ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WS_OVERLAPPEDWINDOW,
+        };
+
+        let _com = super::super::com::com_init();
+        assert!(matches!(GraphicsCaptureSession::IsSupported(), Ok(true)));
+        // La ventana vive en su propio hilo con bucle de mensajes, como una
+        // ventana real: sólo así DWM la compone y WGC avisa de su cierre.
+        let (tx, rx) = std::sync::mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_thread = stop.clone();
+        let window_thread = std::thread::spawn(move || {
+            // SAFETY: ventana del sistema (`STATIC`) con handles nulos.
+            let hwnd = unsafe {
+                CreateWindowExW(
+                    WINDOW_EX_STYLE::default(),
+                    windows::core::w!("STATIC"),
+                    windows::core::w!("Midulive WGC test"),
+                    WS_OVERLAPPEDWINDOW,
+                    0,
+                    0,
+                    320,
+                    240,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+            }
+            .expect("ventana de prueba");
+            // SAFETY: la ventana la creó este hilo.
+            let _ = unsafe { ShowWindow(hwnd, SW_SHOW) };
+            let _ = tx.send(hwnd.0 as isize);
+            let mut message = MSG::default();
+            loop {
+                // SAFETY: el bucle consume sólo mensajes de este hilo.
+                while unsafe { PeekMessageW(&mut message, None, 0, 0, PM_REMOVE) }.as_bool() {
+                    let _ = unsafe { TranslateMessage(&message) };
+                    let _ = unsafe { DispatchMessageW(&message) };
+                }
+                if stop_thread.load(Ordering::Relaxed) {
+                    // SAFETY: la ventana la creó este hilo.
+                    let _ = unsafe { DestroyWindow(hwnd) };
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        });
+        let hwnd = rx.recv().expect("HWND de la ventana");
+        let source = Source::Window { hwnd };
+        let mut capture = WgcCapture::new(&source, false).expect("sesión WGC de la ventana");
+        let mut out = Vec::new();
+        // Primero un frame real: si la sesión nunca llega a capturar, el
+        // evento de cierre no dice nada de nuestro código.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut got_frame = false;
+        while Instant::now() < deadline && !got_frame {
+            got_frame = matches!(capture.capture(&mut out), Ok(Some(_)));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(got_frame, "WGC no capturó la ventana de prueba");
+        stop.store(true, Ordering::Relaxed);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            if capture.closed() {
+                window_thread.join().ok();
+                return;
+            }
+            let _ = capture.capture(&mut out);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        window_thread.join().ok();
+        panic!("WGC no avisó del cierre de la ventana");
     }
 }
