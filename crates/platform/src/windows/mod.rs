@@ -22,6 +22,7 @@ mod imaging;
 mod mf;
 
 pub mod draw;
+pub mod web;
 #[path = "../stub/exec.rs"]
 pub mod exec;
 #[path = "../stub/input.rs"]
@@ -30,5 +31,3 @@ pub mod input;
 pub mod net;
 #[path = "../stub/segment.rs"]
 pub mod segment;
-#[path = "../stub/web.rs"]
-pub mod web;
