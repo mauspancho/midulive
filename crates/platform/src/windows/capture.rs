@@ -3,11 +3,10 @@
 // section 7 of the license (attribution, trademarks): see NOTICE.md.
 //! Captura de pantalla y de ventanas en Windows.
 //!
-//! Primer corte de la fase 1: enumeración real de pantallas y ventanas con
-//! Win32 y captura con GDI (`BitBlt` para pantallas, `PrintWindow` para
-//! ventanas) a frames BGRA en memoria. La captura por Windows.Graphics.Capture
-//! sobre Direct3D llega en el siguiente paso y sustituirá al GDI sin cambiar la
-//! API neutral.
+//! Enumeración real de pantallas y ventanas con Win32 y dos backends de
+//! captura a frames BGRA en memoria: Windows.Graphics.Capture (WGC) sobre
+//! Direct3D 11 cuando el sistema lo soporta, y GDI (`BitBlt` para pantallas,
+//! `PrintWindow` para ventanas) como reserva. La API neutral no cambia.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -15,14 +14,28 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use windows::core::{BOOL, PCWSTR, PWSTR};
+use windows::Graphics::Capture::{Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession};
+use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
+use windows::Graphics::DirectX::DirectXPixelFormat;
+use windows::Graphics::SizeInt32;
+use windows::core::{BOOL, Interface, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, RECT, TRUE};
+use windows::Win32::Graphics::Direct3D11::{
+    D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, D3D11_TEXTURE2D_DESC, ID3D11Device, ID3D11DeviceContext,
+    ID3D11Texture2D,
+};
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
+use windows::Win32::Graphics::Dxgi::IDXGIDevice;
 use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, EnumDisplayDevicesW,
     EnumDisplayMonitors, EnumDisplaySettingsW, GetDC, GetDIBits, GetMonitorInfoW, ReleaseDC, SelectObject, BITMAPINFO,
     BITMAPINFOHEADER, BI_RGB, CAPTUREBLT, DEVMODEW, DIB_RGB_COLORS, DISPLAY_DEVICEW, ENUM_CURRENT_SETTINGS, HDC,
     HGDIOBJ, HMONITOR, MONITORINFO, MONITORINFOEXW, ROP_CODE, SRCCOPY,
 };
+use windows::Win32::System::WinRT::Direct3D11::{
+    CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess,
+};
+use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
 use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
 use windows::Win32::System::Threading::{
     OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -51,6 +64,9 @@ const RENDER_FULL_CONTENT: PRINT_WINDOW_FLAGS = PRINT_WINDOW_FLAGS(2);
 /// virtual (puede ser negativo: hay monitores a la izquierda del principal).
 pub(crate) struct Monitor {
     pub id: u32,
+    /// `HMONITOR` de la enumeración, para WGC. Se guarda como `isize` porque
+    /// cruza al hilo de captura (los handles de Win32 son valores).
+    pub handle: isize,
     /// Identificador estable entre reconexiones: el dispositivo GDI
     /// (`\\.\DISPLAY1`).
     pub name: String,
@@ -142,6 +158,7 @@ pub(crate) fn monitors() -> Vec<Monitor> {
         }
         out.push(Monitor {
             id: display_id(&name),
+            handle: handle.0 as isize,
             label: friendly_name(&name),
             name: name.clone(),
             x: rect.left,
@@ -326,7 +343,7 @@ struct Shared {
 }
 
 enum Source {
-    Display { x: i32, y: i32, width: u32, height: u32 },
+    Display { handle: isize, x: i32, y: i32, width: u32, height: u32 },
     Window { hwnd: isize },
     /// Sólo audio del sistema: un frame diminuto para no romper el motor.
     AudioOnly,
@@ -364,7 +381,13 @@ impl ScreenStream {
                     .or_else(|| if options.exact_display { None } else { all.first() })?;
                 let _ = cursor;
                 (
-                    Source::Display { x: monitor.x, y: monitor.y, width: monitor.width, height: monitor.height },
+                    Source::Display {
+                        handle: monitor.handle,
+                        x: monitor.x,
+                        y: monitor.y,
+                        width: monitor.width,
+                        height: monitor.height,
+                    },
                     Some(monitor.id),
                     (monitor.width, monitor.height),
                 )
@@ -456,33 +479,241 @@ fn window_size(hwnd: isize) -> Option<(u32, u32)> {
     Some(((rect.right - rect.left).max(2) as u32, (rect.bottom - rect.top).max(2) as u32))
 }
 
+// ---------- Captura con Windows.Graphics.Capture ----------
+
+/// Códigos propios de WGC: se registran como `StopReason::System`.
+const WGC_FRAME: u32 = 20;
+const WGC_SURFACE: u32 = 21;
+const WGC_READ: u32 = 22;
+const WGC_MAP: u32 = 23;
+
+/// Una captura WGC en marcha, siempre en el hilo que la creó: las interfaces
+/// COM y el pool libre de hilos no cruzan de hilo.
+struct WgcCapture {
+    device: ID3D11Device,
+    context: ID3D11DeviceContext,
+    winrt_device: IDirect3DDevice,
+    pool: Direct3D11CaptureFramePool,
+    /// Mantiene viva la sesión: al soltarse se detiene la captura.
+    _session: GraphicsCaptureSession,
+    size: SizeInt32,
+    /// Textura de lectura reutilizada mientras el tamaño no cambie.
+    staging: Option<(ID3D11Texture2D, u32, u32)>,
+}
+
+impl WgcCapture {
+    fn new(source: &Source, cursor: bool) -> Result<Self, String> {
+        let supported = GraphicsCaptureSession::IsSupported().map_err(|error| error.to_string())?;
+        if !supported {
+            return Err("Windows.Graphics.Capture no está disponible".into());
+        }
+        let item = capture_item(source).map_err(|error| error.to_string())?;
+        let (device, context) =
+            super::render::create_device().ok_or_else(|| "no se pudo crear Direct3D 11".to_string())?;
+        let dxgi: IDXGIDevice = device.cast().map_err(|error| error.to_string())?;
+        // SAFETY: el dispositivo DXGI es válido y se conserva hasta soltar la
+        // superficie de WinRT; la llamada sólo lee su identidad.
+        let inspectable =
+            unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi) }.map_err(|error| error.to_string())?;
+        let winrt_device: IDirect3DDevice = inspectable.cast().map_err(|error| error.to_string())?;
+        let size = item.Size().map_err(|error| error.to_string())?;
+        if size.Width < 2 || size.Height < 2 {
+            return Err(format!("tamaño de captura no válido: {}x{}", size.Width, size.Height));
+        }
+        let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
+            &winrt_device,
+            DirectXPixelFormat::B8G8R8A8UIntNormalized,
+            2,
+            size,
+        )
+        .map_err(|error| error.to_string())?;
+        let session = pool.CreateCaptureSession(&item).map_err(|error| error.to_string())?;
+        // En Windows 10 estas opciones no existen: el error se ignora y la
+        // captura sigue con el borde y el cursor que decida el sistema.
+        let _ = session.SetIsCursorCaptureEnabled(cursor);
+        let _ = session.SetIsBorderRequired(false);
+        session.StartCapture().map_err(|error| error.to_string())?;
+        Ok(Self { device, context, winrt_device, pool, _session: session, size, staging: None })
+    }
+
+    /// Un frame nuevo en `out`, o `None` si aún no hay novedades (quien llama
+    /// republica el último para no romper el ritmo). El frame se cierra
+    /// siempre: el pool sólo tiene dos y no entregaría más si se quedaran
+    /// retenidos.
+    fn capture(&mut self, out: &mut Vec<u8>) -> Result<Option<(u32, u32)>, u32> {
+        let frame = match self.pool.TryGetNextFrame() {
+            Ok(frame) => frame,
+            Err(_) => return Ok(None),
+        };
+        let result = (|| {
+            let size = frame.ContentSize().map_err(|_| WGC_FRAME)?;
+            if size.Width < 2 || size.Height < 2 {
+                return Ok(None);
+            }
+            if size.Width != self.size.Width || size.Height != self.size.Height {
+                // La pantalla o la ventana cambió de tamaño: el pool se recrea
+                // y este frame ya no sirve.
+                let _ = self.pool.Recreate(
+                    &self.winrt_device,
+                    DirectXPixelFormat::B8G8R8A8UIntNormalized,
+                    2,
+                    size,
+                );
+                self.size = size;
+                self.staging = None;
+                return Ok(None);
+            }
+            let texture = frame
+                .Surface()
+                .and_then(|surface| surface.cast::<IDirect3DDxgiInterfaceAccess>())
+                .and_then(|access| {
+                    // SAFETY: la superficie envuelve una textura de nuestro
+                    // dispositivo; la interfaz pedida es `ID3D11Texture2D`.
+                    unsafe { access.GetInterface::<ID3D11Texture2D>() }
+                })
+                .map_err(|_| WGC_SURFACE)?;
+            self.read_texture(&texture, out)?;
+            Ok(Some((size.Width as u32, size.Height as u32)))
+        })();
+        let _ = frame.Close();
+        result
+    }
+
+    /// Copia la textura de la GPU a `out` como BGRA opaco de arriba abajo.
+    fn read_texture(&mut self, texture: &ID3D11Texture2D, out: &mut Vec<u8>) -> Result<(), u32> {
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        // SAFETY: `texture` es válida y `desc` es un local del tamaño que
+        // espera la API.
+        unsafe { texture.GetDesc(&mut desc) };
+        if desc.Width < 2 || desc.Height < 2 {
+            return Err(WGC_READ);
+        }
+        let (width, height) = (desc.Width, desc.Height);
+        let reusable = matches!(
+            &self.staging,
+            Some((_, w, h)) if *w == width && *h == height
+        );
+        if !reusable {
+            let created = super::render::create_staging_texture(
+                &self.device,
+                width,
+                height,
+                DXGI_FORMAT_B8G8R8A8_UNORM,
+            )
+            .ok_or(WGC_READ)?;
+            self.staging = Some((created, width, height));
+        }
+        let staging = self.staging.as_ref().map(|(texture, _, _)| texture.clone()).ok_or(WGC_READ)?;
+        let row = width as usize * 4;
+        out.resize(row * height as usize, 0);
+        let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+        // SAFETY: la textura STAGING tiene el mismo tamaño y formato que la de
+        // origen; `Map` la expone para lectura hasta `Unmap`, y `out` tiene
+        // exactamente `row * height` bytes.
+        unsafe {
+            self.context.CopyResource(&staging, texture);
+            self.context
+                .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
+                .map_err(|_| WGC_MAP)?;
+            let pitch = mapped.RowPitch as usize;
+            let source = mapped.pData as *const u8;
+            for y in 0..height as usize {
+                let from = std::slice::from_raw_parts(source.add(y * pitch), row);
+                let to = &mut out[y * row..(y + 1) * row];
+                to.copy_from_slice(from);
+                // El escritorio es opaco: el compositor trata el BGRA como
+                // premultiplicado y un alfa 0 lo volvería negro.
+                for pixel in to.as_chunks_mut::<4>().0 {
+                    pixel[3] = 255;
+                }
+            }
+            self.context.Unmap(&staging, 0);
+        }
+        Ok(())
+    }
+}
+
+impl Drop for WgcCapture {
+    fn drop(&mut self) {
+        let _ = self._session.Close();
+        let _ = self.pool.Close();
+    }
+}
+
+/// Elemento de captura WGC para la pantalla o la ventana del origen.
+fn capture_item(source: &Source) -> windows::core::Result<GraphicsCaptureItem> {
+    let interop: IGraphicsCaptureItemInterop =
+        windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
+    // SAFETY: el handle viene de la enumeración de Win32 y sigue vivo mientras
+    // dura la captura; la fábrica sólo lee sus propiedades.
+    unsafe {
+        match source {
+            Source::Display { handle, .. } => interop.CreateForMonitor(HMONITOR(*handle as *mut _)),
+            Source::Window { hwnd } => interop.CreateForWindow(HWND(*hwnd as *mut _)),
+            Source::AudioOnly => Err(windows::Win32::Foundation::E_INVALIDARG.into()),
+        }
+    }
+}
+
 fn spawn_capture(
     shared: Arc<Shared>,
     reason: Arc<Mutex<Option<StopReason>>>,
     handler: Arc<dyn SampleHandler>,
 ) -> JoinHandle<()> {
     let spawned = std::thread::Builder::new().name("midulive-capture".into()).spawn(move || {
+        // COM en este hilo: lo necesita el pool libre de hilos de WGC y la
+        // fábrica de interop.
+        let _com = super::com::com_init();
+        let mut wgc = if matches!(&shared.source, Source::AudioOnly) {
+            None
+        } else {
+            match WgcCapture::new(&shared.source, shared.cursor) {
+                Ok(capture) => {
+                    log::info!("Captura con Windows.Graphics.Capture");
+                    Some(capture)
+                }
+                Err(error) => {
+                    log::info!("Captura con GDI: {error}");
+                    None
+                }
+            }
+        };
         let mut failures = 0u32;
         let mut next = Instant::now();
+        let mut scratch = Vec::new();
+        let mut captured: Option<(u32, u32)> = None;
         while !shared.stopped.load(Ordering::Relaxed) {
             let started = Instant::now();
-            let mut scratch = Vec::new();
-            match capture_frame(&shared, &mut scratch) {
-                Ok((src_w, src_h)) => {
+            let result = match &mut wgc {
+                Some(capture) => capture.capture(&mut scratch),
+                None => capture_frame(&shared, &mut scratch).map(Some),
+            };
+            let publish_now = match result {
+                Ok(Some(size)) => {
                     failures = 0;
-                    if let Some(buffer) = shared.pool.next_mut() {
-                        let frame = publish(&shared, &scratch, (src_w, src_h), buffer);
-                        handler.video(frame, Instant::now());
-                    }
+                    captured = Some(size);
+                    true
                 }
+                // Sin frame nuevo: se republica el último; si aún no hay
+                // ninguno, se espera al siguiente intervalo.
+                Ok(None) => captured.is_some(),
                 Err(code) => {
                     failures += 1;
                     log::warn!("Captura fallida ({code}), intento {failures}");
                     if failures >= 60 {
-                        *reason.lock().unwrap_or_else(|e| e.into_inner()) = Some(StopReason::System(i64::from(code)));
+                        *reason.lock().unwrap_or_else(|e| e.into_inner()) =
+                            Some(StopReason::System(i64::from(code)));
                         break;
                     }
+                    false
                 }
+            };
+            if publish_now
+                && let Some((src_w, src_h)) = captured
+                && let Some(buffer) = shared.pool.next_mut()
+            {
+                let frame = publish(&shared, &scratch, (src_w, src_h), buffer);
+                handler.video(frame, Instant::now());
             }
             let interval = Duration::from_micros(shared.interval_us.load(Ordering::Relaxed));
             next = next.max(started) + interval;
@@ -507,7 +738,7 @@ fn spawn_capture(
 /// tamaño.
 fn capture_frame(shared: &Shared, out: &mut Vec<u8>) -> Result<(u32, u32), u32> {
     let (width, height, origin, window) = match &shared.source {
-        Source::Display { x, y, width, height } => (*width as i32, *height as i32, (*x, *y), None),
+        Source::Display { x, y, width, height, .. } => (*width as i32, *height as i32, (*x, *y), None),
         Source::Window { hwnd } => {
             let (width, height) = window_size(*hwnd).ok_or(5u32)?;
             (width as i32, height as i32, (0, 0), Some(*hwnd))
@@ -842,5 +1073,41 @@ mod tests {
         let mut out = vec![0u8; 2 * 2 * 4];
         frame::scale_bgra(&source, 16, 4, 4, &mut out, 2, 2, 8);
         assert!(out.iter().all(|&b| b == 7));
+    }
+
+    /// Captura real con WGC, a mano:
+    /// `cargo test -p midulive-platform captures_one_frame_with_wgc -- --ignored`.
+    /// No entra en CI: un agente sin escritorio interactivo no entrega frames
+    /// aunque Windows.Graphics.Capture esté instalado.
+    #[test]
+    #[ignore = "WGC necesita un escritorio interactivo"]
+    fn captures_one_frame_with_wgc() {
+        let _com = super::super::com::com_init();
+        assert!(
+            matches!(GraphicsCaptureSession::IsSupported(), Ok(true)),
+            "Windows.Graphics.Capture disponible"
+        );
+        let monitor =
+            monitors().into_iter().find(|m| m.id == main_display_id()).expect("una pantalla principal");
+        let source = Source::Display {
+            handle: monitor.handle,
+            x: monitor.x,
+            y: monitor.y,
+            width: monitor.width,
+            height: monitor.height,
+        };
+        let mut capture = WgcCapture::new(&source, false).expect("sesión WGC");
+        let mut out = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while Instant::now() < deadline {
+            if let Ok(Some((width, height))) = capture.capture(&mut out) {
+                assert!(width >= 2 && height >= 2);
+                assert_eq!(out.len(), width as usize * height as usize * 4);
+                assert!(out.as_chunks::<4>().0.iter().all(|pixel| pixel[3] == 255));
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("WGC no entregó ningún frame en 5 s");
     }
 }

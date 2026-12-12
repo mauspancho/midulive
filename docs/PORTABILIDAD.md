@@ -300,8 +300,8 @@ disponible” sin panic.
 
 ### Fase 1 — Windows: vídeo (2–3 semanas)
 
-> Primer corte implementado (captura GDI, frames en CPU y H.264 por software):
-> ver §16.
+> Captura GDI primero (§16) y WGC después (§21), frames en CPU y H.264 por
+> software.
 
 - Tipos de frame respaldados por textura D3D11 + CPU readback para preview.
 - Captura WGC (pantalla/ventana) y DXGI fallback; selección de monitores/ventanas.
@@ -602,10 +602,10 @@ la función de ocultar notificaciones de macOS.
 
 ## 16. Fase 1 (Windows: vídeo)
 
-Estado: **captura GDI, compositor Direct3D 11 y codificador H.264 por software de
-Media Foundation**. La app compila, compone y graba un MP4 en Windows 11 con
-`stable-x86_64-pc-windows-gnu`; el directo completo todavía no por el audio (fase 2)
-y por la captura WGC y el MFT de hardware (siguiente paso).
+Estado: **captura WGC con reserva GDI (§21), compositor Direct3D 11 y codificador
+H.264 por software de Media Foundation**. La app compila, compone y graba un MP4 en
+Windows 11 con `stable-x86_64-pc-windows-gnu`; el directo completo todavía no por el
+audio (fase 2) y por el MFT de hardware (siguiente paso).
 
 ### Lo implementado
 
@@ -698,14 +698,15 @@ y por la captura WGC y el MFT de hardware (siguiente paso).
 - `--selftest --software --secs 2`: **exit 0** sobre una RTX 4060 Ti (D3D11): 31 fps
   compuestos, 43 frames H.264 y MP4 con `ftyp`/`moov`/`avc1` en
   `%TEMP%\midulive-selftest`. Captura GDI y MFT por software van en CPU (≈21 fps
-  codificados en 2 s); el `--snapshot` PNG aún no se guarda en Windows.
-- **No verificado:** directo RTMP completo, MFT de hardware, captura WGC, imágenes y
-  regresiones en macOS (sólo type-check del backend). El audio WASAPI + AAC se verificó
-  aparte en la fase 2 (§17).
+  codificados en 2 s); el `--snapshot` PNG ya se guarda con WIC/Direct2D (§20).
+- **No verificado:** directo RTMP completo, MFT de hardware y regresiones en macOS
+  (sólo type-check del backend). El audio WASAPI + AAC se verificó aparte (§17),
+  las imágenes y el dibujo en §19–§20 y la captura WGC en §21.
 
 ### Lo que falta para cerrar la fase 1
 
-1. Captura WGC (pantalla/ventana) con DXGI de reserva y frames respaldados por textura,
+1. Captura WGC (pantalla/ventana): hecho (§21). La reserva es GDI; faltan DXGI
+   Desktop Duplication como segunda reserva y los frames respaldados por textura,
    para no subir cada frame de la CPU.
 2. MFT de hardware (NVENC/QSV/AMF) con su ruta asíncrona y HEVC.
 3. Imágenes por WIC para `load_image`/`image_size`: hecho (§19). `draw::write_png`
@@ -1012,5 +1013,64 @@ macOS (rectángulos con el origen abajo a la izquierda, píxeles de arriba abajo
 ### Lo que falta de la fase 3
 
 - Segmentación por fondo (`stub/segment.rs`), todavía stub.
-- Captura WGC, MFT de hardware y HEVC de la fase 1.
+- MFT de hardware y HEVC de la fase 1; la captura WGC ya está en §21.
 - Validar regresiones en macOS: no hay máquina Apple disponible.
+
+## 21. Fase 1 (Windows: captura con Windows.Graphics.Capture)
+
+Estado: **la captura de pantallas y ventanas usa WGC** (Windows.Graphics.Capture
+sobre Direct3D 11) y cae a GDI si el sistema no lo soporta. La API neutral
+(`ScreenStream`, `Shareable`, `--selftest`) no cambia.
+
+### Lo implementado
+
+- `crates/platform/src/windows/capture.rs`:
+  - `Monitor` guarda su `HMONITOR`; el elemento de captura se crea con
+    `IGraphicsCaptureItemInterop::CreateForMonitor`/`CreateForWindow`.
+  - `Direct3D11CaptureFramePool::CreateFreeThreaded` + `GraphicsCaptureSession`,
+    con cursor y sin borde cuando el sistema lo permite. El pool y la sesión
+    viven en el hilo de captura (COM MTA) y se cierran al soltarlos.
+  - El frame de WinRT se convierte a `ID3D11Texture2D`
+    (`IDirect3DDxgiInterfaceAccess`) y se copia a una textura `STAGING` para
+    leerlo en la CPU; el alfa se fuerza a 255 porque el escritorio es opaco y
+    el compositor trata el BGRA como premultiplicado.
+  - La textura de lectura se reutiliza; si `ContentSize` cambia (ventana
+    redimensionada), se recrea el pool y se descarta ese frame.
+  - Si WGC no está disponible o falla al crearse, el hilo cae a GDI sin
+    cambiar la API. Sin frames nuevos se republica el último para mantener el
+    ritmo.
+- `crates/platform/src/windows/render.rs`: `create_device` y
+  `create_staging_texture` pasan a `pub(crate)` para compartir el dispositivo
+  D3D11 entre compositor y captura.
+- `crates/platform/Cargo.toml`: features `Graphics_Capture`,
+  `Graphics_DirectX_Direct3D11`, `Win32_System_WinRT`,
+  `Win32_System_WinRT_Direct3D11` y `Win32_System_WinRT_Graphics_Capture`.
+
+### Decisiones
+
+- `CreateFreeThreaded` en vez del pool con `DispatcherQueue`: el hilo de
+  captura no tiene bucle de mensajes; se consulta `TryGetNextFrame` a su ritmo
+  (`interval_us`) y se cierra cada frame en el acto para no bloquear el pool.
+- El frame sigue pasando por CPU en este corte; la textura compartida queda
+  para el endurecimiento, igual que en el resto de la fase 1.
+- WGC no existe antes de Windows 10 1903; `IsSupported` y el error de creación
+  se tratan como «usar GDI», no como fallo de la captura.
+
+### Verificado en esta máquina (Windows 11, MinGW)
+
+- `cargo check --workspace --all-targets`: limpio.
+- `cargo clippy -p midulive-platform --all-targets -- -D warnings`: limpio.
+- `cargo test --workspace --all-targets`: **211 tests de la app** (9 ignorados)
+  y **64 de plataforma** (1 ignorado), sin fallos.
+- `cargo test -p midulive-platform captures_one_frame_with_wgc -- --ignored`:
+  **OK**, un frame real de la pantalla principal en 0,22 s con alfa opaco.
+- `--selftest --software --secs 2`: **exit 0**, MP4 con `avc1`/`mp4a`.
+
+### Lo que falta de la captura
+
+- Frames respaldados por textura compartida (sin readback por frame), DXGI
+  Desktop Duplication como segunda reserva y exclusión de la ventana propia.
+- `GraphicsCaptureItem::Closed` para reaccionar al cierre de la ventana antes
+  del límite de 60 fallos.
+- Quitar el borde amarillo en Windows 10 (no hay API) y validar en Windows 11
+  24H2+.

@@ -1079,7 +1079,12 @@ impl Drop for Renderer {
 
 // ---------- Creación de objetos ----------
 
-fn create_device() -> Option<(ID3D11Device, ID3D11DeviceContext)> {
+/// Dispositivo Direct3D 11 (hardware y, si falla, WARP) con soporte BGRA.
+///
+/// Lo comparten el compositor y la captura WGC: ambos necesitan un
+/// dispositivo con `D3D11_CREATE_DEVICE_BGRA_SUPPORT` para convertir sus
+/// superficies en texturas.
+pub(crate) fn create_device() -> Option<(ID3D11Device, ID3D11DeviceContext)> {
     let levels = [D3D_FEATURE_LEVEL_11_0];
     for driver in [D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP] {
         let mut device: Option<ID3D11Device> = None;
@@ -1369,7 +1374,8 @@ fn create_render_texture(
     )
 }
 
-fn create_staging_texture(
+/// Textura de lectura (STAGING) para devolver a la CPU lo que hay en la GPU.
+pub(crate) fn create_staging_texture(
     device: &ID3D11Device,
     width: u32,
     height: u32,
