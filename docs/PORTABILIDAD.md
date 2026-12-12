@@ -734,6 +734,12 @@ y por la captura WGC y el MFT de hardware (siguiente paso).
   - `device_connected()` vuelve a enumerar el endpoint (no comparte el `IMMDevice`
     entre hilos) y `AudioBlock.rate` lleva la frecuencia real del dispositivo; el
     mezclador ya remuestrea a 48 kHz.
+  - El loopback sigue al dispositivo de salida predeterminado: cada segundo se
+    consulta `GetDefaultAudioEndpoint(eRender, eConsole)` y, si cambió (auriculares
+    conectados, otro altavoz…), se reabre el cliente WASAPI sobre el nuevo endpoint
+    sin reiniciar la captura del motor. Si el nuevo no se puede abrir,
+    `AudioSource::stopped_by_system()` reporta el código y `ScreenStream` pide
+    reabrir la captura entera.
 - `CaptureSession` de Windows: el micrófono usa WASAPI. La cámara sigue devolviendo
   `None` (Media Foundation, fase de vídeo de dispositivos).
 - `ScreenStream` con `StreamTarget::SystemAudio`: arranca el loopback y mantiene el
@@ -765,6 +771,11 @@ y por la captura WGC y el MFT de hardware (siguiente paso).
   cámara concreta no cae a otra. La cámara todavía no se abre en Windows.
 - `audio_rate()` de cada destino sigue decidiendo la frecuencia: 48 kHz para casi
   todos, 44,1 kHz para Instagram, y el remuestreo vive en el codificador.
+- El seguimiento del predeterminado del loopback es un sondeo de 1 s dentro del hilo
+  de WASAPI (mismo estilo que `device_connected`), no un callback
+  `IMMNotificationClient`: implementar esa interfaz COM exigiría vtables a mano y
+  rompería `#![forbid(unsafe_code)]`. El cambio de dispositivo salió bien no toca la
+  captura; si falla, se degrada a la reapertura del motor.
 
 ### Verificado en esta máquina (Windows 11, MinGW)
 
@@ -777,17 +788,17 @@ y por la captura WGC y el MFT de hardware (siguiente paso).
   - `devices_are_enumerable_without_panicking`, `captures_microphone_blocks` y
     `captures_system_loopback_blocks`: enumeración real del micrófono, apertura del
     endpoint y bloques `F32Planar` del micrófono y del loopback (si la máquina tiene
-    dispositivos; si no, el test no falla).
+    dispositivos; si no, el test no falla). El del loopback comprueba además que el
+    endpoint abierto es el predeterminado de render y que `stopped_by_system()` no
+    reporta nada ni en marcha ni tras la parada del usuario.
 - `--selftest --software --secs 2`: **exit 0**; ya no aparece el aviso «sin codificador
   AAC» y el MP4 de `%TEMP%\midulive-selftest` tiene `ftyp`/`moov`/`trak`, pista `vide`
   (`avc1`) y pista `soun` (`mp4a`).
 
 ### Lo que falta para cerrar la fase 2
 
-1. Seguir el cambio de dispositivo de salida predeterminado en el loopback (hoy se
-   queda con el endpoint abierto hasta que se reabre la captura).
-2. Segmentación por fondo (`stub/segment.rs`), que sigue siendo un stub en Windows.
-3. Regresiones en macOS: esta fase no toca el backend de macOS, pero no hay una
+1. Segmentación por fondo (`stub/segment.rs`), que sigue siendo un stub en Windows.
+2. Regresiones en macOS: esta fase no toca el backend de macOS, pero no hay una
    máquina Apple para ejecutar sus tests.
 
 La cámara y la lectura de archivos de vídeo ya están implementadas: ver §18.
@@ -870,8 +881,7 @@ La cámara y la lectura de archivos de vídeo ya están implementadas: ver §18.
 
 ### Lo que falta de la fase 2
 
-1. Seguir el cambio de dispositivo de salida predeterminado en el loopback.
-2. Segmentación por fondo (`stub/segment.rs`), todavía stub.
-3. HEVC, captura WGC y MFT por hardware de la fase 1.
-4. Regresiones en macOS y prueba con una cámara física (MJPEG/YUY2) y con archivos
+1. Segmentación por fondo (`stub/segment.rs`), todavía stub.
+2. HEVC, captura WGC y MFT por hardware de la fase 1.
+3. Regresiones en macOS y prueba con una cámara física (MJPEG/YUY2) y con archivos
    MOV/HEVC de cámara.

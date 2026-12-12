@@ -416,7 +416,12 @@ impl ScreenStream {
     }
 
     pub fn stopped_by_system(&self) -> Option<StopReason> {
-        *self.reason.lock().unwrap_or_else(|e| e.into_inner())
+        if let Some(reason) = *self.reason.lock().unwrap_or_else(|e| e.into_inner()) {
+            return Some(reason);
+        }
+        // El loopback cambia de dispositivo por su cuenta; si al hacerlo no
+        // pudo abrir el nuevo predeterminado, pide que se reabra la captura.
+        self.audio.as_ref().and_then(|audio| audio.stopped_by_system())
     }
 
     pub fn stop(&self) {

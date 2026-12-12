@@ -144,6 +144,13 @@ pub fn connected_device_id(video: bool, id: Option<&str>) -> Option<String> {
     }
 }
 
+/// Endpoint de render predeterminado (el que suena ahora mismo).
+fn default_render_id(enumerator: &IMMDeviceEnumerator) -> Option<String> {
+    // SAFETY: enumerador válido y rol documentado.
+    let device = unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) }.ok()?;
+    endpoint_id(&device)
+}
+
 /// Formato del mezclador compartido del dispositivo.
 #[derive(Clone, Copy)]
 struct MixFormat {
@@ -230,6 +237,8 @@ fn convert(format: MixFormat, data: &[u8], frames: usize, left: &mut Vec<f32>, r
 
 struct Shared {
     handler: Arc<dyn SampleHandler>,
+    /// Endpoint abierto ahora mismo (el predeterminado puede cambiar en marcha).
+    device_id: Mutex<String>,
     running: AtomicBool,
     stopped: AtomicBool,
     connected: AtomicBool,
@@ -238,7 +247,6 @@ struct Shared {
 
 /// Captura de audio en marcha (micrófono o loopback del sistema).
 pub struct AudioSource {
-    device_id: String,
     loopback: bool,
     shared: Arc<Shared>,
     thread: Mutex<Option<JoinHandle<()>>>,
@@ -253,12 +261,12 @@ impl AudioSource {
         Self::open(id, false, start_now, handler)
     }
 
-    /// Loopback del dispositivo de salida predeterminado (audio del sistema).
+    /// Loopback del dispositivo de salida predeterminado (audio del sistema). Si
+    /// el usuario cambia el predeterminado en marcha, la captura pasa al nuevo.
     pub fn system(start_now: bool, handler: Arc<dyn SampleHandler>) -> Option<Self> {
         let _guard = com_init().ok()?;
-        // SAFETY: enumerador y rol documentados.
-        let device = unsafe { enumerator().ok()?.GetDefaultAudioEndpoint(eRender, eConsole) }.ok()?;
-        let id = endpoint_id(&device)?;
+        let enumerator = enumerator().ok()?;
+        let id = default_render_id(&enumerator)?;
         drop(_guard);
         Self::open(id, true, start_now, handler)
     }
@@ -266,6 +274,7 @@ impl AudioSource {
     fn open(device_id: String, loopback: bool, start_now: bool, handler: Arc<dyn SampleHandler>) -> Option<Self> {
         let shared = Arc::new(Shared {
             handler,
+            device_id: Mutex::new(device_id.clone()),
             running: AtomicBool::new(start_now),
             stopped: AtomicBool::new(false),
             connected: AtomicBool::new(true),
@@ -273,10 +282,9 @@ impl AudioSource {
         });
         let (ready_tx, ready_rx) = mpsc::channel::<Result<(), i32>>();
         let worker = shared.clone();
-        let id = device_id.clone();
         let spawned = std::thread::Builder::new()
             .name("midulive-wasapi".into())
-            .spawn(move || run(worker, &id, loopback, ready_tx));
+            .spawn(move || run(worker, device_id, loopback, ready_tx));
         let thread = match spawned {
             Ok(thread) => thread,
             Err(error) => {
@@ -285,7 +293,7 @@ impl AudioSource {
             }
         };
         match ready_rx.recv_timeout(Duration::from_secs(3)) {
-            Ok(Ok(())) => Some(Self { device_id, loopback, shared, thread: Mutex::new(Some(thread)) }),
+            Ok(Ok(())) => Some(Self { loopback, shared, thread: Mutex::new(Some(thread)) }),
             Ok(Err(code)) => {
                 let _ = thread.join();
                 log::warn!("WASAPI no pudo abrir el dispositivo (código {code:#x})");
@@ -321,6 +329,7 @@ impl AudioSource {
         if !self.shared.connected.load(Ordering::Relaxed) {
             return false;
         }
+        let current = self.device_id();
         let _guard = com_init().ok();
         let flow = if self.loopback { eRender } else { eCapture };
         let Ok(list) = collection(flow) else { return true };
@@ -329,11 +338,23 @@ impl AudioSource {
         (0..count)
             .filter_map(|index| unsafe { list.Item(index) }.ok())
             .filter_map(|device| endpoint_id(&device))
-            .any(|found| found == self.device_id)
+            .any(|found| found == current)
     }
 
+    /// Endpoint abierto (el predeterminado del loopback puede cambiar en marcha).
     pub fn device_id(&self) -> String {
-        self.device_id.clone()
+        self.shared.device_id.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Código del sistema si la captura se detuvo sin pedírselo (dispositivo
+    /// invalidado, nuevo predeterminado no abrible…). El motor reabre la
+    /// captura entera al verlo; si el cambio de dispositivo salió bien, no hay
+    /// nada que reportar.
+    pub fn stopped_by_system(&self) -> Option<StopReason> {
+        if self.shared.stopped.load(Ordering::Relaxed) {
+            return None;
+        }
+        *self.shared.reason.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Cierra el dispositivo y espera al hilo. No se puede reanudar.
@@ -378,7 +399,10 @@ fn look_up(flow: windows::Win32::Media::Audio::EDataFlow, wanted: &str) -> Optio
         .map(|info| (info.id, info.name))
 }
 
-fn run(shared: Arc<Shared>, device_id: &str, loopback: bool, ready: mpsc::Sender<Result<(), i32>>) {
+/// Cada cuánto se comprueba si cambió el dispositivo de salida predeterminado.
+const DEFAULT_POLL: Duration = Duration::from_secs(1);
+
+fn run(shared: Arc<Shared>, mut device_id: String, loopback: bool, ready: mpsc::Sender<Result<(), i32>>) {
     let _com = match com_init() {
         Ok(guard) => guard,
         Err(code) => {
@@ -386,14 +410,21 @@ fn run(shared: Arc<Shared>, device_id: &str, loopback: bool, ready: mpsc::Sender
             return;
         }
     };
-    let opened = match open_client(device_id, loopback) {
+    let enumerator = match enumerator() {
+        Ok(enumerator) => enumerator,
+        Err(code) => {
+            let _ = ready.send(Err(code));
+            return;
+        }
+    };
+    let opened = match open_client(&enumerator, &device_id, loopback) {
         Ok(opened) => opened,
         Err(code) => {
             let _ = ready.send(Err(code));
             return;
         }
     };
-    let (client, capture, format) = opened;
+    let (mut client, mut capture, mut format) = opened;
     if ready.send(Ok(())).is_err() {
         return;
     }
@@ -401,8 +432,47 @@ fn run(shared: Arc<Shared>, device_id: &str, loopback: bool, ready: mpsc::Sender
     let mut failures = 0u32;
     let mut last_data = Instant::now();
     let mut next_silence = Instant::now();
+    // La primera comprobación es nada más empezar, por si cambió el
+    // predeterminado mientras se abría el dispositivo.
+    let mut default_poll = Instant::now();
     let sleep = if loopback { Duration::from_millis(5) } else { Duration::from_millis(8) };
     while !shared.stopped.load(Ordering::Relaxed) {
+        // El loopback sigue al dispositivo de salida predeterminado: si el
+        // usuario pasa a otros auriculares o a otro altavoz, se reabre el
+        // cliente sobre el nuevo endpoint. Si no se pudo, se pide reabrir la
+        // captura entera (`stopped_by_system`), como haría el motor.
+        if loopback && Instant::now() >= default_poll {
+            default_poll = Instant::now() + DEFAULT_POLL;
+            if let Some(new_id) = default_render_id(&enumerator)
+                && new_id != device_id
+            {
+                match open_client(&enumerator, &new_id, loopback) {
+                    Ok((new_client, new_capture, new_format)) => {
+                        log::info!("El audio del sistema pasa al nuevo dispositivo de salida predeterminado");
+                        if started {
+                            // SAFETY: cliente válido, abierto en este hilo.
+                            let _ = unsafe { client.Stop() };
+                        }
+                        client = new_client;
+                        capture = new_capture;
+                        format = new_format;
+                        device_id = new_id;
+                        *shared.device_id.lock().unwrap_or_else(|e| e.into_inner()) = device_id.clone();
+                        started = false;
+                        failures = 0;
+                        last_data = Instant::now();
+                        next_silence = last_data;
+                    }
+                    Err(code) => {
+                        log::warn!("No se pudo abrir el nuevo dispositivo de audio predeterminado (código {code:#x}); se reabre la captura");
+                        shared.connected.store(false, Ordering::Relaxed);
+                        *shared.reason.lock().unwrap_or_else(|e| e.into_inner()) =
+                            Some(StopReason::System(i64::from(code)));
+                        break;
+                    }
+                }
+            }
+        }
         let running = shared.running.load(Ordering::Relaxed);
         if running != started {
             // SAFETY: cliente válido; Start/Stop se pueden llamar desde este hilo.
@@ -478,10 +548,10 @@ fn own_error(error: windows::core::Error) -> i32 {
 }
 
 fn open_client(
+    enumerator: &IMMDeviceEnumerator,
     device_id: &str,
     loopback: bool,
 ) -> Result<(IAudioClient, IAudioCaptureClient, MixFormat), i32> {
-    let enumerator = enumerator()?;
     let id = wide(device_id);
     // SAFETY: cadena terminada en cero y enumerador válido.
     let device = unsafe { enumerator.GetDevice(PCWSTR(id.as_ptr())) }.map_err(own_error)?;
@@ -629,8 +699,18 @@ mod tests {
         }
         let (tx, rx) = mpsc::channel();
         let source = AudioSource::system(true, Arc::new(Hearing(tx))).expect("abrir el loopback");
+        // El endpoint abierto es el predeterminado y no hay paradas del sistema.
+        let default = {
+            let Ok(_guard) = com_init() else { return };
+            // SAFETY: enumerador y rol documentados.
+            enumerator().ok().and_then(|e| default_render_id(&e))
+        };
+        assert_eq!(default, Some(source.device_id()));
+        assert!(source.stopped_by_system().is_none());
         let block = rx.recv_timeout(Duration::from_secs(3));
         source.shutdown();
+        // Parado a propósito: no hay nada que reportar.
+        assert!(source.stopped_by_system().is_none());
         let (frames, rate) = block.expect("bloques de audio del sistema");
         assert!(frames > 0);
         assert!(rate >= 8_000);
