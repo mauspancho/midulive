@@ -784,11 +784,94 @@ y por la captura WGC y el MFT de hardware (siguiente paso).
 
 ### Lo que falta para cerrar la fase 2
 
-1. Cámara en Windows por Media Foundation (enumeración, formato NV12, `IMFSourceReader`
-   y entrega de frames) para que `CaptureSession::build(video=true, …)` funcione.
-2. Reproducción de archivos de vídeo (`stub/media.rs`) y segmentación por fondo
-   (`stub/segment.rs`), que siguen siendo stubs en Windows.
-3. Seguir el cambio de dispositivo de salida predeterminado en el loopback (hoy se
+1. Seguir el cambio de dispositivo de salida predeterminado en el loopback (hoy se
    queda con el endpoint abierto hasta que se reabre la captura).
-4. Regresiones en macOS: esta fase no toca el backend de macOS, pero no hay una
+2. Segmentación por fondo (`stub/segment.rs`), que sigue siendo un stub en Windows.
+3. Regresiones en macOS: esta fase no toca el backend de macOS, pero no hay una
    máquina Apple para ejecutar sus tests.
+
+La cámara y la lectura de archivos de vídeo ya están implementadas: ver §18.
+
+## 18. Fase 2 (Windows: cámara y archivos de vídeo con Media Foundation)
+
+### Lo implementado
+
+- `crates/platform/src/windows/com.rs` y `mf.rs` (nuevos): guardias de `CoInitializeEx`
+  y `MFStartup` por hilo. Los comparten WASAPI, la cámara y el lector de archivos;
+  cada uno equilibra su inicialización al caer y no cierra COM si el hilo ya estaba
+  inicializado con otro apartamento.
+- `crates/platform/src/windows/media.rs` (nuevo): `VideoFile`, `VideoReader` y
+  `AudioChunk` reales con `IMFSourceReader`.
+  - Metadatos perezosos (`OnceLock`) como en macOS: duración de `MF_PD_DURATION`,
+    `has_audio` y `geometry()` (tamaño codificado y `MF_MT_VIDEO_ROTATION`).
+  - Dos lectores independientes por pasada, uno de vídeo y otro de audio, para que
+    `next_video()` y `next_audio()` no compitan por una única cola de muestras.
+  - Salida NV12 (`MFVideoFormat_NV12`) para la imagen, con reserva a `RGB32`/BGRA si
+    el decodificador no da NV12; el audio se pide en PCM 16 bits a la frecuencia y
+    canales del mezclador, así que Media Foundation hace el remuestreo y la mezcla
+    de canales.
+  - `SetCurrentPosition` con un `PROPVARIANT` `VT_I8` en unidades de 100 ns; los PTS
+    siguen en el tiempo absoluto del archivo tras el salto, como en macOS.
+  - `finish()` devuelve el primer error de lectura; un archivo dañado no bloquea.
+  - `VideoFile::open` no falla por una ruta mala (igual que macOS): el error aparece
+    al pedir el lector y los metadatos quedan a cero.
+- `crates/platform/src/windows/camera.rs` (nuevo): cámara con Media Foundation.
+  - `MFEnumDeviceSources` con `MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID`;
+    nombre visible por `MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME` e identificador
+    estable por `..._SOURCE_TYPE_VIDCAP_SYMBOLIC_LINK` (el que guarda la config).
+  - La primera cámara es la predeterminada. Una cámara concreta que no está
+    conectada no se sustituye por otra: `build` devuelve `None` y el motor espera.
+  - El `IMFSourceReader` vive en su hilo (`midulive-camera`). `build` lo arranca,
+    espera a que abra el dispositivo y devuelve un objeto `Send`/`Sync`: aquí sólo
+    quedan el control, el id y el handle del hilo.
+  - Selección de formato como `lock_camera_format` de macOS: el menor alto que llega
+    al lienzo y, si ninguno llega, el mayor. Se prueban NV12 y BGRA (en el orden que
+    pide el motor) y se cae al otro si el dispositivo lo rechaza.
+  - `MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING` deja al lector convertir MJPEG/YUY2 a
+    NV12. Se respeta `MF_MT_DEFAULT_STRIDE`, incluidas filas de abajo arriba.
+  - Los fps del lienzo se aplican descartando muestras en el hilo (sin interpolar);
+    `start`/`stop` pausan el bucle y `Flush` tira las muestras viejas al reanudar.
+  - `device_connected()` vuelve a enumerar por symbolic link; `is_running()` exige
+    que el hilo siga vivo.
+- `CaptureSession` de Windows elige cámara o micrófono con `video`; `list_devices`,
+  `default_device` y `connected_device_id` hacen lo mismo. `ScreenStream` y WASAPI
+  no cambian.
+- `audio.rs` usa los guardias compartidos de `com.rs` en vez de su copia local.
+
+### Decisiones
+
+- `MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING` hace que
+  `MFCreateSourceReaderFromMediaSource` devuelva `E_INVALIDARG` con la cámara de
+  esta máquina. Se usa sólo el procesador de vídeo básico: la conversión a NV12
+  funciona y el escalado lo hace el compositor.
+- El hilo de cámara no se bloquea esperando a que el motor llame a `start`: abre el
+  dispositivo, avisa a `build` y queda a la espera de la señal. Así `CaptureSession`
+  puede construirse en el hilo de AVFoundation sin retener interfaces COM fuera.
+- `camera::Camera` no implementa `unsafe impl Send`: no guarda ninguna interfaz COM.
+  El `IMFSourceReader`, `IMFMediaSource` y las activaciones se liberan dentro del
+  hilo que los creó.
+- La cámara virtual de esta máquina (`Windows Virtual Camera Device`) sirve para
+  validar el camino completo, pero no hay una webcam física para probar MJPEG real.
+
+### Verificado en esta máquina (Windows 11, MinGW)
+
+- `cargo check --workspace --all-targets`: limpio.
+- `cargo clippy -p midulive-platform --all-targets -- -D warnings`: limpio.
+- `cargo test --workspace`: **211 tests de la app** (9 ignorados) y **56 de
+  plataforma**, entre ellos:
+  - `enumerates_without_panicking` y `opens_the_first_camera_if_there_is_one`:
+    enumeración real y apertura de la cámara virtual.
+  - `captures_a_camera_frame_if_there_is_one`: `start` entrega un frame NV12 real.
+  - `bad_path_opens_and_fails_at_reader` y `reads_a_real_recording`: lectura del MP4
+    del `--selftest` (duración, geometría, audio AAC, primer frame y bloque PCM).
+- `--selftest --software --secs 2`: **exit 0**; el MP4 sigue llevando `avc1` y
+  `mp4a`. La reproducción de archivos se prueba con ese mismo MP4 en los tests de
+  plataforma.
+
+### Lo que falta de la fase 2
+
+1. Seguir el cambio de dispositivo de salida predeterminado en el loopback.
+2. Segmentación por fondo (`stub/segment.rs`), todavía stub.
+3. HEVC, captura WGC y MFT por hardware de la fase 1.
+4. Regresiones en macOS y prueba con una cámara física (MJPEG/YUY2) y con archivos
+   MOV/HEVC de cámara.

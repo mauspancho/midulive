@@ -38,6 +38,7 @@ pub use crate::types::{
 };
 use crate::types::PixelFormat;
 use crate::windows::audio;
+use crate::windows::camera;
 use crate::windows::frame::{self, BufferPool, ColorMatrix, PixelBuffer};
 
 /// `PW_RENDERFULLCONTENT`: captura también el contenido de ventanas que se
@@ -654,63 +655,86 @@ pub fn request_permission(_video: bool, then: impl Fn(bool) + Send + 'static) {
     then(true);
 }
 
-/// Cámaras y micrófonos. El micrófono usa WASAPI (fase 2); la cámara llega con
-/// la captura por Media Foundation.
+/// Cámaras y micrófonos. La cámara usa Media Foundation y el micrófono WASAPI.
 pub fn list_devices(video: bool) -> Vec<DeviceInfo> {
-    audio::list_devices(video)
+    if video { camera::list() } else { audio::list_devices(false) }
 }
 
 pub fn default_device(video: bool) -> Option<DeviceInfo> {
-    audio::default_device(video)
+    if video { camera::default() } else { audio::default_device(false) }
 }
 
 pub fn connected_device_id(video: bool, id: Option<&str>) -> Option<String> {
-    audio::connected_device_id(video, id)
+    if video { camera::connected_device_id(id) } else { audio::connected_device_id(false, id) }
 }
 
-/// Sesión de micrófono (WASAPI). La cámara todavía no se captura en Windows.
+/// Sesión de cámara (Media Foundation) o de micrófono (WASAPI).
 pub struct CaptureSession {
-    source: audio::AudioSource,
+    source: CaptureSource,
+}
+
+enum CaptureSource {
+    Camera(camera::Camera),
+    Microphone(audio::AudioSource),
 }
 
 impl CaptureSession {
     pub fn build(
         video: bool,
-        _canvas: Option<(u32, u32)>,
+        canvas: Option<(u32, u32)>,
         device_id: Option<&str>,
-        _pixel_format: PixelFormat,
+        pixel_format: PixelFormat,
         _audio_rate: u32,
         handler: Arc<dyn SampleHandler>,
         debug: bool,
     ) -> Option<Self> {
         if video {
-            return None;
+            let camera = camera::Camera::build(device_id, canvas, pixel_format, handler, debug)?;
+            if debug {
+                log::info!("Cámara Media Foundation abierta ({})", camera.device_id());
+            }
+            return Some(Self { source: CaptureSource::Camera(camera) });
         }
         let source = audio::AudioSource::microphone(device_id, false, handler)?;
         if debug {
             log::info!("Micrófono WASAPI abierto ({})", source.device_id());
         }
-        Some(Self { source })
+        Some(Self { source: CaptureSource::Microphone(source) })
     }
 
     pub fn start(&self) {
-        self.source.start();
+        match &self.source {
+            CaptureSource::Camera(camera) => camera.start(),
+            CaptureSource::Microphone(source) => source.start(),
+        }
     }
 
     pub fn stop(&self) {
-        self.source.pause();
+        match &self.source {
+            CaptureSource::Camera(camera) => camera.stop(),
+            CaptureSource::Microphone(source) => source.pause(),
+        }
     }
 
     pub fn is_running(&self) -> bool {
-        self.source.is_running()
+        match &self.source {
+            CaptureSource::Camera(camera) => camera.is_running(),
+            CaptureSource::Microphone(source) => source.is_running(),
+        }
     }
 
     pub fn device_connected(&self) -> bool {
-        self.source.device_connected()
+        match &self.source {
+            CaptureSource::Camera(camera) => camera.device_connected(),
+            CaptureSource::Microphone(source) => source.device_connected(),
+        }
     }
 
     pub fn device_id(&self) -> String {
-        self.source.device_id()
+        match &self.source {
+            CaptureSource::Camera(camera) => camera.device_id(),
+            CaptureSource::Microphone(source) => source.device_id(),
+        }
     }
 }
 

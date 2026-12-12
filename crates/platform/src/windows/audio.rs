@@ -17,7 +17,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use windows::core::{GUID, IUnknown, PCWSTR};
-use windows::Win32::Foundation::{PROPERTYKEY, RPC_E_CHANGED_MODE};
+use windows::Win32::Foundation::PROPERTYKEY;
 use windows::Win32::Media::Audio::{
     AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_E_DEVICE_INVALIDATED, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK,
     DEVICE_STATE_ACTIVE, IAudioCaptureClient, IAudioClient, IMMDevice, IMMDeviceCollection,
@@ -25,12 +25,10 @@ use windows::Win32::Media::Audio::{
 };
 use windows::Win32::Media::MediaFoundation::{MFAudioFormat_Float, MFAudioFormat_PCM};
 use windows::Win32::System::Com::StructuredStorage::{PROPVARIANT, PropVariantClear, PropVariantToStringAlloc};
-use windows::Win32::System::Com::{
-    CLSCTX_ALL, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
-    CoUninitialize, STGM_READ,
-};
+use windows::Win32::System::Com::{CLSCTX_ALL, CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, STGM_READ};
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
 
+use super::com::com_init;
 use crate::types::{AudioBlock, AudioSamples, DeviceInfo, SampleHandler, StopReason};
 
 /// `PKEY_Device_FriendlyName`: el nombre que ve el usuario en Ajustes.
@@ -44,33 +42,6 @@ const WAVE_FORMAT_EXTENSIBLE: u16 = 0xFFFE;
 /// `AUDCLNT_E_UNSUPPORTED_FORMAT`: el mezclador del sistema usa un formato que
 /// no sabemos leer (no debería pasar: Windows entrega float32 o PCM).
 const AUDCLNT_E_UNSUPPORTED_FORMAT: i32 = 0x8889_0008u32 as i32;
-
-/// COM inicializado en el hilo actual (sólo se deshace si lo inicializamos).
-struct ComGuard {
-    initialized: bool,
-}
-
-impl Drop for ComGuard {
-    fn drop(&mut self) {
-        if self.initialized {
-            // SAFETY: equilibra el `CoInitializeEx` de este mismo hilo.
-            unsafe { CoUninitialize() };
-        }
-    }
-}
-
-fn com_init() -> Result<ComGuard, i32> {
-    // SAFETY: COM se inicializa para el hilo actual.
-    let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-    if hr.is_ok() {
-        Ok(ComGuard { initialized: true })
-    } else if hr == RPC_E_CHANGED_MODE {
-        // Ya estaba inicializado con otro modelo; se puede usar igual.
-        Ok(ComGuard { initialized: false })
-    } else {
-        Err(hr.0)
-    }
-}
 
 fn enumerator() -> Result<IMMDeviceEnumerator, i32> {
     // SAFETY: COM está inicializado en este hilo; el CLSID es el documentado.
