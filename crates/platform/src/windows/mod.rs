@@ -18,6 +18,7 @@ pub mod system;
 mod audio;
 mod camera;
 mod com;
+mod imaging;
 mod mf;
 
 #[path = "../stub/draw.rs"]

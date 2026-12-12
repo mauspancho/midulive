@@ -15,7 +15,7 @@
 //! textura sin copias.
 
 use super::frame::PixelBuffer;
-pub use crate::types::{QuadUniforms, TargetFormat};
+pub use crate::types::{ColorMatrix, QuadUniforms, TargetFormat};
 use std::cell::OnceCell;
 use std::ffi::c_void;
 use std::marker::PhantomData;
@@ -1603,16 +1603,18 @@ fn adapter_info(device: &ID3D11Device) -> (String, u64) {
     }
 }
 
-/// Imagen de un archivo (PNG, JPEG…) en un buffer BGRA premultiplicado, para
-/// `GpuImage::new`. La decodificación llegará con la fase de imágenes; hasta
-/// entonces no hay imágenes de archivo en Windows.
-pub fn load_image(_path: &str) -> Option<PixelBuffer> {
-    None
+/// Imagen de un archivo (PNG, JPEG, GIF, BMP, TIFF y los códecs instalados,
+/// p. ej. WebP) en un buffer BGRA premultiplicado, para `GpuImage::new`.
+/// Tarda decenas de ms: no es para el hilo de composición.
+pub fn load_image(path: &str) -> Option<PixelBuffer> {
+    let decoded = super::imaging::decode_file(path)?;
+    PixelBuffer::from_bgra(decoded.width, decoded.height, decoded.pixels, ColorMatrix::Bt709)
 }
 
 /// Tamaño en píxeles de una imagen en disco.
-pub fn image_size(_path: &str) -> Option<(f32, f32)> {
-    None
+pub fn image_size(path: &str) -> Option<(f32, f32)> {
+    let (width, height) = super::imaging::size_file(path)?;
+    Some((width as f32, height as f32))
 }
 
 #[cfg(test)]

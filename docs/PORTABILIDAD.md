@@ -708,8 +708,8 @@ y por la captura WGC y el MFT de hardware (siguiente paso).
 1. Captura WGC (pantalla/ventana) con DXGI de reserva y frames respaldados por textura,
    para no subir cada frame de la CPU.
 2. MFT de hardware (NVENC/QSV/AMF) con su ruta asíncrona y HEVC.
-3. Imágenes por WIC para `load_image`/`image_size` y `--snapshot` (y las fuentes de
-   imagen de la UI).
+3. Imágenes por WIC para `load_image`/`image_size`: hecho (§19); el `--snapshot`
+   falta (necesita `draw::write_png`).
 4. Audio WASAPI + AAC: hecho en la fase 2 (§17).
 5. Sustituir los textos y diagnósticos que aún nombran Metal/VideoToolbox en la UI de
    Windows (los del codificador, el compositor y el audio ya usan `platform::*_api()`).
@@ -885,3 +885,60 @@ La cámara y la lectura de archivos de vídeo ya están implementadas: ver §18.
 2. HEVC, captura WGC y MFT por hardware de la fase 1.
 3. Regresiones en macOS y prueba con una cámara física (MJPEG/YUY2) y con archivos
    MOV/HEVC de cámara.
+
+## 19. Fase 3 (Windows: imágenes de archivo con WIC)
+
+Estado: **las fuentes de imagen del directo y `image_size` de la importación de OBS
+funcionan en Windows**. Es el primer corte de la fase 3; el texto y el rasterizado
+(como los avatares de las tarjetas de chat) siguen con el `draw` de reserva.
+
+### Lo implementado
+
+- `crates/platform/src/windows/imaging.rs` (nuevo): Windows Imaging Component.
+  - `IWICImagingFactory` con `CoCreateInstance` (COM en el hilo llamante, igual que
+    el resto de la capa) y `CreateDecoderFromFilename` con los códecs que el sistema
+    tenga: PNG, JPEG, GIF, BMP, TIFF y los instalados (p. ej. WebP con la extensión
+    de la Store). Sin códec o con archivo roto, `None`.
+  - `IWICFormatConverter` a `GUID_WICPixelFormat32bppPBGRA`: BGRA **premultiplicado**
+    en sRGB, el mismo contrato que CoreImage entrega en macOS y el que sube
+    `GpuImage::new` tal cual. Primer frame de GIF, límite de 16384 px por lado.
+  - `size_file` sólo pide `GetSize` del frame; `decode_file` hace el `CopyPixels`
+    completo. Ambas lentas (decenas de ms): se llaman fuera del hilo de composición,
+    como en macOS.
+- `crates/platform/src/windows/render.rs`: `load_image`/`image_size` reales (de
+  reserva a WIC); alimentan las fuentes de imagen del compositor y la importación
+  de OBS.
+- `crates/platform/src/windows/frame.rs`: constructor `PixelBuffer::from_bgra`, que
+  toma los píxeles ya rasterizados (valida tamaño y longitud exacta) sin el pool.
+- `crates/platform/Cargo.toml`: feature `Win32_Graphics_Imaging`.
+
+### Decisiones
+
+- El conversor entrega BGRA premultiplicado y no BGRA recto: el motor compone con
+  «premultiplied alpha» (igual que Direct2D y CoreImage); con alfa opaco son los
+  mismos valores y con transparencia evita el halo oscuro al escalar.
+- La matriz de color del buffer es BT.709, igual que la de los frames de captura:
+  es lo que usa el compositor al pasar a NV12.
+- Sin `.is_file()` no se intenta abrir: rutas vacías o de directorio devuelven
+  `None` sin tocar COM, como hace macOS con su `load`.
+
+### Verificado en esta máquina (Windows 11, MinGW)
+
+- `cargo check --workspace --all-targets`: limpio.
+- `cargo clippy -p midulive-platform --all-targets -- -D warnings`: limpio.
+- `cargo test --workspace`: **211 tests de la app** (9 ignorados) y **59 de
+  plataforma**, entre los nuevos:
+  - `decodes_png_roundtrip` y `decodes_jpeg_roundtrip`: el propio WIC codifica un
+    2×2 rojo a PNG y a JPEG en un archivo temporal y el nuevo camino lo vuelve a
+    leer (dimensiones, píxeles y alfa).
+  - `rejects_missing_and_garbage`: ruta vacía, inexistente y bytes que no son
+    imagen devuelven `None` sin pánico.
+- `--selftest --software --secs 2`: **exit 0**, MP4 con `avc1` y `mp4a`.
+
+### Lo que falta de la fase 3
+
+1. `draw` real en Windows (DirectWrite + Direct2D): fuentes, `TextLayout`, `Image`
+   y `Painter` para las tarjetas de chat, los avisos y `write_png` del `--snapshot`.
+2. Segmentación por fondo (`stub/segment.rs`), todavía stub.
+3. Regresiones en macOS: esta fase no toca el backend de macOS, pero no hay una
+   máquina Apple para ejecutar sus tests.

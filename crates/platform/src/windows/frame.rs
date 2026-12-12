@@ -105,6 +105,24 @@ impl PixelBuffer {
         Some(Self(Arc::new(Storage::new(width, height, format, matrix)?)))
     }
 
+    /// Buffer BGRA premultiplicado ya rasterizado (de WIC), tomando posesión de
+    /// los píxeles: exactamente `width × height × 4` bytes, fila a fila.
+    pub(crate) fn from_bgra(width: usize, height: usize, data: Vec<u8>, matrix: ColorMatrix) -> Option<Self> {
+        let stride = width.checked_mul(4)?;
+        let len = stride.checked_mul(height)?;
+        if !(1..=MAX_SIDE).contains(&width) || !(1..=MAX_SIDE).contains(&height) || data.len() != len {
+            return None;
+        }
+        Some(Self(Arc::new(Storage {
+            width,
+            height,
+            format: PixelFormat::Bgra8,
+            matrix,
+            planes: vec![data],
+            strides: vec![stride],
+        })))
+    }
+
     pub fn width(&self) -> usize {
         self.0.width
     }
