@@ -121,17 +121,17 @@ src/
   youtube/             OAuth (PKCE, local port), Data API, chat polling
   ui/                  GPUI interface
 vendor/gpui-pre/       GPUI 0.3.12 with performance patches (see its MIDULIVE.md)
-crates/platform/       platform layer: neutral API, `macos/` backend (all `unsafe` FFI) and `stub/` for other systems
+crates/platform/       platform layer: neutral API, `macos/` and `windows/` backends (all `unsafe` FFI) and `stub/` for the rest
 ```
 
 The app crate has no `unsafe` code: `src/main.rs` declares `#![forbid(unsafe_code)]`. Everything that needs it (C calls, Objective-C methods `objc2` doesn't cover yet, delegates, `CVPixelBuffer` memory) lives in `crates/platform`, with a `SAFETY` comment on every block (`cargo clippy -p midulive-platform -- -W clippy::undocumented_unsafe_blocks`).
 
 ## Platforms
 
-`crates/platform` picks its backend with `cfg(target_os)`: `macos/` on macOS, `stub/` everywhere else (it compiles but every device or encoder reports itself unavailable).
+`crates/platform` picks its backend with `cfg(target_os)`: `macos/` on macOS, `windows/` on Windows (WGC/DXGI/GDI capture, Media Foundation camera and encoder, Direct2D/DirectWrite, WebView2) and `stub/` on Linux and other systems (it compiles but every device or encoder reports itself unavailable).
 The app crate can't use system types: CI fails if `objc2`, `CVPixelBuffer`, Metal and friends appear under `src/`.
 To add a system, create `crates/platform/src/<os>/` exposing the same API as `stub/` and add its `cfg` in `lib.rs`.
-CI builds, lints and runs the neutral tests of the app on Windows (`windows-app`) on top of the stub; tests that need a real backend carry `#[cfg(target_os = "macos")]`.
+CI builds and lints the app on Windows (`windows-app`) and runs the platform tests there; tests that need a real backend stay behind their platform `cfg`.
 
 ## Translations
 
