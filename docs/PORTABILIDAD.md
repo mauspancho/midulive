@@ -450,7 +450,8 @@ Reglas:
 - **Atajos:** GPUI usa `Cmd` en macOS; en Windows/Linux deben ser `Ctrl` (el port de Windows
   ya lo hizo). Revisar el mapa de acciones.
 - **Tema/ventana:** `TitleBar` y `traffic_light_position`; en Windows/Linux usar decoración
-  nativa o el título de GPUI.
+  nativa o el título de GPUI. En Windows, el arrastre y los botones de la barra
+  dibujada ya funcionan; ver la sección 22.
 - **Tests visuales:** si se añaden snapshots de píxeles, guardar baseline por plataforma; no
   comparar píxeles de Metal con D3D/Vulkan.
 - **Rendimiento:** objetivo de paridad: 1080p30 con <10 % de CPU en un equipo medio, 1080p60
@@ -1104,3 +1105,109 @@ API neutral (`ScreenStream`, `Shareable`, `--selftest`) no cambia.
   exclusión de la ventana propia (`SetExcludeFromCapture`).
 - Quitar el borde amarillo en Windows 10 (no hay API) y validar en Windows 11
   24H2+.
+
+### Cámaras virtuales (Phone Link / vcam): driver que declara el frame girado
+
+Resuelto. La cámara «Xiaomi 15T (Windows Virtual Camera)» (Phone Link) se veía
+como líneas porque **el driver declara 720×1280 (vertical) pero el buffer real
+es un frame 1280×720 (horizontal)**: las dos dimensiones se anuncian
+intercambiadas y, como el total de bytes es el mismo (1.382.400), el tamaño del
+búfer no lo delata. Además el tipo no trae `MF_MT_DEFAULT_STRIDE` ni expone
+`IMF2DBuffer`, así que no hay pitch con el que desmentir al driver.
+
+El fallo se multiplicaba por dos vías:
+
+- Con `MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING`, el Video Processor MFT
+  convertía leyendo el buffer como 720×1280 y ya lo destruía (bandas).
+- Sin conversor, la app copiaba filas de 720 bytes y 1280 filas, con lo que
+  cortaba la imagen real a mitad de fila (las «líneas»).
+
+Corrección aplicada:
+
+- Se pide el **tipo nativo exacto** y se usa el lector **sin conversor**; solo
+  si el dispositivo no ofrece un tipo nativo utilizable (por ejemplo, MJPG) se
+  reintenta con `ENABLE_VIDEO_PROCESSING`. Así el buffer llega intacto.
+- Para los dispositivos `vcamdevapi` que declaran el frame en vertical se
+  intercambian ancho y alto al abrir (el caso comprobado de Phone Link).
+- Como red de seguridad genérica, `adopt_layout` puntúa la coherencia de filas
+  de ambos layouts sobre la luma y se queda con el de **menor** puntuación (el
+  layout correcto es el que hace vecinas las filas vecinas). Exige un margen
+  amplio y espera a tener contenido real, porque el primer frame suele ser
+  negro; así no oscila ni revierte la corrección de Phone Link.
+- El rect por defecto de una fuente de cámara pasa a 16:9.
+
+Verificado con `--selftest --camera --snapshot`: el frame compuesto es un
+1280×720 nítido, sin líneas (primero la animación de carga de Phone Link y
+después la imagen real de la cámara del móvil, con sus barras laterales).
+
+Notas que siguen vigentes:
+
+- Phone Link solo admite un consumidor: con la app Cámara abierta, nuestro
+  lector recibe `0xC00D3704` y la fuente queda `Missing`.
+- Debe haber una webcam física para validar la ruta Media Foundation normal
+  como control; aquí no la hay.
+- Un backend DirectShow (`ISampleGrabber` con vtable COM a mano, porque
+  `windows 0.62` no la expone) se implementó y probó: entregaba el mismo frame
+  mal interpretado porque también se le pedía el tipo a 720×1280. Se retiró al
+  encontrar la causa real.
+
+Lo que funciona y está verificado: captura de pantalla por WGC (incluidas
+ambas pantallas), captura de ventana con/DXGI, imágenes estáticas, preview
+pintado en Windows (NV12→BGRA + `paint_image`), cámara virtual con el layout
+corregido y grabación MP4.
+
+## 22. Fase 3 (Windows: shell de ventana)
+
+### Sin consola
+
+`src/main.rs` no declaraba subsistema, así que Windows arrancaba
+`midulive.exe` con la consola por defecto (subsistema 3) y se abría un cmd
+detrás de la ventana. Se añade:
+
+```rust
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
+```
+
+- `windows` limita el atributo a Windows (macOS y Linux no lo entienden).
+- `not(test)` conserva la salida de `cargo test` en consola.
+- Aplica también a debug: los logs ya van a
+  `%LOCALAPPDATA%\Midulive\Logs\midulive.log` y el hook de `panic` los registra
+  ahí, así que no se pierde diagnóstico.
+- Verificado leyendo la cabecera PE: `Subsystem = 2` (GUI, sin consola).
+
+### Barra de título que no arrastraba ni cerraba
+
+Síntoma: la barra superior (dibujada por `gpui-component`/`TitleBar`) no movía
+la ventana y los botones de cerrar, minimizar y maximizar no hacían nada.
+`WM_NCHITTEST` devolvía `HTCLIENT` (1) en toda la barra.
+
+Causa: `gpui-pre` reutiliza vistas cacheadas entre frames. `FrameIndex`
+describe qué tramos de `Frame` se copian al frame nuevo, pero `PaintIndex`
+(fase de pintado) no incluía `window_control_hitboxes`. Como
+`insert_window_control_hitbox` se llama en `paint`, en cuanto la barra dejaba
+de repintarse en un frame se perdían sus zonas de control y el hit-test ya no
+encontraba `Drag`, `Close`, `Min` ni `Max`.
+
+Corrección en `vendor/gpui-pre/src/window.rs`:
+
+- `PaintIndex` gana `window_control_index`.
+- Entra en `counts()`/`moved()` para que los índices se trasladen al
+  reutilizar un tramo anidado.
+- `paint_index()` lo inicializa con
+  `next_frame.window_control_hitboxes.len()`.
+- `reuse_paint()` copia el tramo correspondiente de
+  `rendered_frame.window_control_hitboxes`, igual que ya hacía con `hitboxes`.
+
+Verificado enviando `WM_NCHITTEST` a la ventana real:
+
+| Punto | Resultado |
+| --- | --- |
+| barra central | `HTCAPTION` (2) |
+| minimizar | `HTMINBUTTON` (8) |
+| maximizar | `HTMAXBUTTON` (9) |
+| cerrar | `HTCLOSE` (20) |
+| contenido | `HTCLIENT` (1) |
+
+Con eso Windows gestiona el arrastre, el doble clic para maximizar y los
+botones con su comportamiento nativo, sin manejadores propios en la app.
+

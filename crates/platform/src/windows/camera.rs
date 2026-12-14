@@ -24,7 +24,8 @@ use windows::Win32::Media::MediaFoundation::{
     MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE,
     MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID, MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_SYMBOLIC_LINK,
     MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE, MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE, MF_MT_SUBTYPE,
-    MF_SOURCE_READER_ALL_STREAMS, MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, MF_SOURCE_READER_FIRST_VIDEO_STREAM,
+    MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, MF_SOURCE_READER_ALL_STREAMS, MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING,
+    MF_SOURCE_READER_FIRST_VIDEO_STREAM,
     MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED, MF_SOURCE_READERF_ENDOFSTREAM, MF_SOURCE_READERF_ERROR,
 };
 use windows::Win32::System::Com::CoTaskMemFree;
@@ -327,6 +328,10 @@ fn configure(
     formats.sort_by_key(|format| rank(format.height, canvas_height));
     formats.dedup_by_key(|format| (format.width, format.height));
 
+    // Se pide el formato que necesita el motor (NV12) y se cae al otro si el
+    // dispositivo no lo ofrece. `exact_native_type` sólo acepta un tipo nativo
+    // ya progresivo; si no existe se construye uno, y eso obliga al conversor
+    // del lector (ver `open_reader`).
     let wanted_bgra = matches!(pixel_format, PixelFormat::Bgra8);
     let subtypes: [GUID; 2] =
         if wanted_bgra { [MFVideoFormat_RGB32, MFVideoFormat_NV12] } else { [MFVideoFormat_NV12, MFVideoFormat_RGB32] };
@@ -342,25 +347,66 @@ fn configure(
     Err(last_error)
 }
 
+/// Tipo nativo exacto para `subtype`, `width` y `height`, si existe. Pedirlo
+/// tal cual evita que Media Foundation inserte el conversor de vídeo, que
+/// reescala el buffer a las dimensiones declaradas y destruye los frames de
+/// las cámaras que las anuncian cambiadas.
+fn exact_native_type(
+    reader: &IMFSourceReader,
+    width: u32,
+    height: u32,
+    subtype: &GUID,
+) -> Option<IMFMediaType> {
+    for index in 0..MAX_MEDIA_TYPES {
+        // SAFETY: el lector devuelve un error cuando se acaban los tipos.
+        let Ok(media) = (unsafe { reader.GetNativeMediaType(VIDEO, index) }) else { break };
+        let same_format = unsafe { media.GetGUID(&MF_MT_SUBTYPE) }.ok().as_ref() == Some(subtype);
+        // Sólo vale un tipo ya progresivo: uno entrelazado necesita el
+        // conversor del lector para salir como progresivo.
+        let progressive = unsafe { media.GetUINT32(&MF_MT_INTERLACE_MODE) }.ok()
+            == Some(MFVideoInterlace_Progressive.0 as u32);
+        if same_format && progressive && size_attr(&media) == Some((width, height)) {
+            return Some(media);
+        }
+    }
+    None
+}
+
 fn set_current_format(
     reader: &IMFSourceReader,
     native: NativeFormat,
     subtype: &GUID,
 ) -> Result<VideoState, String> {
-    // SAFETY: lector válido y tipo de medios recién creado; todo vive en este hilo.
+    // SAFETY: lector válido y tipo de medios creado en este hilo.
     unsafe {
-        let media = MFCreateMediaType().map_err(string_error)?;
-        media.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video).map_err(string_error)?;
-        media.SetGUID(&MF_MT_SUBTYPE, subtype).map_err(string_error)?;
-        media
-            .SetUINT64(&MF_MT_FRAME_SIZE, (u64::from(native.height) << 32) | u64::from(native.width))
-            .map_err(string_error)?;
-        if let Some((numerator, denominator)) = native.rate {
-            media
-                .SetUINT64(&MF_MT_FRAME_RATE, (u64::from(denominator) << 32) | u64::from(numerator))
-                .map_err(string_error)?;
-        }
-        media.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32).map_err(string_error)?;
+        let media = match exact_native_type(reader, native.width, native.height, subtype) {
+            Some(exact) => exact,
+            None => {
+                let built = MFCreateMediaType().map_err(string_error)?;
+                built.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video).map_err(string_error)?;
+                built.SetGUID(&MF_MT_SUBTYPE, subtype).map_err(string_error)?;
+                built
+                    .SetUINT64(
+                        &MF_MT_FRAME_SIZE,
+                        (u64::from(native.height) << 32) | u64::from(native.width),
+                    )
+                    .map_err(string_error)?;
+                if let Some((numerator, denominator)) = native.rate {
+                    built
+                        .SetUINT64(
+                            &MF_MT_FRAME_RATE,
+                            (u64::from(denominator) << 32) | u64::from(numerator),
+                        )
+                        .map_err(string_error)?;
+                }
+                // Tipo construido: sólo sirve con el conversor, y para eso hace
+                // falta el modo progresivo explícito.
+                built
+                    .SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)
+                    .map_err(string_error)?;
+                built
+            }
+        };
         reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false).map_err(string_error)?;
         reader.SetCurrentMediaType(VIDEO, None, &media).map_err(string_error)?;
         reader.SetStreamSelection(VIDEO, true).map_err(string_error)?;
@@ -385,7 +431,9 @@ fn set_current_format(
             stride,
             bottom_up: raw_stride < 0,
             format,
+            matrix,
             pool,
+            layout_confirmed: false,
         })
     }
 }
@@ -396,7 +444,29 @@ struct VideoState {
     stride: usize,
     bottom_up: bool,
     format: PixelFormat,
+    matrix: ColorMatrix,
     pool: BufferPool,
+    /// Ya se comprobó si el driver declara las dimensiones cambiadas.
+    layout_confirmed: bool,
+}
+
+impl VideoState {
+    /// Intercambia ancho y alto cuando el driver declara el frame girado. La
+    /// fila real pasa a medir el alto declarado (y el alto real, el ancho).
+    fn swap_dimensions(&mut self) -> bool {
+        let (width, height) = (self.width, self.height);
+        if width == height {
+            return false;
+        }
+        let Some(pool) = BufferPool::new(height as u32, width as u32, self.format, self.matrix) else {
+            return false;
+        };
+        self.width = height;
+        self.height = width;
+        self.stride = height;
+        self.pool = pool;
+        true
+    }
 }
 
 fn open(
@@ -418,18 +488,66 @@ fn open(
     };
     let id = device_link(activate).unwrap_or_default();
     let name = device_name(activate).unwrap_or_else(|| id.clone());
-    // SAFETY: activación válida; el objeto de medios se crea en este hilo.
-    let source: IMFMediaSource = unsafe { activate.ActivateObject() }.map_err(string_error)?;
+    // Primero sin conversor: el tipo nativo llega intacto. El video processor
+    // reescala el buffer a las dimensiones declaradas y destruye los frames de
+    // las cámaras que las anuncian cambiadas (Phone Link). Si la cámara no
+    // ofrece un tipo nativo que podamos usar (sólo MJPG, por ejemplo) se
+    // reintenta con conversión.
+    let (reader, mut state) = match open_reader(activate, false, canvas, pixel_format) {
+        Ok(opened) => opened,
+        Err(error) => {
+            log::debug!("Sin conversor no se pudo abrir: {error}");
+            open_reader(activate, true, canvas, pixel_format)?
+        }
+    };
+    // La cámara virtual de Phone Link anuncia 720×1280 (vertical) pero entrega
+    // 1280×720: el driver declara el frame girado. Comprobado leyendo el tipo
+    // nativo, sin conversor: el buffer es un 16:9 nítido. Se corrige al abrir,
+    // sin depender del contenido (que al arrancar es sólo un frame negro).
+    // El detector genérico de `adopt_layout` queda como red para otros drivers.
+    if id.contains("vcamdevapi") && state.height > state.width && state.stride == state.width {
+        let (declared_width, declared_height) = (state.width, state.height);
+        if state.swap_dimensions() {
+            log::info!(
+                "Cámara de Phone Link: declara {declared_width}×{declared_height}, entrega {declared_height}×{declared_width}"
+            );
+        }
+    }
+    Ok((reader, state, id, name))
+}
+
+/// Atributos del lector. Con `processing` se habilita la conversión al tipo
+/// pedido; sin él sólo se aceptan los tipos nativos del dispositivo.
+fn reader_attributes(processing: bool) -> Result<IMFAttributes, String> {
     let mut attributes: Option<IMFAttributes> = None;
     // SAFETY: almacén de atributos del lector con capacidad para dos.
     unsafe { MFCreateAttributes(&mut attributes, 2) }.map_err(string_error)?;
     let attributes = attributes.ok_or("Media Foundation no devolvió los atributos")?;
-    // SAFETY: atributos documentados del lector: conversión a NV12/RGB32.
+    if processing {
+        // SAFETY: atributos documentados del lector.
+        unsafe {
+            attributes.SetUINT32(&MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, 1).map_err(string_error)?;
+            let _ = attributes.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1);
+        }
+    }
+    Ok(attributes)
+}
+
+fn open_reader(
+    activate: &IMFActivate,
+    processing: bool,
+    canvas: Option<(u32, u32)>,
+    pixel_format: PixelFormat,
+) -> Result<(IMFSourceReader, VideoState), String> {
+    // SAFETY: activación válida; el objeto de medios y el lector se crean en
+    // este hilo y el lector conserva su propia referencia a la fuente.
     unsafe {
-        attributes.SetUINT32(&MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, 1).map_err(string_error)?;
-        let reader = MFCreateSourceReaderFromMediaSource(&source, &attributes).map_err(string_error)?;
+        let source: IMFMediaSource = activate.ActivateObject().map_err(string_error)?;
+        let attributes = reader_attributes(processing)?;
+        let reader =
+            MFCreateSourceReaderFromMediaSource(&source, &attributes).map_err(string_error)?;
         let state = configure(&reader, canvas, pixel_format)?;
-        Ok((reader, state, id, name))
+        Ok((reader, state))
     }
 }
 
@@ -450,7 +568,7 @@ fn run(
         let _ = init.send(Err(String::from("Media Foundation no disponible")));
         return;
     };
-    let (reader, state, id, name) = match open(wanted.as_deref(), canvas, pixel_format) {
+    let (reader, mut state, id, name) = match open(wanted.as_deref(), canvas, pixel_format) {
         Ok(opened) => opened,
         Err(error) => {
             let _ = init.send(Err(error));
@@ -493,7 +611,7 @@ fn run(
                 if !due {
                     continue;
                 }
-                if let Some(frame) = frame_from_sample(&sample, &state) {
+                if let Some(frame) = frame_from_sample(&sample, &mut state) {
                     handler.video(frame, now);
                     last_sent = Some(now);
                 }
@@ -540,21 +658,102 @@ fn read_sample(reader: &IMFSourceReader) -> Result<Option<IMFSample>, String> {
     Ok(sample)
 }
 
-fn frame_from_sample(sample: &IMFSample, state: &VideoState) -> Option<PixelBuffer> {
-    let frame = state.pool.next()?;
-    // SAFETY: muestra válida; el búfer contiguo se desbloquea al final.
+fn frame_from_sample(sample: &IMFSample, state: &mut VideoState) -> Option<PixelBuffer> {
+    // SAFETY: muestra válida; el búfer contiguo se desbloquea antes de
+    // publicar el frame.
     unsafe {
         let buffer = sample.ConvertToContiguousBuffer().ok()?;
         let mut data: *mut u8 = std::ptr::null_mut();
         let mut length = 0u32;
-        buffer.Lock(&mut data, None, Some(&mut length)).ok()?;
-        let copied = if data.is_null() || length == 0 {
-            false
-        } else {
-            copy_planes(std::slice::from_raw_parts(data, length as usize), state, &frame)
+        if buffer.Lock(&mut data, None, Some(&mut length)).is_err() || data.is_null() || length == 0 {
+            return None;
+        }
+        let source = std::slice::from_raw_parts(data, length as usize);
+        adopt_layout(source, state);
+        // El pool puede haberse recreado con las dimensiones reales.
+        let frame = match state.pool.next() {
+            Some(frame) if copy_planes(source, state, &frame) => Some(frame),
+            _ => None,
         };
         let _ = buffer.Unlock();
-        copied.then_some(frame)
+        frame
+    }
+}
+
+/// Media de |fila `y` - fila `y + 1`|. En un layout correcto las filas vecinas
+/// se parecen; si las dimensiones están cambiadas, cada fila se corta a mitad
+/// de la imagen real y la diferencia sube.
+fn seam_score(data: &[u8], width: usize, height: usize, stride: usize) -> u64 {
+    let mut total = 0u64;
+    let mut count = 0u64;
+    let mut row = 1;
+    while row < height {
+        let (above, below) = ((row - 1) * stride, row * stride);
+        let mut column = 0;
+        while column < width {
+            if below + column < data.len() {
+                total += u64::from(data[above + column].abs_diff(data[below + column]));
+                count += 1;
+            }
+            column += 8;
+        }
+        row += 4;
+    }
+    total / count.max(1)
+}
+
+/// Varianza de una muestra dispersa de los bytes: distingue una imagen real de
+/// un frame negro (o uniforme), donde la coherencia de filas no dice nada.
+fn content_variance(data: &[u8]) -> u64 {
+    let step = (data.len() / 4096).max(1);
+    let mut sum = 0u64;
+    let mut count = 0u64;
+    for &value in data.iter().step_by(step) {
+        sum += u64::from(value);
+        count += 1;
+    }
+    let mean = sum / count.max(1);
+    let mut variance = 0u64;
+    for &value in data.iter().step_by(step) {
+        variance += u64::from(value).abs_diff(mean).pow(2);
+    }
+    variance / count.max(1)
+}
+
+/// Algunos drivers declaran las dimensiones intercambiadas y el total de bytes
+/// coincide, así que el tamaño no basta para detectarlo. Como el buffer no
+/// expone pitch ni stride, se elige el layout cuyas filas son más coherentes.
+/// La decisión se pospone hasta tener evidencia clara (una imagen real, no un
+/// frame negro de arranque).
+fn adopt_layout(source: &[u8], state: &mut VideoState) {
+    if state.layout_confirmed {
+        return;
+    }
+    let (width, height) = (state.width, state.height);
+    // Sólo se plantea el intercambio cuando no hay pitch propio declarado.
+    if width == height || state.stride != width {
+        state.layout_confirmed = true;
+        return;
+    }
+    // La varianza sólo cuenta la luma: el croma de arranque es ruido.
+    let luma = &source[..source.len().min(state.stride * height)];
+    let variance = content_variance(luma);
+    if variance < 64 {
+        return;
+    }
+    let declared = seam_score(luma, width, height, state.stride);
+    let swapped = seam_score(luma, height, width, height);
+    // El layout correcto es el que hace coherentes las filas vecinas: el de
+    // menor puntuación. Se exige una diferencia amplia para no oscilar.
+    if declared * 2 <= swapped {
+        state.layout_confirmed = true;
+        return;
+    }
+    if swapped * 3 <= declared && declared >= 6 && state.swap_dimensions() {
+        log::info!(
+            "La cámara declara {width}×{height} pero entrega {height}×{width}: se corrige el layout"
+        );
+        state.layout_confirmed = true;
     }
 }
 
@@ -626,6 +825,20 @@ mod tests {
         fn video_idle(&self) {}
 
         fn audio(&self, _block: crate::types::AudioBlock<'_>) {}
+    }
+
+    #[test]
+    fn seam_score_prefers_the_layout_with_coherent_rows() {
+        // Filas iguales con un degradado horizontal: el layout real (16×4)
+        // empareja filas idénticas; leerlo girado (4×16) desplaza `height`
+        // columnas y compara valores distintos.
+        let (width, height) = (16usize, 4usize);
+        let data: Vec<u8> =
+            (0..height).flat_map(|_| (0..width).map(|column| column as u8)).collect();
+        let correct = seam_score(&data, width, height, width);
+        let turned = seam_score(&data, height, width, height);
+        assert_eq!(correct, 0);
+        assert!(turned > correct, "el layout girado debe puntuar más: {turned} vs {correct}");
     }
 
     #[test]

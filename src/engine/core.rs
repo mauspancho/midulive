@@ -1886,10 +1886,6 @@ fn compositor_loop(weak: Weak<Inner>, adapt_tx: crossbeam_channel::Sender<()>) {
         frame_index += skipped;
 
         let (transition, transition_ended) = inner.transition_progress();
-        if transition_ended {
-            // Ya no hacen falta las capturas de la escena saliente.
-            inner.sync_captures();
-        }
         let version = inner.scene_version.load(Ordering::Acquire);
         let scene = inner.scene.lock().clone();
         let slots = inner.capture_slots.lock().clone();
@@ -1911,6 +1907,12 @@ fn compositor_loop(weak: Weak<Inner>, adapt_tx: crossbeam_channel::Sender<()>) {
         let settings_changed = version != last_version;
         last_version = version;
         comps.iter_mut().for_each(|comp| comp.set_clock(tick));
+        // (Re)abre las capturas de pantalla/cámara cuando cambia la escena, termina
+        // una transición o arranca/para la emisión: así las fuentes nuevas están
+        // listas para el preview aunque no haya transición en curso.
+        if settings_changed || transition_ended || was_live != is_live {
+            inner.sync_captures();
+        }
         if settings_changed || transition_ended || was_live != is_live || was_preview != preview_target {
             let mut keep = HashMap::new();
             let sources = scene.sources.iter().chain(transition.iter().flat_map(|(from, _, _)| from.sources.iter()));

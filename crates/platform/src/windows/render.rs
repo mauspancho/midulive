@@ -1085,35 +1085,42 @@ impl Drop for Renderer {
 /// dispositivo con `D3D11_CREATE_DEVICE_BGRA_SUPPORT` para convertir sus
 /// superficies en texturas.
 pub(crate) fn create_device() -> Option<(ID3D11Device, ID3D11DeviceContext)> {
-    let levels = [D3D_FEATURE_LEVEL_11_0];
-    for driver in [D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP] {
-        let mut device: Option<ID3D11Device> = None;
-        let mut context: Option<ID3D11DeviceContext> = None;
-        // SAFETY: los punteros de salida apuntan a locales válidos y el SDK es
-        // el de la cabecera con la que se generaron los enlaces.
-        let result = unsafe {
-            D3D11CreateDevice(
-                None,
-                driver,
-                HMODULE(std::ptr::null_mut()),
-                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                Some(&levels),
-                D3D11_SDK_VERSION,
-                Some(&mut device as *mut _),
-                None,
-                Some(&mut context as *mut _),
-            )
-        };
-        match result {
-            Ok(()) => {
-                if let (Some(device), Some(context)) = (device, context) {
-                    return Some((device, context));
+    static DEVICE: std::sync::Mutex<Option<(ID3D11Device, ID3D11DeviceContext)>> = std::sync::Mutex::new(None);
+    let mut device = DEVICE.lock().unwrap();
+    if device.is_none() {
+        let levels = [D3D_FEATURE_LEVEL_11_0];
+        let flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
+        for driver in [D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP] {
+            let mut d: Option<ID3D11Device> = None;
+            let mut c: Option<ID3D11DeviceContext> = None;
+            let result = unsafe {
+                D3D11CreateDevice(
+                    None,
+                    driver,
+                    HMODULE(std::ptr::null_mut()),
+                    flags,
+                    Some(&levels),
+                    D3D11_SDK_VERSION,
+                    Some(&mut d as *mut _),
+                    None,
+                    Some(&mut c as *mut _),
+                )
+            };
+            match result {
+                Ok(()) => {
+                    if let (Some(d), Some(c)) = (d, c) {
+                        *device = Some((d, c));
+                        break;
+                    }
                 }
+                Err(error) => log::warn!("Direct3D 11: no se pudo crear el dispositivo con {:?}: {error}", driver),
             }
-            Err(error) => log::warn!("Direct3D 11: no se pudo crear el dispositivo: {error}"),
+        }
+        if device.is_none() {
+            panic!("No se pudo crear ningún dispositivo Direct3D 11");
         }
     }
-    None
+    device.clone()
 }
 
 /// Compila un shader y devuelve el código objeto.

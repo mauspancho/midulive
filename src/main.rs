@@ -5,6 +5,10 @@
 //! (FFI con los frameworks del sistema) vive en `crates/platform`, tras APIs
 //! seguras, y cada sistema tiene su backend.
 #![forbid(unsafe_code)]
+// Windows: app de escritorio sin ventana de consola. Los logs ya se escriben en
+// `%LOCALAPPDATA%\Midulive\Logs\midulive.log`, así que no hace falta el cmd ni en
+// debug. Se excluye `test` para que `cargo test` conserve su salida por consola.
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 // Fuera de macOS el backend de `platform` es el stub, cuyos tipos (frames, GPU,
 // sesiones) no tienen valores: el compilador ve inalcanzable todo lo que viene
 // después de crearlos. Es esperado hasta que exista un backend real.

@@ -1558,7 +1558,9 @@ impl Source {
         let (cw, ch) = (canvas.0 as f32, canvas.1 as f32);
         let (x, y, w, h) = match &kind {
             SourceKind::Camera { .. } => {
-                let w = (cw * 0.28).round();
+                // 16:9 horizontal, como entrega la cámara (también la virtual
+                // de Phone Link, que declara 9:16 pero envía 1280×720).
+                let w = (cw * 0.4).round();
                 let h = (w * 9.0 / 16.0).round();
                 (cw - w - 32.0, ch - h - 32.0, w, h)
             }

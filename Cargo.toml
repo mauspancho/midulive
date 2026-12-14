@@ -14,6 +14,9 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 crossbeam-channel = "0.5.17"
 dirs = "7.0.0"
 getrandom = "0.3"
+# Misma versión mayor que gpui-pre: `Frame`/`ImageBuffer` tienen que ser el
+# mismo tipo con el que `RenderImage` sube al atlas del preview.
+image = { version = "0.25", default-features = false }
 gpui-kit = "0.10.0"
 log = "0.4.35"
 parking_lot = "0.13.0"

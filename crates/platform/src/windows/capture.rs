@@ -30,8 +30,8 @@ use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_MODE_ROTATION_IDENTITY,
 };
 use windows::Win32::Graphics::Dxgi::{
-    DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO, IDXGIDevice,
-    IDXGIOutput1, IDXGIOutputDuplication, IDXGIResource,
+    DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_WAIT_TIMEOUT,
+    DXGI_OUTDUPL_FRAME_INFO, IDXGIDevice, IDXGIOutput1, IDXGIOutputDuplication, IDXGIResource,
 };
 use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, EnumDisplayDevicesW,
@@ -507,8 +507,8 @@ const DXGI_ROTATED: u32 = 32;
 /// Una captura WGC en marcha, siempre en el hilo que la creó: las interfaces
 /// COM y el pool libre de hilos no cruzan de hilo.
 struct WgcCapture {
-    device: ID3D11Device,
-    context: ID3D11DeviceContext,
+    device: Arc<ID3D11Device>,
+    context: Arc<ID3D11DeviceContext>,
     winrt_device: IDirect3DDevice,
     pool: Direct3D11CaptureFramePool,
     /// Hay que retenerlo: al soltar el ítem se pierden sus eventos.
@@ -528,24 +528,32 @@ struct WgcCapture {
 }
 
 impl WgcCapture {
-    fn new(source: &Source, cursor: bool) -> Result<Self, String> {
+    fn new(source: &Source, cursor: bool, device: Arc<ID3D11Device>, context: Arc<ID3D11DeviceContext>) -> Result<Self, String> {
         let supported = GraphicsCaptureSession::IsSupported().map_err(|error| error.to_string())?;
         if !supported {
             return Err("Windows.Graphics.Capture no está disponible".into());
         }
+        log::info!("WGC: IsSupported = true");
         let item = capture_item(source).map_err(|error| error.to_string())?;
-        let (device, context) =
-            super::render::create_device().ok_or_else(|| "no se pudo crear Direct3D 11".to_string())?;
-        let dxgi: IDXGIDevice = device.cast().map_err(|error| error.to_string())?;
+        log::info!("WGC: ítem de captura creado");
+        // Usar el dispositivo D3D11 compartido con el compositor para evitar
+        // errores DXGI_ERROR_DEVICE_REMOVED al tener dos dispositivos separados.
+        let dxgi: IDXGIDevice = device.as_ref().cast().map_err(|error| error.to_string())?;
+        log::info!("WGC: IDXGIDevice obtenido");
         // SAFETY: el dispositivo DXGI es válido y se conserva hasta soltar la
         // superficie de WinRT; la llamada sólo lee su identidad.
         let inspectable =
-            unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi) }.map_err(|error| error.to_string())?;
+            unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi) }.map_err(|error| {
+                log::error!("WGC: CreateDirect3D11DeviceFromDXGIDevice falló: {error}");
+                error.to_string()
+            })?;
+        log::info!("WGC: IDirect3DDevice creado");
         let winrt_device: IDirect3DDevice = inspectable.cast().map_err(|error| error.to_string())?;
         let size = item.Size().map_err(|error| error.to_string())?;
         if size.Width < 2 || size.Height < 2 {
-            return Err(format!("tamaño de captura no válido: {}x{}", size.Width, size.Height));
+            return Err(format!("tamano de captura no valido: {}x{}", size.Width, size.Height));
         }
+        log::info!("WGC: tamano de captura: {}x{}", size.Width, size.Height);
         let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
             &winrt_device,
             DirectXPixelFormat::B8G8R8A8UIntNormalized,
@@ -553,12 +561,14 @@ impl WgcCapture {
             size,
         )
         .map_err(|error| error.to_string())?;
+        log::info!("WGC: Direct3D11CaptureFramePool creado");
         let session = pool.CreateCaptureSession(&item).map_err(|error| error.to_string())?;
+        log::info!("WGC: GraphicsCaptureSession creado");
         // En Windows 10 estas opciones no existen: el error se ignora y la
         // captura sigue con el borde y el cursor que decida el sistema.
         let _ = session.SetIsCursorCaptureEnabled(cursor);
         let _ = session.SetIsBorderRequired(false);
-        // El cierre de la ventana llega por evento: así se para en el acto en
+        // El cierre de la ventana llega por evento: asi se para en el acto en
         // vez de esperar a que fallen 60 intentos seguidos.
         let closed = Arc::new(AtomicBool::new(false));
         let flag = closed.clone();
@@ -568,6 +578,7 @@ impl WgcCapture {
         });
         item.Closed(&handler).map_err(|error| error.to_string())?;
         session.StartCapture().map_err(|error| error.to_string())?;
+        log::info!("WGC: captura iniciada");
         let window = match source {
             Source::Window { hwnd } => Some(HWND(*hwnd as *mut _)),
             _ => None,
@@ -613,9 +624,14 @@ impl WgcCapture {
         pump_thread_messages();
         let frame = match self.pool.TryGetNextFrame() {
             Ok(frame) => frame,
-            // Sin frame nuevo el pool devuelve error con HRESULT S_OK: no es
-            // un fallo, sólo que no hubo cambios desde la última vez.
-            Err(_) => return Ok(None),
+            Err(e) => {
+                let code = e.code().0;
+                if code == DXGI_ERROR_DEVICE_REMOVED.0 {
+                    log::error!("WGC: dispositivo Direct3D removido (0x{:X})", code);
+                    return Err(DXGI_ERROR_DEVICE_REMOVED.0 as u32);
+                }
+                return Ok(None);
+            }
         };
         let result = (|| {
             let size = frame.ContentSize().map_err(|_| CAPTURE_FRAME)?;
@@ -706,9 +722,17 @@ fn read_bgra_texture(
     // exactamente `row * height` bytes.
     unsafe {
         context.CopyResource(&staging, texture);
-        context
-            .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
-            .map_err(|_| CAPTURE_MAP)?;
+        match context.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped)) {
+            Ok(()) => {}
+            Err(e) => {
+                if e.code() == DXGI_ERROR_DEVICE_REMOVED {
+                    log::error!("WGC: dispositivo removido en Map");
+                    return Err(DXGI_ERROR_DEVICE_REMOVED.0 as u32);
+                }
+                log::error!("WGC: Map falló: {e} (código {})", e.code().0);
+                return Err(CAPTURE_MAP);
+            }
+        }
         let pitch = mapped.RowPitch as usize;
         let source = mapped.pData as *const u8;
         for y in 0..height as usize {
@@ -762,12 +786,10 @@ enum Acquired {
 }
 
 impl DxgiCapture {
-    fn new(source: &Source) -> Result<Self, String> {
+    fn new(source: &Source, device: ID3D11Device, context: ID3D11DeviceContext) -> Result<Self, String> {
         let Source::Display { handle, .. } = source else {
             return Err("DXGI sólo captura pantallas".into());
         };
-        let (device, context) =
-            super::render::create_device().ok_or_else(|| "no se pudo crear Direct3D 11".to_string())?;
         let dxgi: IDXGIDevice = device.cast().map_err(|error| error.to_string())?;
         // SAFETY: el dispositivo DXGI es válido y la lista de salidas se
         // consulta con un índice acotado.
@@ -903,9 +925,9 @@ impl Backend {
 
 /// WGC si se puede; si no, DXGI para pantallas (salvo que se pida cursor);
 /// GDI como última reserva.
-fn select_backend(shared: &Shared) -> Backend {
+fn select_backend(shared: &Shared, device: Arc<ID3D11Device>, context: Arc<ID3D11DeviceContext>) -> Backend {
     if !matches!(&shared.source, Source::AudioOnly) {
-        match WgcCapture::new(&shared.source, shared.cursor) {
+        match WgcCapture::new(&shared.source, shared.cursor, device.clone(), context.clone()) {
             Ok(capture) => {
                 log::info!("Captura con Windows.Graphics.Capture");
                 return Backend::Wgc(capture);
@@ -914,7 +936,7 @@ fn select_backend(shared: &Shared) -> Backend {
         }
         // DXGI no dibuja el cursor; cuando se pide, GDI lo compone.
         if !shared.cursor && matches!(&shared.source, Source::Display { .. }) {
-            match DxgiCapture::new(&shared.source) {
+            match DxgiCapture::new(&shared.source, device.as_ref().clone(), context.as_ref().clone()) {
                 Ok(capture) => {
                     log::info!("Captura con DXGI Desktop Duplication");
                     return Backend::Dxgi(capture);
@@ -940,7 +962,20 @@ fn spawn_capture(
         // COM en este hilo: lo necesita el pool libre de hilos de WGC y la
         // fábrica de interop.
         let _com = super::com::com_init();
-        let mut backend = select_backend(&shared);
+        // Crear el dispositivo D3D11 una sola vez y compartirlo con WGC para
+        // evitar el error DXGI_ERROR_DEVICE_REMOVED por tener dos dispositivos
+        // distintos (uno en WGC y otro en el compositor).
+        let (device, context) = match super::render::create_device() {
+            Some(dc) => dc,
+            None => {
+                log::error!("no se pudo crear Direct3D 11");
+                return;
+            }
+        };
+        let device = std::sync::Arc::new(device);
+        let context = std::sync::Arc::new(context);
+        log::info!("Captura: dispositivo D3D11 compartido creado");
+        let mut backend = select_backend(&shared, device.clone(), context.clone());
         let mut failures = 0u32;
         let mut next = Instant::now();
         let mut scratch = Vec::new();
@@ -965,6 +1000,12 @@ fn spawn_capture(
                 // ninguno, se espera al siguiente intervalo.
                 Ok(None) => captured.is_some(),
                 Err(code) => {
+                    if code == DXGI_ERROR_DEVICE_REMOVED.0 as u32 {
+                        log::warn!("WGC: dispositivo Direct3D removido, recreando captura...");
+                        backend = select_backend(&shared, device.clone(), context.clone());
+                        std::thread::sleep(Duration::from_millis(500));
+                        continue;
+                    }
                     failures += 1;
                     log::warn!("Captura fallida ({code}), intento {failures}");
                     if failures >= 60 {
@@ -1363,7 +1404,8 @@ mod tests {
             width: monitor.width,
             height: monitor.height,
         };
-        let mut capture = WgcCapture::new(&source, false).expect("sesión WGC");
+        let (device, context) = super::super::render::create_device().expect("no se pudo crear Direct3D 11");
+        let mut capture = WgcCapture::new(&source, false, Arc::new(device), Arc::new(context)).expect("sesión WGC");
         let mut out = Vec::new();
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline {
@@ -1394,7 +1436,8 @@ mod tests {
             width: monitor.width,
             height: monitor.height,
         };
-        let mut capture = DxgiCapture::new(&source).expect("duplicación DXGI");
+        let (device, context) = super::super::render::create_device().expect("no se pudo crear Direct3D 11");
+        let mut capture = DxgiCapture::new(&source, device, context).expect("duplicación DXGI");
         let mut out = Vec::new();
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline {
@@ -1465,7 +1508,8 @@ mod tests {
         });
         let hwnd = rx.recv().expect("HWND de la ventana");
         let source = Source::Window { hwnd };
-        let mut capture = WgcCapture::new(&source, false).expect("sesión WGC de la ventana");
+        let (device, context) = super::super::render::create_device().expect("no se pudo crear Direct3D 11");
+        let mut capture = WgcCapture::new(&source, false, Arc::new(device), Arc::new(context)).expect("sesión WGC de la ventana");
         let mut out = Vec::new();
         // Primero un frame real: si la sesión nunca llega a capturar, el
         // evento de cierre no dice nada de nuestro código.

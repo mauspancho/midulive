@@ -50,6 +50,7 @@ use arrayvec::ArrayVec;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// `MIDULIVE_DEBUG_UI`: traza ticks y repintados del preview. Se lee una vez
@@ -2167,6 +2168,48 @@ const CANVAS_GAP: f32 = 16.;
 
 type CanvasRects = ArrayVec<(Canvas, Bounds<Pixels>), 2>;
 
+/// Convierte un frame del motor en una imagen BGRA de GPUI lista para pintar.
+///
+/// El preview sale NV12 (luma + CbCr intercalado, BT.601 de rango completo):
+/// se convierte a BGRA en CPU porque la superficie nativa de GPUI sólo existe
+/// en macOS. Cada frame es una imagen nueva: el atlas gestiona su ciclo de
+/// vida con el `ImageId` incremental.
+fn preview_render_image(frame: &crate::engine::sys::PixelBuffer) -> Option<Arc<RenderImage>> {
+    let (width, height) = (frame.width() as u32, frame.height() as u32);
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let (w, h) = (width as usize, height as usize);
+    let lock = frame.lock_read()?;
+    let bgra = if frame.is_planar() {
+        let y = lock.plane(0)?;
+        let uv = lock.plane(1)?;
+        let mut out = vec![0u8; w * h * 4];
+        for (row, out_row) in out.chunks_exact_mut(w * 4).enumerate() {
+            let y_row = &y.data[row * y.stride..row * y.stride + w];
+            let uv_row = &uv.data[(row / 2) * uv.stride..];
+            for (col, pixel) in out_row.chunks_exact_mut(4).enumerate() {
+                let luma = y_row[col] as f32;
+                let (cb, cr) = (uv_row[col & !1] as f32 - 128.0, uv_row[col | 1] as f32 - 128.0);
+                pixel[0] = (luma + 1.772 * cb).round().clamp(0.0, 255.0) as u8;
+                pixel[1] = (luma - 0.344136 * cb - 0.714136 * cr).round().clamp(0.0, 255.0) as u8;
+                pixel[2] = (luma + 1.402 * cr).round().clamp(0.0, 255.0) as u8;
+                pixel[3] = 255;
+            }
+        }
+        out
+    } else {
+        let plane = lock.plane(0)?;
+        if plane.width as u32 != width || plane.height as u32 != height {
+            return None;
+        }
+        plane.data.to_vec()
+    };
+    drop(lock);
+    let buffer = image::ImageBuffer::from_raw(width, height, bgra)?;
+    Some(Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])))
+}
+
 /// Dónde se pinta cada lienzo dentro del contenedor. Uno solo ocupa todo lo
 /// que puede ("contain"); varios van uno al lado del otro, a la misma altura y
 /// con su nombre encima, centrados como grupo.
@@ -2494,11 +2537,16 @@ impl Render for PreviewView {
                             move |_, rects, window, cx| {
                                 for (canvas, rect) in &rects {
                                     if let Some((_, frame)) = frames.iter().find(|(c, _)| c == canvas) {
-                                        // La superficie nativa de GPUI sólo existe en macOS.
+                                        // La superficie nativa de GPUI sólo existe en macOS;
+                                        // en el resto de sistemas el frame BGRA se sube al
+                                        // atlas con `paint_image`.
                                         #[cfg(target_os = "macos")]
                                         window.paint_surface(*rect, frame.gpui_surface());
                                         #[cfg(not(target_os = "macos"))]
-                                        let _ = (rect, frame);
+                                        if let Some(image) = preview_render_image(frame) {
+                                            let _ =
+                                                window.paint_image(*rect, *rect, Default::default(), image, 0, false);
+                                        }
                                     }
                                 }
                                 if rects.len() > 1 {
@@ -2510,20 +2558,6 @@ impl Render for PreviewView {
                         )
                         .absolute()
                         .size_full()
-                    })
-                    .when(!empty && cfg!(not(target_os = "macos")), |el| {
-                        el.child(
-                            v_flex()
-                                .absolute()
-                                .size_full()
-                                .items_center()
-                                .justify_center()
-                                .text_color(muted)
-                                .child(div().text_sm().child(tr(
-                                    "Vista previa no disponible en este sistema",
-                                    "Preview not available on this system",
-                                ))),
-                        )
                     })
                     .when(empty, |el| {
                         el.child(
