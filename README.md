@@ -58,7 +58,23 @@ cargo build --release --target x86_64-pc-windows-gnu
 
 The binary is written to `target/x86_64-pc-windows-gnu/release/midulive.exe`. The GNU
 target needs MinGW-w64 (`gcc`, `windres`) on `PATH`; the default MSVC toolchain is what CI
-checks on `windows-latest`.
+checks on `windows-latest`. Building also needs `fxc.exe` from the Windows SDK (GPUI
+compiles its shaders at build time).
+
+### Installer
+
+`scripts/bundle-windows.ps1` builds the release binary and packages it with
+[Inno Setup](https://jrsoftware.org/isinfo.php):
+
+```powershell
+winget install --id JRSoftware.InnoSetup --scope user
+.\scripts\bundle-windows.ps1 -Install
+```
+
+The result is `dist\Midulive-<version>-windows-x64-setup.exe`. The installer is per-user
+(no UAC prompt), adds Start Menu and optional desktop shortcuts, ships the uninstaller and
+leaves user data in `%LOCALAPPDATA%\Midulive` when uninstalled. Without `-Install` it only
+builds the installer; `-SkipBuild` reuses the existing release binary.
 
 ## Features
 

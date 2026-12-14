@@ -1211,3 +1211,37 @@ Verificado enviando `WM_NCHITTEST` a la ventana real:
 Con eso Windows gestiona el arrastre, el doble clic para maximizar y los
 botones con su comportamiento nativo, sin manejadores propios en la app.
 
+## 23. Instalador de Windows (Inno Setup)
+
+`scripts/bundle-windows.ps1` compila en release y empaqueta el instalador con
+`scripts/windows/midulive.iss`:
+
+- Instalación **por usuario** (`PrivilegesRequired=lowest`):
+  `%LOCALAPPDATA%\Programs\Midulive`, sin UAC.
+- Incluye `midulive.exe`, `WebView2Loader.dll`, README y las licencias
+  (`LICENSE`, `NOTICE.md`, `TRADEMARKS.md`, `THIRD_PARTY_LICENSES.md`).
+- Accesos directos en el menú Inicio y, opcionalmente, en el escritorio; entrada
+  en «Aplicaciones instaladas» con desinstalador.
+- `AppId` fijo: una versión nueva sustituye a la anterior.
+- No borra `%LOCALAPPDATA%\Midulive` (ajustes, logs, grabaciones) al desinstalar.
+- El `.exe` lleva icono y versión incrustados: `build.rs` genera un `.rc` y lo
+  compila con `windres` en el toolchain GNU. Con MSVC se omite y CI sigue
+  compilando.
+
+`gpui-pre-windows` compila sus shaders con `fxc.exe`; el script lo busca en
+`-FxcPath`, `GPUI_FXC_PATH`, `PATH`, `%LOCALAPPDATA%\Midulive\BuildTools\fxc`
+o el Windows SDK.
+
+Al enlazar con GNU aparece `warning: .rsrc merge failure: multiple non-default
+manifests` (lo provocan manifiestos de dependencias). Es inocuo: el icono y la
+versión llegan al PE; comprobado enumerando los `RT_ICON` (`434, 1231, 2983,
+5767, 11218` bytes, los cinco tamaños del `.ico`) y `FileVersion = 0.2.0`.
+
+Uso:
+
+```powershell
+.\scripts\bundle-windows.ps1           # compila y genera dist\Midulive-<version>-windows-x64-setup.exe
+.\scripts\bundle-windows.ps1 -Install  # además lo instala en silencio, por usuario
+```
+
+
