@@ -1291,4 +1291,60 @@ sobre lienzo 1080×1920: la caja queda en `(0, 734, 1080, 452)` (21:9), se
 puede reducir/ampliar por la esquina conservando la proporción y «Ajustar al
 lienzo» la restaura.
 
+## 25. Autoactualización (0.3.0)
+
+Midulive para Windows puede autoactualizarse cuando se publica una nueva
+release con instalador en `https://github.com/mauspancho/midulive/releases`.
+
+### Diseño
+
+- **Consulta**: al arrancar (tras 4 s) y cada 6 h, la app consulta la API de
+  GitHub (`/repos/mauspancho/midulive/releases?per_page=15`), filtra releases
+  no borrador ni preliminar, y busca la versión más nueva con un asset
+  `Midulive-<ver>-windows-x64-setup.exe` cuya versión sea mayor a la
+  instalada (`CARGO_PKG_VERSION`).
+- **Integridad**: se verifica el SHA-256 del instalador contra el `digest` del
+  asset (`sha256:<hex>`) o, si falta, contra la línea `SHA256: <hex>` de las
+  notas de la release. Si no hay checksum, la actualización se cancela con
+  error (no se instala en silencio sin verificar).
+- **Descarga**: streaming a `%LOCALAPPDATA%\Midulive\Updates\`, sin cargar el
+  instalador entero en memoria, siguiendo redirecciones (GitHub sirve los
+  assets desde otro dominio). Se muestra progreso en «Acerca de».
+- **Instalación**: solo si no se está emitiendo ni grabando (`is_live()`). Se
+  lanza el instalador de Inno Setup con
+  `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS AUTOSTART=1`.
+  El instalador cierra Midulive si aún estuviera abierta, reemplaza los
+  archivos y la vuelve a abrir gracias a `AUTOSTART=1` (ver
+  `scripts/windows/midulive.iss`).
+- **Desactivación**: `MIDULIVE_NO_UPDATE=1` desactiva el actualizador. Fuera de
+  Windows o sin `unins000.exe` junto al ejecutable (es decir, no instalado),
+  el actualizador inactivo (`Disabled`).
+- **UI**: estado en «Acerca de» (comprobando, descargando, listo, fallo), botón
+  «Buscar actualizaciones», y en Ajustes → General el toggle
+  «Actualizaciones automáticas» (activado por defecto). Cuando hay una
+  actualización lista y no hay directo, se instala sola tras un margen de 6 s.
+
+### Archivos
+
+- `src/updater.rs`: lógica del actualizador (estados, consulta GitHub, descarga,
+  verificación SHA-256, lanzamiento del instalador).
+- `src/twitch/http.rs`: `download_file` para descarga streaming con progreso y
+  redirecciones; `tls_connect` y `split_url` reutilizados.
+- `src/ui/main_view.rs`: `poll_update` en `tick`, `install_update` para guardar
+  config, marcar `Installing`, lanzar el instalador y cerrar la ventana.
+- `src/ui/about.rs`: estado y botones de actualización en «Acerca de».
+- `src/ui/settings.rs`: toggle «Actualizaciones automáticas» en General.
+- `src/ui/mod.rs`: acciones `CheckUpdates` e `InstallUpdate`.
+- `scripts/windows/midulive.iss`: entrada `[Run]` condicionada por
+  `{param:AUTOSTART|0} = '1'` para relanzar tras instalación silenciosa.
+
+### Limitaciones conocidas
+
+- Solo Windows, solo la copia instalada (no builds de desarrollo).
+- Sin firma Authenticode: SmartScreen puede advertir.
+- La API de GitHub sin autenticación limita a 60 consultas/hora; el
+  actualizador no consulta más de una vez al arranque y cada 6 h.
+- El instalador Inno Setup es por usuario (sin UAC), en
+  `%LOCALAPPDATA%\Programs\Midulive`.
+
 

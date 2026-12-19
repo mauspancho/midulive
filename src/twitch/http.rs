@@ -3,13 +3,17 @@
 
 use crate::i18n::tr;
 use anyhow::{Context, Result, anyhow, bail};
-use std::io::{Read, Write};
+use std::fs::File;
+use std::io::{BufWriter, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
+use std::path::Path;
 use std::time::Duration;
 
 const TIMEOUT: Duration = Duration::from_secs(15);
 /// Las respuestas de la API de Twitch ocupan unos pocos KB.
 const MAX_RESPONSE: usize = 4 * 1024 * 1024;
+/// Descargar un instalador puede tardar; entre lectura y lectura, no más de esto.
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub struct Response {
     pub status: u16,
@@ -44,6 +48,214 @@ pub fn download(url: &str) -> Result<Vec<u8>> {
         bail!("{}", trf!("Descarga fallida ({}): {url}", "Download failed ({}): {url}", resp.status));
     }
     Ok(resp.body)
+}
+
+/// Descarga una URL https a `dest` siguiendo redirecciones (GitHub manda los
+/// assets de las releases a otro dominio). El cuerpo se escribe en streaming,
+/// sin cargarlo entero en memoria, y `progress` recibe los bytes escritos y el
+/// total anunciado, si lo hay.
+pub fn download_file(url: &str, dest: &Path, mut progress: impl FnMut(u64, Option<u64>)) -> Result<()> {
+    let mut current_url = url.to_string();
+    for _ in 0..=5 {
+        let (host, port, path) = split_url(&current_url)?;
+        let head = format!(
+            "GET {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: Midulive/{}\r\nAccept: */*\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n",
+            env!("CARGO_PKG_VERSION")
+        );
+        let mut stream = tls_connect(host, port, DOWNLOAD_TIMEOUT)?;
+        stream.write_all(head.as_bytes())?;
+        stream.flush()?;
+
+        let mut buf = Vec::with_capacity(16 * 1024);
+        let mut chunk = [0u8; 16 * 1024];
+        let parsed = loop {
+            if let Some(h) = parse_head(&buf)? {
+                break h;
+            }
+            if buf.len() > 64 * 1024 {
+                bail!("{}", tr("Cabeceras HTTP demasiado grandes", "HTTP headers too large"));
+            }
+            match stream.read(&mut chunk) {
+                Ok(0) => bail!(
+                    "{}",
+                    tr("La conexión se cerró antes de recibir la respuesta", "The connection closed before the response arrived")
+                ),
+                Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => bail!(
+                    "{}",
+                    tr("La conexión se cerró antes de recibir la respuesta", "The connection closed before the response arrived")
+                ),
+                Err(e) => return Err(e).with_context(|| trf!("Error leyendo de {host}", "Error reading from {host}")),
+            }
+        };
+        if matches!(parsed.status, 301 | 302 | 303 | 307 | 308) {
+            let Some(loc) = parsed.location else {
+                bail!("{}", tr("Redirección HTTP sin destino", "HTTP redirect without a location"));
+            };
+            current_url = if loc.starts_with('/') {
+                if port == 443 { format!("https://{host}{loc}") } else { format!("https://{host}:{port}{loc}") }
+            } else {
+                loc
+            };
+            continue;
+        }
+        if !(200..300).contains(&parsed.status) {
+            bail!("{}", trf!("Descarga fallida (HTTP {})", "Download failed (HTTP {})", parsed.status));
+        }
+        let file = File::create(dest).with_context(|| trf!("No se pudo crear {}", "Could not create {}", dest.display()))?;
+        let mut out = BufWriter::with_capacity(64 * 1024, file);
+        let mut written = 0u64;
+        let mut rest: &[u8] = &buf[parsed.body_start..];
+        if parsed.chunked {
+            let mut decoder = ChunkedDecoder::default();
+            loop {
+                let before = written;
+                decoder.feed(rest, &mut out, &mut written)?;
+                if written > before {
+                    progress(written, None);
+                }
+                if decoder.done {
+                    break;
+                }
+                match stream.read(&mut chunk) {
+                    Ok(0) => break,
+                    Ok(n) => rest = &chunk[..n],
+                    Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
+                    Err(e) => return Err(e).with_context(|| trf!("Error leyendo de {host}", "Error reading from {host}")),
+                }
+            }
+            if !decoder.done {
+                bail!("{}", tr("La conexión se cerró a mitad de la descarga", "The connection closed in the middle of the download"));
+            }
+        } else {
+            let limit = parsed.content_length.map(|n| n as u64);
+            let mut write_data = |data: &[u8], out: &mut BufWriter<File>, written: &mut u64| -> Result<()> {
+                let data = match limit {
+                    Some(limit) => &data[..data.len().min(limit.saturating_sub(*written) as usize)],
+                    None => data,
+                };
+                out.write_all(data)?;
+                *written += data.len() as u64;
+                Ok(())
+            };
+            write_data(rest, &mut out, &mut written)?;
+            progress(written, limit);
+            loop {
+                if limit.is_some_and(|limit| written >= limit) {
+                    break;
+                }
+                match stream.read(&mut chunk) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        write_data(&chunk[..n], &mut out, &mut written)?;
+                        progress(written, limit);
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
+                    Err(e) => return Err(e).with_context(|| trf!("Error leyendo de {host}", "Error reading from {host}")),
+                }
+            }
+            if let Some(limit) = limit
+                && written < limit
+            {
+                bail!("{}", tr("La descarga se interrumpió antes de terminar", "The download ended early"));
+            }
+        }
+        out.flush()?;
+        return Ok(());
+    }
+    bail!("{}", tr("Demasiadas redirecciones HTTP", "Too many HTTP redirects"))
+}
+
+/// Decodificador incremental de `Transfer-Encoding: chunked` para descargas
+/// grandes: un trozo puede llegar partido entre varias lecturas.
+#[derive(Default)]
+struct ChunkedDecoder {
+    state: ChunkState,
+    line: Vec<u8>,
+    done: bool,
+}
+
+#[derive(Default, Clone, Copy)]
+enum ChunkState {
+    #[default]
+    Size,
+    Data(usize),
+    DataCrlf,
+    Trailers,
+    Done,
+}
+
+impl ChunkedDecoder {
+    fn feed(&mut self, data: &[u8], out: &mut impl Write, written: &mut u64) -> Result<()> {
+        let mut i = 0;
+        while i < data.len() && !self.done {
+            match self.state {
+                ChunkState::Size => {
+                    let byte = data[i];
+                    i += 1;
+                    if byte == b'\n' {
+                        if self.line.last() == Some(&b'\r') {
+                            self.line.pop();
+                        }
+                        let text = std::str::from_utf8(&self.line).context(tr("Trozo HTTP no válido", "Invalid HTTP chunk"))?;
+                        let size_text = text.split(';').next().unwrap_or_default().trim();
+                        let size = usize::from_str_radix(size_text, 16)
+                            .with_context(|| trf!("Tamaño de trozo inválido: {text}", "Invalid chunk size: {text}"))?;
+                        self.line.clear();
+                        self.state = if size == 0 { ChunkState::Trailers } else { ChunkState::Data(size) };
+                    } else {
+                        if self.line.len() >= 1024 {
+                            bail!("{}", tr("Trozo HTTP no válido", "Invalid HTTP chunk"));
+                        }
+                        self.line.push(byte);
+                    }
+                }
+                ChunkState::Data(remaining) => {
+                    let take = remaining.min(data.len() - i);
+                    out.write_all(&data[i..i + take])?;
+                    *written += take as u64;
+                    i += take;
+                    self.state = if take == remaining { ChunkState::DataCrlf } else { ChunkState::Data(remaining - take) };
+                }
+                ChunkState::DataCrlf => {
+                    let byte = data[i];
+                    i += 1;
+                    if byte != b'\r' && byte != b'\n' {
+                        bail!("{}", tr("Trozo HTTP mal terminado", "HTTP chunk not properly terminated"));
+                    }
+                    self.line.push(byte);
+                    if self.line.len() == 2 {
+                        if self.line.as_slice() != b"\r\n" {
+                            bail!("{}", tr("Trozo HTTP mal terminado", "HTTP chunk not properly terminated"));
+                        }
+                        self.line.clear();
+                        self.state = ChunkState::Size;
+                    }
+                }
+                ChunkState::Trailers => {
+                    let byte = data[i];
+                    i += 1;
+                    if byte == b'\r' {
+                        continue;
+                    }
+                    if byte == b'\n' {
+                        if self.line.is_empty() {
+                            self.done = true;
+                            self.state = ChunkState::Done;
+                        }
+                        self.line.clear();
+                    } else {
+                        if self.line.len() >= 4096 {
+                            bail!("{}", tr("Trozo HTTP no válido", "Invalid HTTP chunk"));
+                        }
+                        self.line.push(byte);
+                    }
+                }
+                ChunkState::Done => self.done = true,
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Abre una conexión TLS con timeouts de lectura y escritura.

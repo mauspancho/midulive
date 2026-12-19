@@ -22,6 +22,7 @@ mod logging;
 mod obs_import;
 mod selftest;
 mod twitch;
+mod updater;
 mod youtube;
 mod ui;
 

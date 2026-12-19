@@ -117,6 +117,19 @@ Evergreen runtime) and run it. The installer is per-user and does not ask for UA
 signed yet, so SmartScreen may warn; you can also build it from source with the
 [instructions above](#build-on-windows).
 
+### Auto-updates (Windows only)
+
+Once installed, Midulive checks for new releases at startup and every few hours.
+If a newer `Midulive-<version>-windows-x64-setup.exe` is published on GitHub, it
+downloads the installer to `%LOCALAPPDATA%\Midulive\Updates\`, verifies its SHA-256
+against the release, and installs it silently when you are not streaming or recording.
+The app restarts automatically after the update.
+
+Auto-updates can be disabled in **Settings → General** ("Automatic updates") or by
+setting the environment variable `MIDULIVE_NO_UPDATE=1`. They only work for the
+installed copy (the installer leaves `unins000.exe` next to the executable), not for
+development builds.
+
 ## Build from source
 
 ```sh

@@ -1208,6 +1208,21 @@ impl SettingsView {
                             |m, on: &bool, _, cx| m.set_hide_notifications(*on, cx),
                         )),
                         cx,
+                    ))
+                    .child(field(
+                        tr("Actualizaciones automáticas", "Automatic updates"),
+                        Some(tr(
+                            "Comprueba si hay una nueva versión de Midulive y la instala sola cuando no estés emitiendo ni grabando.",
+                            "Checks for a new version of Midulive and installs it automatically when you are not streaming or recording.",
+                        )),
+                        Switch::new("auto-updates").checked(m.config.ui.auto_updates).on_change(on(
+                            main,
+                            |m, on: &bool, _, cx| {
+                                m.config.ui.auto_updates = *on;
+                                m.settings_changed(cx);
+                            },
+                        )),
+                        cx,
                     )),
             )
             .child(div().pb_1().text_sm().font_semibold().child(tr("Botones del ratón", "Mouse buttons")))

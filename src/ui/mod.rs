@@ -29,7 +29,7 @@ actions!(
     [
         Quit, ShowAbout, OpenSettings, ToggleStream, ToggleRecord, DeleteSelected, NudgeLeft, NudgeRight, NudgeUp, NudgeDown,
         Scene1, Scene2, Scene3, Scene4, Scene5, Scene6, Scene7, Scene8, Scene9, Undo, Redo, CopyItem, PasteItem,
-        ToggleChatPanel, ChatZoomIn, ChatZoomOut
+        ToggleChatPanel, ChatZoomIn, ChatZoomOut, CheckUpdates, InstallUpdate
     ]
 );
 

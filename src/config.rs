@@ -1827,6 +1827,14 @@ pub struct UiSettings {
     pub hidden_canvases: Vec<Canvas>,
     /// Idioma de la interfaz.
     pub language: crate::i18n::Language,
+    /// Comprobar e instalar actualizaciones automáticamente en Windows.
+    #[serde(default = "default_true")]
+    pub auto_updates: bool,
+}
+
+/// Valor por defecto para `auto_updates`: activado.
+fn default_true() -> bool {
+    true
 }
 
 impl Default for Config {

@@ -76,3 +76,6 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall skipifsilent
+; Relanzar la app tras una actualización silenciosa desde el actualizador
+; (se invoca con `AUTOSTART=1` en la línea de comandos del instalador).
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Check: ExpandConstant('{param:AUTOSTART|0}') = '1'; Flags: nowait postinstall runonceid

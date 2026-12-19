@@ -15,8 +15,9 @@ use super::twitch::Twitch;
 use super::youtube::YouTube;
 use super::{CopyItem, PasteItem, Redo, Undo};
 use super::{
-    AppIcon, DeleteSelected, NudgeDown, NudgeLeft, NudgeRight, NudgeUp, OpenSettings, ShowAbout, ToggleRecord,
-    ToggleStream, ToggleChatPanel, ChatZoomIn, ChatZoomOut, format_bytes, format_clock, steady,
+    AppIcon, CheckUpdates, DeleteSelected, InstallUpdate, NudgeDown, NudgeLeft, NudgeRight, NudgeUp, OpenSettings,
+    ShowAbout, ToggleRecord, ToggleStream, ToggleChatPanel, ChatZoomIn, ChatZoomOut, format_bytes, format_clock,
+    steady,
 };
 use super::{Scene1, Scene2, Scene3, Scene4, Scene5, Scene6, Scene7, Scene8, Scene9};
 use crate::config::{
@@ -29,6 +30,7 @@ use crate::engine::devices::{self, DeviceInfo, ShareableContent};
 use crate::engine::enhanced::EnhancedState;
 use crate::engine::{DestState, DestStats, Engine, FrameHealth, Stats};
 use crate::i18n::tr;
+use crate::updater::{State, Updater};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::notification::Notification;
@@ -49,6 +51,7 @@ use gpui_kit::*;
 use arrayvec::ArrayVec;
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -200,6 +203,12 @@ pub struct MainView {
     /// Escena en pantalla y la anterior, para «volver a la escena de antes».
     scene_now: u64,
     scene_before: Option<u64>,
+    /// Actualizaciones automáticas (solo Windows, copia instalada).
+    updater: Updater,
+    /// Momento en que se puso la actualización lista (para el margen de gracia antes de instalar sola).
+    update_ready_since: Option<Instant>,
+    /// Handle de la ventana, para cerrarla al lanzar el instalador de la actualización.
+    update_window: Option<AnyWindowHandle>,
     _subs: Vec<Subscription>,
 }
 
@@ -276,6 +285,8 @@ impl MainView {
         let preview_signal = cx.new(|_| Ticker);
         let live_signal = cx.new(|_| Ticker);
         let audio_signal = cx.new(|_| Ticker);
+        // Actualizaciones automáticas: solo en Windows, copia instalada y sin MIDULIVE_NO_UPDATE.
+        let updater = Updater::start(config.ui.auto_updates);
         let mut this = Self {
             config,
             engine,
@@ -313,6 +324,9 @@ impl MainView {
             mouse_learning: false,
             scene_now: active_scene,
             scene_before: None,
+            updater,
+            update_ready_since: None,
+            update_window: None,
             _subs: subs,
         };
         this.engine.set_preview_canvases(this.shown_canvases());
@@ -381,6 +395,74 @@ impl MainView {
             self.live_signal.update(cx, |_, cx| cx.notify());
         }
         self.ticker.update(cx, |_, cx| cx.notify());
+        self.poll_update(cx);
+    }
+
+    /// Comprueba el estado del actualizador: si hay una lista y no estamos en
+    /// directo, la instala tras el margen de gracia (o al instante si se pidió).
+    fn poll_update(&mut self, cx: &mut Context<Self>) {
+        use crate::updater::install_due;
+        let state = self.updater.state();
+        match state {
+            State::Ready { .. } => {
+                if self.update_ready_since.is_none() {
+                    self.update_ready_since = Some(Instant::now());
+                    let version = match &state {
+                        State::Ready { version, .. } => version.clone(),
+                        _ => String::new(),
+                    };
+                    log::info!("Actualización {} lista para instalar", version);
+                }
+                let due = self.update_ready_since.map_or(false, |ready_since| {
+                    install_due(ready_since, Instant::now(), self.config.ui.auto_updates, false)
+                });
+                if due && !self.is_live() {
+                    let _ = self.install_update(cx);
+                }
+            }
+            State::Failed { message } => {
+                self.update_ready_since = None;
+                log::warn!("Actualizador falló: {message}");
+            }
+            State::UpToDate | State::Idle | State::Disabled => {
+                self.update_ready_since = None;
+            }
+            State::Checking | State::Downloading { .. } | State::Installing { .. } => {}
+        }
+    }
+
+    /// Establece el handle de la ventana para poder cerrarla al instalar una actualización.
+    pub fn set_update_window(&mut self, handle: AnyWindowHandle) {
+        self.update_window = Some(handle);
+    }
+
+    /// Fuerza una comprobación de actualizaciones (botón «Buscar actualizaciones»).
+    pub fn check_updates(&mut self, _cx: &mut Context<Self>) {
+        self.updater.check_now();
+    }
+
+    /// Instala la actualización lista: guarda la configuración, marca `Installing`,
+    /// lanza el instalador en silencio y cierra la ventana para que el instalador
+    /// pueda reemplazar los archivos (y la vuelva a abrir con `/AUTOSTART=1`).
+    /// Devuelve `None` si no hay nada listo o si hay una emisión/grabación en marcha.
+    pub fn install_update(&mut self, cx: &mut Context<Self>) -> Option<PathBuf> {
+        if self.is_live() {
+            return None;
+        }
+        let (_, _, installer) = self.updater.ready()?;
+        self.save_now();
+        self.updater.mark_installing();
+        if let Some(handle) = self.update_window.take() {
+            cx.update_window(handle, |_, window, cx| {
+                window.close_all_dialogs(cx);
+                window.remove_window();
+            }).ok();
+        }
+        if let Err(e) = crate::updater::launch_installer(&installer) {
+            log::warn!("No se pudo lanzar el instalador: {e}");
+            let _ = self.updater.set_failed(format!("{e:#}"));
+        }
+        Some(installer)
     }
 
     /// Ids de las cuentas atrás que siguen en marcha (en todas las escenas).
@@ -1628,6 +1710,10 @@ impl Shell {
     pub fn new(config: Config, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let (engine, preview_rx) = Engine::new(&config);
         let main = cx.new(|cx| MainView::new(config, engine.clone(), cx));
+        // El actualizador necesita el handle de la ventana para cerrarla al instalar.
+        main.update(cx, |m, cx| {
+            m.set_update_window(window.window_handle());
+        });
         let top = cx.new(|cx| TopBar::new(main.clone(), cx));
         let meters = cx.new(|cx| Meters::new(engine.clone(), cx));
         let meter_slots = MeterSlots::default();
@@ -1875,6 +1961,7 @@ impl Render for Shell {
                 .child(tr("Cerrando Midulive…", "Closing Midulive…")).into_any_element();
         }
         let main = &self.main;
+        let main_entity = self.main.clone();
         let top_style = StyleRefinement::default().w_full().h(px(TOP_HEIGHT)).flex_none();
         let dock_height = clamp_dock_height(main.read(cx).config.ui.dock_height, window.viewport_size().height.into());
         v_flex()
@@ -1901,7 +1988,11 @@ impl Render for Shell {
                 this.dock.update(cx, |dock, cx| dock.set_scene_hints(only_cmd, cx));
             }))
             .on_action(on(main, |m, _: &OpenSettings, window, cx| settings::open(m, window, cx)))
-            .on_action(on(main, |_, _: &ShowAbout, window, cx| super::about::open(window, cx)))
+            .on_action(on(main, |m, _: &ShowAbout, window, cx| super::about::open(window, cx, m.updater.state())))
+            .on_action(on(main, |m, _: &CheckUpdates, _, cx| m.check_updates(cx)))
+            .on_action(move |_: &InstallUpdate, _, cx| {
+                let _ = main_entity.update(cx, |m, cx| m.install_update(cx));
+            })
             .on_action(on(main, |m, _: &ToggleStream, window, cx| m.toggle_stream(window, cx)))
             .on_action(on(main, |m, _: &ToggleRecord, window, cx| m.toggle_record(window, cx)))
             .on_action(on(main, |m, _: &DeleteSelected, _, cx| m.delete_selected(cx)))
