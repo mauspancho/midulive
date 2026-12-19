@@ -67,6 +67,12 @@ const DOCK_MIN_HEIGHT: f32 = 160.;
 const PREVIEW_MIN_HEIGHT: f32 = 140.;
 const STATUS_HEIGHT: f32 = 28.;
 pub(crate) const TOP_HEIGHT: f32 = 40.;
+
+/// Cuando no se está emitiendo ni grabando, el preview se repinta como máximo
+/// una vez por este intervalo. Así se evita asignar buffers BGRA de varios MB
+/// a 30-60 fps cuando la app solo está abierta sin hacer nada.
+#[allow(dead_code)]
+const IDLE_PREVIEW_INTERVAL: Duration = Duration::from_millis(500);
 const STAGE_PADDING: f32 = 18.;
 const HANDLE: f32 = 9.;
 
@@ -2281,11 +2287,23 @@ impl PreviewView {
         #[cfg(not(test))]
         cx.spawn(async move |this, cx| {
             let mut n = 0u64;
+            let mut last_idle_notify = Instant::now();
             while frames.recv().await.is_ok() {
                 n += 1;
                 if n % 30 == 0 && debug_ui() {
                     eprintln!("[ui] preview frame {n}");
                 }
+                // Cuando no hay emisión ni grabación, detener el compositor para
+                // no asignar buffers de GPU/CPU continuamente solo por tener la
+                // ventana abierta. Cuando hay directo, se mantiene el FPS completo.
+                let is_live = main.update(cx, |m, _| m.is_live()).unwrap_or(false);
+                this.engine.set_preview_active(is_live);
+                let due = is_live
+                    || last_idle_notify.elapsed() >= IDLE_PREVIEW_INTERVAL;
+                if !due {
+                    continue;
+                }
+                last_idle_notify = Instant::now();
                 // Los vúmetros se leen en el mismo repintado que el frame.
                 if this.update(cx, |_, cx| {
                     cx.notify();

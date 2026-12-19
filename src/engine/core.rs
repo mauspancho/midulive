@@ -381,6 +381,9 @@ struct Inner {
     /// Última vez (ns) que la UI pintó el preview; si deja de pintarse (ventana
     /// oculta, pantalla bloqueada) el motor deja de renderizarlo.
     preview_seen_ns: AtomicU64,
+    /// La UI solicita activamente frames de preview (solo cuando hay directo o
+    /// el usuario está interactuando). Cuando es false, el compositor se detiene.
+    preview_active: AtomicBool,
     preview_tx: async_channel::Sender<()>,
     native_sizes: Mutex<HashMap<u64, (f32, f32)>>,
     /// Dónde está el mensaje del chat en cada lienzo (ver `Compositor::chat_rect`).
@@ -614,6 +617,7 @@ impl Engine {
             twitch_alert: Mutex::new(None),
             chat_messages: Mutex::default(),
             preview_seen_ns: AtomicU64::new(super::sys::now_ns()),
+            preview_active: AtomicBool::new(true),
             preview_tx,
             native_sizes: Mutex::new(HashMap::new()),
             chat_rects: Mutex::default(),
@@ -936,6 +940,13 @@ impl Engine {
     /// ¿Se está pintando el preview (ventana visible)?
     pub fn preview_visible(&self) -> bool {
         super::sys::now_ns().saturating_sub(self.inner.preview_seen_ns.load(Ordering::Relaxed)) < PREVIEW_STALE_NS
+    }
+
+    /// La UI activa o desactiva la solicitud de frames de preview. Cuando es
+    /// false y no hay directo ni grabación, el compositor se detiene para no
+    /// asignar memoria innecesariamente.
+    pub fn set_preview_active(&self, active: bool) {
+        self.inner.preview_active.store(active, Ordering::Relaxed);
     }
 
     /// Dónde está el mensaje del chat en un lienzo (x, y, ancho, alto), si se ve.
@@ -1873,9 +1884,9 @@ fn compositor_loop(weak: Weak<Inner>, adapt_tx: crossbeam_channel::Sender<()>) {
             last_poke_ns = now_ns;
             let _ = inner.preview_tx.try_send(());
         }
-        inner.consuming.store(any_live || preview_enabled, Ordering::Relaxed);
+        inner.consuming.store(any_live || preview_active.load(Ordering::Relaxed), Ordering::Relaxed);
 
-        if !any_live && !preview_enabled {
+        if !any_live && !preview_active.load(Ordering::Relaxed) {
             // Nada que renderizar: ventana oculta y sin emisión.
             if was_live.contains(&true) || was_preview.contains(&true) {
                 outputs = [None, None];
