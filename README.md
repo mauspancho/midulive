@@ -1,1 +1,135 @@
-<p align="center">   <img src="docs/icon.png" width="128" height="128" alt="Icono de Midulive"> </p>  <h1 align="center">Midulive</h1>  <p align="center">   <b>Emite en todas partes a la vez. Nativo en macOS, con un port real de Windows en este fork.</b><br>   Una alternativa nativa a OBS, escrita en Rust. </p>  <p align="center">   <a href="https://github.com/midudev/midulive/releases/latest"><b>Descargar para macOS</b></a>   &nbsp;┬À&nbsp;   <a href="#windows-port-esta-bifurcacion"><b>Port de Windows</b></a>   &nbsp;┬À&nbsp;   <a href="docs/GUIDE.md">Gu├¡a</a>   &nbsp;┬À&nbsp;   <a href="docs/DEVELOPMENT.md">Compilar desde el c├│digo</a> </p>  <p align="center">   <img src="docs/screenshot.png" alt="Midulive con un lienzo horizontal y uno vertical, emitiendo a YouTube, Twitch, Kick y TikTok"> </p>  ## Port de Windows (esta bifurcaci├│n)  > Esta es una **bifurcaci├│n no oficial** de [midudev/midulive](https://github.com/midudev/midulive). > El proyecto original tiene como objetivo macOS con Apple Silicon; esta rama a├▒ade un backend real de **Windows 10/11 x64**. > Linux sigue pendiente.  Verificado en Windows:  - **Captura de pantalla y ventana** a trav├®s de Windows.Graphics.Capture (WGC), con DXGI Desktop Duplication y GDI como respaldos. - **C├ímara y micr├│fono** a trav├®s de Media Foundation, incluida la c├ímara virtual de Phone Link (el dise├▒o NV12 se corrige cuando el controlador intercambia las dimensiones declaradas). - **Preview**, **grabaci├│n MP4** y `--selftest`. - **Shell nativo**: sin ventana de consola, y la barra de t├¡tulo arrastra, minimiza, maximiza y cierra. - **Fuentes web** a trav├®s de WebView2 (requiere el runtime Evergreen y `WebView2Loader.dll` junto al ejecutable).  Limitaciones conocidas en Windows:  - La eliminaci├│n de fondo de la c├ímara (Neural Engine) solo est├í disponible en macOS. - Phone Link permite un ├║nico consumidor de la c├ímara: cierra la aplicaci├│n C├ímara antes de usarlo. - Las texturas de captura compartida de GPU se revertieron; el preview lee los frames en la CPU.  Consulta [docs/PORTABILIDAD.md](docs/PORTABILIDAD.md) para la auditor├¡a, el plan de fases y la causa ra├¡z de cada problema corregido.  ### Compilar en Windows  ```sh rustup target add x86_64-pc-windows-gnu cargo build --release --target x86_64-pc-windows-gnu ```  El binario se escribe en `target/x86_64-pc-windows-gnu/release/midulive.exe`. El objetivo GNU necesita MinGW-w64 (`gcc`, `windres`) en `PATH`; el toolchain MSVC predeterminado es lo que CI verifica en `windows-latest`. Compilar tambi├®n necesita `fxc.exe` del Windows SDK (GPUI compila sus shaders en tiempo de compilaci├│n).  ### Instalador  `scripts/bundle-windows.ps1` compila el binario de release y lo empaqueta con [Inno Setup](https://jrsoftware.org/isinfo.php):  ```powershell winget install --id JRSoftware.InnoSetup --scope user .\scripts\bundle-windows.ps1 -Install ```  El resultado es `dist\Midulive-<versi├│n>-windows-x64-setup.exe`. El instalador es por usuario (sin aviso de UAC), a├▒ade accesos directos en el men├║ Inicio y opcionalmente en el escritorio, incluye el desinstalador y deja los datos del usuario en `%LOCALAPPDATA%\Midulive` al desinstalar. Sin `-Install` solo construye el instalador; `-SkipBuild` reutiliza el binario de release existente.  ## Caracter├¡sticas  - **Multiemisi├│n** a YouTube, Twitch, Kick, Instagram, TikTok, X o cualquier servidor RTMP. Se codifica una vez y se env├¡a a todas partes; un destino que se desconecta se reconecta solo. - **Horizontal y vertical al mismo tiempo**: un segundo lienzo 9:16 con su propio dise├▒o para TikTok, Instagram y YouTube Shorts. - **Twitch y YouTube integrados**: inicia sesi├│n y la clave de emisi├│n se configura sola. Ambos chats en un solo panel, t├¡tulo y categor├¡a de la emisi├│n sin salir de la aplicaci├│n, Enhanced Broadcasting de Twitch. - **Fuentes**: pantalla, ventana, c├ímara, micr├│fono, im├ígenes, v├¡deo, texto, cuentas atr├ís, p├íginas web y chat en pantalla. - **Eliminaci├│n de fondo de c├ímara** sin pantalla verde, en el Neural Engine. - **Grabaci├│n** a MP4 directamente desde la emisi├│n, sin una segunda codificaci├│n. El archivo sigue siendo reproducible aunque tu Mac se quede sin energ├¡a. - **Dise├▒ado para emisiones largas**: bitrate adaptable cuando tu subida tiene problemas, y c├ímaras, micr├│fonos y capturas que se recuperan solos. - En **espa├▒ol e ingl├®s**.  ## Dise├▒o ligero  Midulive frente a OBS Studio, emitiendo la misma escena (pantalla 4K, c├ímara 4K, micr├│fono y una superposici├│n web):  |                  | Midulive     | OBS Studio 33 | Midulive usa | | ---------------- | ------------ | ------------- | ------------ | | CPU (un n├║cleo)  | **27 %**     | 37 %          | 27 % menos   | | Memoria          | **659 MB**   | 1,579 MB      | 58 % menos   | | Tiempo de GPU    | **73 ms/s**  | 120 ms/s      | 39 % menos   | | Hilos            | **46**       | 131           | 65 % menos   |  <sub>Apple M4 Max. H.264 1080p30 a 6000 kbps CBR, codificador de hardware, a un servidor RTMP local; promedio de 60 s. OBS Studio 33.0.3 con el renderizador OpenGL; la superposici├│n web incluida.</sub>  En macOS, el v├¡deo nunca toca la CPU: captura, composici├│n (Metal), preview y codificaci├│n por hardware (VideoToolbox) comparten los mismos b├║feres de GPU. Cuando nada cambia en la pantalla, nada se vuelve a dibujar. Sin Electron, sin Chromium, sin ffmpeg.  ## Instalar  ### macOS  1. Descarga el ├║ltimo `Midulive-ÔÇª-macos-arm64.zip` de [Releases](https://github.com/midudev/midulive/releases/latest). 2. Descompr├¡melo y mueve **Midulive** a Aplicaciones. 3. ├übrelo, a├▒ade tus claves de emisi├│n en **Ajustes ÔåÆ Emisi├│n** (`Ôîÿ,`) y mant├®n pulsado **Iniciar emisi├│n**.  Requiere macOS 14 o posterior en Apple Silicon.  ### Windows  El port de Windows se publica en las releases de esta bifurcaci├│n: [Windows releases](https://github.com/mauspancho/midulive/releases). Descarga `Midulive-<versi├│n>-windows-x64-setup.exe` (requiere Windows 10/11 x64 y el runtime Evergreen de WebView2) y ejec├║talo. El instalador es por usuario y no pide UAC. A├║n no est├í firmado, por lo que SmartScreen puede advertir; tambi├®n puedes compilarlo desde el c├│digo con las [instrucciones de arriba](#compilar-en-windows).  ### Autoactualizaciones (solo Windows)  Una vez instalado, Midulive busca nuevas versiones al arrancar y cada pocas horas. Si se publica un instalador `Midulive-<versi├│n>-windows-x64-setup.exe` m├ís reciente en GitHub, lo descarga en `%LOCALAPPDATA%\Midulive\Updates\`, verifica su SHA-256 contra la release y lo instala en silencio cuando no est├ís emitiendo ni grabando. La aplicaci├│n se reinicia autom├íticamente despu├®s de la actualizaci├│n.  Las actualizaciones autom├íticas se pueden desactivar en **Ajustes ÔåÆ General** ("Actualizaciones autom├íticas") o definiendo la variable de entorno `MIDULIVE_NO_UPDATE=1`. Solo funcionan en la copia instalada (el instalador deja `unins000.exe` junto al ejecutable), no en compilaciones de desarrollo.  ## Compilar desde el c├│digo  ```sh git clone https://github.com/mauspancho/midulive && cd midulive git checkout feat/portabilidad-fase-0 cargo run --release ```  En Windows, usa el objetivo GNU mostrado en [Compilar en Windows](#compilar-en-windows). Iniciar sesi├│n en Twitch o YouTube necesita tus propias credenciales de aplicaci├│n en `.env.local`: consulta [Desarrollo](docs/DEVELOPMENT.md#credenciales-de-plataforma).  ## Agradecimientos  A [OBS Studio](https://obsproject.com) y a todas las personas que lo han construido durante los a├▒os. Durante m├ís de una d├®cada han hecho que la emisi├│n en directo sea gratuita y abierta para todos, y su trabajo es el list├│n contra el que se mide toda aplicaci├│n de streaming. Midulive es un proyecto independiente que no comparte c├│digo con OBS Studio, pero le debe mucho al camino que abrieron. Gracias.  ## Licencia  Midulive es software libre bajo la [GNU GPL v3](LICENSE), con dos [t├®rminos adicionales](NOTICE.md):  - **Cr├®dito**: cualquier cosa construida a partir de Midulive debe indicar *"Basado en Midulive por midudev"* en su ventana Acerca de. - **Nombre e icono**: las bifurcaciones necesitan su propio nombre e icono. Consulta [TRADEMARKS.md](TRADEMARKS.md).  Los avisos de terceros est├ín en [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). Los logotipos de las plataformas son marcas comerciales de sus propietarios.
+<p align="center">
+  <img src="docs/icon.png" width="128" height="128" alt="Icono de Midulive">
+</p>
+
+<h1 align="center">Midulive</h1>
+
+<p align="center">
+  <b>Emite en todas partes a la vez. Nativo en macOS, con un port real de Windows en este fork.</b><br>
+  Una alternativa nativa a OBS, escrita en Rust.
+</p>
+
+<p align="center">
+  <a href="https://github.com/midudev/midulive/releases/latest"><b>Descargar para macOS</b></a>
+  &nbsp;·&nbsp;
+  <a href="#windows-port-esta-bifurcacion"><b>Port de Windows</b></a>
+  &nbsp;·&nbsp;
+  <a href="docs/GUIDE.md">Guía</a>
+  &nbsp;·&nbsp;
+  <a href="docs/DEVELOPMENT.md">Compilar desde el código</a>
+</p>
+
+<p align="center">
+  <img src="docs/screenshot.png" alt="Midulive con un lienzo horizontal y uno vertical, emitiendo a YouTube, Twitch, Kick y TikTok">
+</p>
+
+## Port de Windows (esta bifurcación)
+
+> Esta es una **bifurcación no oficial** de [midudev/midulive](https://github.com/midudev/midulive).
+> El proyecto original tiene como objetivo macOS con Apple Silicon; esta rama añade un backend real de **Windows 10/11 x64**.
+> Linux sigue pendiente.
+
+Verificado en Windows:
+
+- **Captura de pantalla y ventana** a través de Windows.Graphics.Capture (WGC), con DXGI Desktop Duplication y GDI como respaldos.
+- **Cámara y micrófono** a través de Media Foundation, incluida la cámara virtual de Phone Link (el diseño NV12 se corrige cuando el controlador intercambia las dimensiones declaradas).
+- **Preview**, **grabación MP4** y `--selftest`.
+- **Shell nativo**: sin ventana de consola, y la barra de título arrastra, minimiza, maximiza y cierra.
+- **Fuentes web** a través de WebView2 (requiere el runtime Evergreen y `WebView2Loader.dll` junto al ejecutable).
+
+Limitaciones conocidas en Windows:
+
+- La eliminación de fondo de la cámara (Neural Engine) solo está disponible en macOS.
+- Phone Link permite un único consumidor de la cámara: cierra la aplicación Cámara antes de usarlo.
+- Las texturas de captura compartida de GPU se revertieron; el preview lee los frames en la CPU.
+
+Consulta [docs/PORTABILIDAD.md](docs/PORTABILIDAD.md) para la auditoría, el plan de fases y la causa raíz de cada problema corregido.
+
+### Compilar en Windows
+
+```sh
+rustup target add x86_64-pc-windows-gnu
+cargo build --release --target x86_64-pc-windows-gnu
+```
+
+El binario se escribe en `target/x86_64-pc-windows-gnu/release/midulive.exe`. El objetivo GNU necesita MinGW-w64 (`gcc`, `windres`) en `PATH`; el toolchain MSVC predeterminado es lo que CI verifica en `windows-latest`. Compilar también necesita `fxc.exe` del Windows SDK (GPUI compila sus shaders en tiempo de compilación).
+
+### Instalador
+
+`scripts/bundle-windows.ps1` compila el binario de release y lo empaqueta con [Inno Setup](https://jrsoftware.org/isinfo.php):
+
+```powershell
+winget install --id JRSoftware.InnoSetup --scope user
+.\scripts\bundle-windows.ps1 -Install
+```
+
+El resultado es `dist\Midulive-<versión>-windows-x64-setup.exe`. El instalador es por usuario (sin aviso de UAC), añade accesos directos en el menú Inicio y opcionalmente en el escritorio, incluye el desinstalador y deja los datos del usuario en `%LOCALAPPDATA%\Midulive` al desinstalar. Sin `-Install` solo construye el instalador; `-SkipBuild` reutiliza el binario de release existente.
+
+## Características
+
+- **Multiemisión** a YouTube, Twitch, Kick, Instagram, TikTok, X o cualquier servidor RTMP. Se codifica una vez y se envía a todas partes; un destino que se desconecta se reconecta solo.
+- **Horizontal y vertical al mismo tiempo**: un segundo lienzo 9:16 con su propio diseño para TikTok, Instagram y YouTube Shorts.
+- **Twitch y YouTube integrados**: inicia sesión y la clave de emisión se configura sola. Ambos chats en un solo panel, título y categoría de la emisión sin salir de la aplicación, Enhanced Broadcasting de Twitch.
+- **Fuentes**: pantalla, ventana, cámara, micrófono, imágenes, vídeo, texto, cuentas atrás, páginas web y chat en pantalla.
+- **Eliminación de fondo de cámara** sin pantalla verde, en el Neural Engine.
+- **Grabación** a MP4 directamente desde la emisión, sin una segunda codificación. El archivo sigue siendo reproducible aunque tu Mac se quede sin energía.
+- **Diseñado para emisiones largas**: bitrate adaptable cuando tu subida tiene problemas, y cámaras, micrófonos y capturas que se recuperan solos.
+- En **español e inglés**.
+
+## Diseño ligero
+
+Midulive frente a OBS Studio, emitiendo la misma escena (pantalla 4K, cámara 4K, micrófono y una superposición web):
+
+|                  | Midulive     | OBS Studio 33 | Midulive usa |
+| ---------------- | ------------ | ------------- | ------------ |
+| CPU (un núcleo)  | **27 %**     | 37 %          | 27 % menos   |
+| Memoria          | **659 MB**   | 1,579 MB      | 58 % menos   |
+| Tiempo de GPU    | **73 ms/s**  | 120 ms/s      | 39 % menos   |
+| Hilos            | **46**       | 131           | 65 % menos   |
+
+<sub>Apple M4 Max. H.264 1080p30 a 6000 kbps CBR, codificador de hardware, a un servidor RTMP local; promedio de 60 s. OBS Studio 33.0.3 con el renderizador OpenGL; la superposición web incluida.</sub>
+
+En macOS, el vídeo nunca toca la CPU: captura, composición (Metal), preview y codificación por hardware (VideoToolbox) comparten los mismos búferes de GPU. Cuando nada cambia en la pantalla, nada se vuelve a dibujar. Sin Electron, sin Chromium, sin ffmpeg.
+
+## Instalar
+
+### macOS
+
+1. Descarga el último `Midulive-…-macos-arm64.zip` de [Releases](https://github.com/midudev/midulive/releases/latest).
+2. Descomprímelo y mueve **Midulive** a Aplicaciones.
+3. Ábrelo, añade tus claves de emisión en **Ajustes → Emisión** (`⌘,`) y mantén pulsado **Iniciar emisión**.
+
+Requiere macOS 14 o posterior en Apple Silicon.
+
+### Windows
+
+El port de Windows se publica en las releases de esta bifurcación: [Windows releases](https://github.com/mauspancho/midulive/releases). Descarga `Midulive-<versión>-windows-x64-setup.exe` (requiere Windows 10/11 x64 y el runtime Evergreen de WebView2) y ejecútalo. El instalador es por usuario y no pide UAC. Aún no está firmado, por lo que SmartScreen puede advertir; también puedes compilarlo desde el código con las [instrucciones de arriba](#compilar-en-windows).
+
+### Autoactualizaciones (solo Windows)
+
+Una vez instalado, Midulive busca nuevas versiones al arrancar y cada pocas horas. Si se publica un instalador `Midulive-<versión>-windows-x64-setup.exe` más reciente en GitHub, lo descarga en `%LOCALAPPDATA%\Midulive\Updates\`, verifica su SHA-256 contra la release y lo instala en silencio cuando no estás emitiendo ni grabando. La aplicación se reinicia automáticamente después de la actualización.
+
+Las actualizaciones automáticas se pueden desactivar en **Ajustes → General** ("Actualizaciones automáticas") o definiendo la variable de entorno `MIDULIVE_NO_UPDATE=1`. Solo funcionan en la copia instalada (el instalador deja `unins000.exe` junto al ejecutable), no en compilaciones de desarrollo.
+
+## Compilar desde el código
+
+```sh
+git clone https://github.com/mauspancho/midulive && cd midulive
+git checkout feat/portabilidad-fase-0
+cargo run --release
+```
+
+En Windows, usa el objetivo GNU mostrado en [Compilar en Windows](#compilar-en-windows). Iniciar sesión en Twitch o YouTube necesita tus propias credenciales de aplicación en `.env.local`: consulta [Desarrollo](docs/DEVELOPMENT.md#credenciales-de-plataforma).
+
+## Agradecimientos
+
+A [OBS Studio](https://obsproject.com) y a todas las personas que lo han construido durante los años. Durante más de una década han hecho que la emisión en directo sea gratuita y abierta para todos, y su trabajo es el listón contra el que se mide toda aplicación de streaming. Midulive es un proyecto independiente que no comparte código con OBS Studio, pero le debe mucho al camino que abrieron. Gracias.
+
+## Licencia
+
+Midulive es software libre bajo la [GNU GPL v3](LICENSE), con dos [términos adicionales](NOTICE.md):
+
+- **Crédito**: cualquier cosa construida a partir de Midulive debe indicar *"Basado en Midulive por midudev"* en su ventana Acerca de.
+- **Nombre e icono**: las bifurcaciones necesitan su propio nombre e icono. Consulta [TRADEMARKS.md](TRADEMARKS.md).
+
+Los avisos de terceros están en [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md). Los logotipos de las plataformas son marcas comerciales de sus propietarios.
