@@ -1,4 +1,5 @@
-//! PKCE (RFC 7636): SHA-256 (`sha2`) y aleatoriedad del sistema (`getrandom`).
+﻿//! PKCE (RFC 7636): SHA-256 (`sha2`) y aleatoriedad del sistema (`getrandom`).
+#[cfg(target_os = "macos")]
 
 use sha2::{Digest, Sha256};
 
@@ -8,7 +9,7 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
 
 pub fn random_bytes<const N: usize>() -> [u8; N] {
     let mut bytes = [0u8; N];
-    getrandom::fill(&mut bytes).expect("getentropy falló");
+    getrandom::fill(&mut bytes).expect("getentropy fallÃ³");
     bytes
 }
 
@@ -38,7 +39,7 @@ impl Pkce {
     }
 }
 
-/// Valor aleatorio para el parámetro `state` (protege contra CSRF).
+/// Valor aleatorio para el parÃ¡metro `state` (protege contra CSRF).
 pub fn random_state() -> String {
     base64url(&random_bytes::<16>())
 }

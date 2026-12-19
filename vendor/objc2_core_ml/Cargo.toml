@@ -1,0 +1,13 @@
+﻿[package]
+name = "objc2-core-ml"
+version = "0.3.0"
+edition = "2021"
+description = "Stub de objc2-core-ml para compilación en Windows"
+
+[lib]
+name = "objc2_core_ml"
+path = "src/lib.rs"
+
+[features]
+default = ["std"]
+std = []

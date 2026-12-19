@@ -701,6 +701,10 @@ dependencies = [
 
 [[package]]
 name = "block2"
+version = "0.6.0"
+
+[[package]]
+name = "block2"
 version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cdeb9d870516001442e364c5220d3574d2da8dc765554b4a617230d33fa58ef5"
@@ -1492,13 +1496,16 @@ checksum = "bd0c93bb4b0c6d9b77f4435b0ae98c24d17f1c45b2ff844c6151a07256ca923b"
 
 [[package]]
 name = "dispatch2"
+version = "0.3.0"
+
+[[package]]
+name = "dispatch2"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1e0e367e4e7da84520dedcac1901e4da967309406d1e51017ae1abfb97adbd38"
 dependencies = [
  "bitflags 2.13.2",
  "block2 0.6.2",
- "libc",
  "objc2 0.6.5",
 ]
 
@@ -2256,7 +2263,7 @@ dependencies = [
  "markdown",
  "markup5ever_rcdom",
  "num-traits",
- "objc2 0.6.5",
+ "objc2 0.6.0",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "raw-window-handle",
@@ -2298,7 +2305,7 @@ dependencies = [
  "markdown",
  "notify",
  "num-traits",
- "objc2 0.6.5",
+ "objc2 0.6.0",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "once_cell",
@@ -2399,8 +2406,8 @@ dependencies = [
  "log",
  "lyon",
  "num_cpus",
- "objc2-core-foundation",
- "objc2-core-video",
+ "objc2-core-foundation 0.3.2",
+ "objc2-core-video 0.3.2",
  "parking",
  "parking_lot 0.12.5",
  "pin-project",
@@ -2436,18 +2443,16 @@ dependencies = [
 [[package]]
 name = "gpui-pre-apple"
 version = "0.3.12"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a460605ec4e8cbcc9b213462a84b1d6cc3efe4ed8f0e18669659f07b2d5c6aec"
 dependencies = [
  "anyhow",
  "async-task",
- "block2 0.6.2",
+ "block2 0.6.0",
  "cbindgen",
  "core-foundation 0.10.1",
  "core-foundation-sys",
  "core-graphics 0.24.0",
  "core-text",
- "dispatch2",
+ "dispatch2 0.3.1",
  "etagere",
  "futures",
  "gpui-pre",
@@ -2457,15 +2462,15 @@ dependencies = [
  "libc",
  "log",
  "mach2",
- "objc2 0.6.5",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-core-text",
- "objc2-core-video",
+ "objc2 0.6.0",
+ "objc2-core-foundation 0.3.2",
+ "objc2-core-graphics 0.3.2",
+ "objc2-core-text 0.3.2",
+ "objc2-core-video 0.3.2",
  "objc2-foundation 0.3.2",
  "objc2-metal 0.3.2",
  "objc2-quartz-core 0.3.2",
- "objc2-security",
+ "objc2-security 0.3.2",
  "parking_lot 0.12.5",
  "pathfinder_geometry",
  "smallvec",
@@ -2533,13 +2538,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "10656f6db4bbedb60bd7fcbb8a70f7c7eeee45bc4582fb8933ca807d2ddf52ad"
 dependencies = [
  "anyhow",
- "block2 0.6.2",
+ "block2 0.6.0",
  "futures",
  "gpui-pre",
  "gpui-pre-apple",
  "log",
- "objc2 0.6.5",
- "objc2-core-foundation",
+ "objc2 0.6.0",
+ "objc2-core-foundation 0.3.2",
  "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
  "objc2-ui-kit",
@@ -2602,12 +2607,12 @@ dependencies = [
  "accesskit",
  "accesskit_macos",
  "anyhow",
- "block2 0.6.2",
+ "block2 0.6.0",
  "core-foundation 0.10.1",
  "core-foundation-sys",
  "core-graphics 0.24.0",
  "ctor",
- "dispatch2",
+ "dispatch2 0.3.1",
  "foreign-types",
  "futures",
  "gpui-pre",
@@ -2618,13 +2623,13 @@ dependencies = [
  "image",
  "itertools 0.14.0",
  "log",
- "objc2 0.6.5",
+ "objc2 0.6.0",
  "objc2-app-kit 0.3.2",
- "objc2-core-graphics",
- "objc2-core-video",
+ "objc2-core-graphics 0.3.2",
+ "objc2-core-video 0.3.2",
  "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
- "objc2-uniform-type-identifiers",
+ "objc2-uniform-type-identifiers 0.3.2",
  "objc2-user-notifications",
  "parking_lot 0.12.5",
  "raw-window-handle",
@@ -3830,7 +3835,7 @@ checksum = "3742d444d053d3eef0787b08bebde4839dd4540195c8313d119dc4eccbc444a5"
 dependencies = [
  "cc",
  "log",
- "objc2 0.6.5",
+ "objc2 0.6.0",
  "objc2-foundation 0.3.2",
  "time",
  "uuid",
@@ -3938,17 +3943,39 @@ dependencies = [
  "anyhow",
  "arrayvec",
  "async-channel",
- "block2 0.6.2",
+ "block2 0.6.0",
  "bytes",
  "chrono",
  "crossbeam-channel",
  "dirs 7.0.0",
- "dispatch2",
+ "dispatch2 0.3.0",
  "getrandom 0.3.4",
  "gpui-kit",
  "gpui-pre",
+ "gpui-pre-apple",
  "log",
  "midulive-platform",
+ "objc2 0.6.0",
+ "objc2-app-kit 0.3.0",
+ "objc2-audio-toolbox",
+ "objc2-av-foundation",
+ "objc2-core-audio-types",
+ "objc2-core-foundation 0.3.0",
+ "objc2-core-graphics 0.3.0",
+ "objc2-core-image 0.3.0",
+ "objc2-core-media",
+ "objc2-core-text 0.3.0",
+ "objc2-core-video 0.3.0",
+ "objc2-image-io",
+ "objc2-io-surface 0.3.0",
+ "objc2-javascript-core",
+ "objc2-metal 0.3.0",
+ "objc2-screen-capture-kit",
+ "objc2-security 0.3.0",
+ "objc2-uniform-type-identifiers 0.3.0",
+ "objc2-video-toolbox",
+ "objc2-vision",
+ "objc2-web-kit",
  "parking_lot 0.13.0",
  "rustix",
  "rustls",
@@ -3963,25 +3990,28 @@ dependencies = [
 name = "midulive-platform"
 version = "0.1.0"
 dependencies = [
- "block2 0.6.2",
- "dispatch2",
+ "block2 0.6.0",
+ "dispatch2 0.3.0",
  "libc",
  "log",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
+ "objc2 0.6.0",
+ "objc2-app-kit 0.3.0",
  "objc2-audio-toolbox",
  "objc2-av-foundation",
  "objc2-core-audio-types",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-core-image 0.3.2",
+ "objc2-core-foundation 0.3.0",
+ "objc2-core-graphics 0.3.0",
+ "objc2-core-image 0.3.0",
  "objc2-core-media",
- "objc2-core-text",
- "objc2-core-video",
- "objc2-foundation 0.3.2",
- "objc2-io-surface",
- "objc2-metal 0.3.2",
+ "objc2-core-text 0.3.0",
+ "objc2-core-video 0.3.0",
+ "objc2-image-io",
+ "objc2-io-surface 0.3.0",
+ "objc2-javascript-core",
+ "objc2-metal 0.3.0",
  "objc2-screen-capture-kit",
+ "objc2-security 0.3.0",
+ "objc2-uniform-type-identifiers 0.3.0",
  "objc2-video-toolbox",
  "objc2-vision",
  "objc2-web-kit",
@@ -4178,7 +4208,7 @@ dependencies = [
  "log",
  "mio",
  "notify-types",
- "objc2-core-foundation",
+ "objc2-core-foundation 0.3.2",
  "objc2-core-services",
  "walkdir",
  "windows-sys 0.61.2",
@@ -4372,6 +4402,10 @@ dependencies = [
 
 [[package]]
 name = "objc2"
+version = "0.6.0"
+
+[[package]]
+name = "objc2"
 version = "0.6.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "08849bbd4767dfae9457696856ae1c84fe4e0281bbe4a7abff2d0e06fb7981f8"
@@ -4397,6 +4431,10 @@ dependencies = [
 
 [[package]]
 name = "objc2-app-kit"
+version = "0.3.0"
+
+[[package]]
+name = "objc2-app-kit"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d49e936b501e5c5bf01fda3a9452ff86dc3ea98ad5f283e1455153142d97518c"
@@ -4407,65 +4445,23 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-cloud-kit",
  "objc2-core-data 0.3.2",
- "objc2-core-foundation",
- "objc2-core-graphics",
+ "objc2-core-foundation 0.3.2",
+ "objc2-core-graphics 0.3.2",
  "objc2-core-image 0.3.2",
- "objc2-core-text",
- "objc2-core-video",
+ "objc2-core-text 0.3.2",
+ "objc2-core-video 0.3.2",
  "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
- "objc2-uniform-type-identifiers",
+ "objc2-uniform-type-identifiers 0.3.2",
 ]
 
 [[package]]
 name = "objc2-audio-toolbox"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6948501a91121d6399b79abaa33a8aa4ea7857fe019f341b8c23ad6e81b79b08"
-dependencies = [
- "bitflags 2.13.2",
- "block2 0.6.2",
- "dispatch2",
- "libc",
- "objc2 0.6.5",
- "objc2-core-audio",
- "objc2-core-audio-types",
- "objc2-core-foundation",
- "objc2-foundation 0.3.2",
-]
+version = "0.3.0"
 
 [[package]]
 name = "objc2-av-foundation"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "478ae33fcac9df0a18db8302387c666b8ef08a3e2d62b510ca4fc278a384b6c0"
-dependencies = [
- "bitflags 2.13.2",
- "block2 0.6.2",
- "dispatch2",
- "objc2 0.6.5",
- "objc2-avf-audio",
- "objc2-core-audio-types",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-core-image 0.3.2",
- "objc2-core-media",
- "objc2-core-video",
- "objc2-foundation 0.3.2",
- "objc2-image-io",
- "objc2-media-toolbox",
- "objc2-quartz-core 0.3.2",
-]
-
-[[package]]
-name = "objc2-avf-audio"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "13a380031deed8e99db00065c45937da434ca987c034e13b87e4441f9e4090be"
-dependencies = [
- "objc2 0.6.5",
- "objc2-foundation 0.3.2",
-]
+version = "0.3.0"
 
 [[package]]
 name = "objc2-cloud-kit"
@@ -4479,26 +4475,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "objc2-core-audio"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e1eebcea8b0dbff5f7c8504f3107c68fc061a3eb44932051c8cf8a68d969c3b2"
-dependencies = [
- "dispatch2",
- "objc2 0.6.5",
- "objc2-core-audio-types",
- "objc2-core-foundation",
-]
-
-[[package]]
 name = "objc2-core-audio-types"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5a89f2ec274a0cf4a32642b2991e8b351a404d290da87bb6a9a9d8632490bd1c"
-dependencies = [
- "bitflags 2.13.2",
- "objc2 0.6.5",
-]
+version = "0.3.0"
 
 [[package]]
 name = "objc2-core-data"
@@ -4525,16 +4503,24 @@ dependencies = [
 
 [[package]]
 name = "objc2-core-foundation"
+version = "0.3.0"
+
+[[package]]
+name = "objc2-core-foundation"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2a180dd8642fa45cdb7dd721cd4c11b1cadd4929ce112ebd8b9f5803cc79d536"
 dependencies = [
  "bitflags 2.13.2",
  "block2 0.6.2",
- "dispatch2",
+ "dispatch2 0.3.1",
  "libc",
  "objc2 0.6.5",
 ]
+
+[[package]]
+name = "objc2-core-graphics"
+version = "0.3.0"
 
 [[package]]
 name = "objc2-core-graphics"
@@ -4543,13 +4529,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e022c9d066895efa1345f8e33e584b9f958da2fd4cd116792e15e07e4720a807"
 dependencies = [
  "bitflags 2.13.2",
- "block2 0.6.2",
- "dispatch2",
- "libc",
+ "dispatch2 0.3.1",
  "objc2 0.6.5",
- "objc2-core-foundation",
- "objc2-io-surface",
- "objc2-metal 0.3.2",
+ "objc2-core-foundation 0.3.2",
+ "objc2-io-surface 0.3.2",
 ]
 
 [[package]]
@@ -4566,45 +4549,21 @@ dependencies = [
 
 [[package]]
 name = "objc2-core-image"
+version = "0.3.0"
+
+[[package]]
+name = "objc2-core-image"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e5d563b38d2b97209f8e861173de434bd0214cf020e3423a52624cd1d989f006"
 dependencies = [
- "block2 0.6.2",
  "objc2 0.6.5",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-core-video",
  "objc2-foundation 0.3.2",
- "objc2-image-io",
- "objc2-metal 0.3.2",
 ]
 
 [[package]]
 name = "objc2-core-media"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "05ec576860167a15dd9fce7fbee7512beb4e31f532159d3482d1f9c6caedf31d"
-dependencies = [
- "bitflags 2.13.2",
- "block2 0.6.2",
- "dispatch2",
- "objc2 0.6.5",
- "objc2-core-audio",
- "objc2-core-audio-types",
- "objc2-core-foundation",
- "objc2-core-video",
-]
-
-[[package]]
-name = "objc2-core-ml"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "201b055e6acfa0f9f15568255d3f03ce2b54bc86d1814442dc69138e36813e18"
-dependencies = [
- "objc2 0.6.5",
- "objc2-foundation 0.3.2",
-]
+version = "0.3.0"
 
 [[package]]
 name = "objc2-core-services"
@@ -4613,8 +4572,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "583300ad934cba24ff5292aee751ecc070f7ca6b39a574cc21b7b5e588e06a0b"
 dependencies = [
  "libc",
- "objc2-core-foundation",
+ "objc2-core-foundation 0.3.2",
 ]
+
+[[package]]
+name = "objc2-core-text"
+version = "0.3.0"
 
 [[package]]
 name = "objc2-core-text"
@@ -4623,12 +4586,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0cde0dfb48d25d2b4862161a4d5fcc0e3c24367869ad306b0c9ec0073bfed92d"
 dependencies = [
  "bitflags 2.13.2",
- "block2 0.6.2",
- "libc",
  "objc2 0.6.5",
- "objc2-core-foundation",
- "objc2-core-graphics",
+ "objc2-core-foundation 0.3.2",
+ "objc2-core-graphics 0.3.2",
 ]
+
+[[package]]
+name = "objc2-core-video"
+version = "0.3.0"
 
 [[package]]
 name = "objc2-core-video"
@@ -4637,11 +4602,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d425caf1df73233f29fd8a5c3e5edbc30d2d4307870f802d18f00d83dc5141a6"
 dependencies = [
  "bitflags 2.13.2",
- "block2 0.6.2",
  "objc2 0.6.5",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-io-surface",
+ "objc2-core-foundation 0.3.2",
+ "objc2-core-graphics 0.3.2",
+ "objc2-io-surface 0.3.2",
  "objc2-metal 0.3.2",
 ]
 
@@ -4673,19 +4637,16 @@ dependencies = [
  "block2 0.6.2",
  "libc",
  "objc2 0.6.5",
- "objc2-core-foundation",
+ "objc2-core-foundation 0.3.2",
 ]
 
 [[package]]
 name = "objc2-image-io"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "32b0446e98cf4a784cc7a0177715ff317eeaa8463841c616cfc78aa4f953c4ea"
-dependencies = [
- "objc2 0.6.5",
- "objc2-core-foundation",
- "objc2-core-graphics",
-]
+version = "0.3.0"
+
+[[package]]
+name = "objc2-io-surface"
+version = "0.3.0"
 
 [[package]]
 name = "objc2-io-surface"
@@ -4694,33 +4655,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "180788110936d59bab6bd83b6060ffdfffb3b922ba1396b312ae795e1de9d81d"
 dependencies = [
  "bitflags 2.13.2",
- "libc",
  "objc2 0.6.5",
- "objc2-core-foundation",
- "objc2-foundation 0.3.2",
+ "objc2-core-foundation 0.3.2",
 ]
 
 [[package]]
 name = "objc2-javascript-core"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2a1e6550c4caed348956ce3370c9ffeca70bb1dbed4fa96112e7c6170e074586"
-dependencies = [
- "objc2 0.6.5",
- "objc2-core-foundation",
-]
-
-[[package]]
-name = "objc2-media-toolbox"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "edd9fdde720df3da7046bb9097811000c1e7ab5cd579fa89d96b27d56781fb30"
-dependencies = [
- "objc2 0.6.5",
- "objc2-core-audio-types",
- "objc2-core-foundation",
- "objc2-core-media",
-]
+version = "0.3.0"
 
 [[package]]
 name = "objc2-metal"
@@ -4736,17 +4677,19 @@ dependencies = [
 
 [[package]]
 name = "objc2-metal"
+version = "0.3.0"
+
+[[package]]
+name = "objc2-metal"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a0125f776a10d00af4152d74616409f0d4a2053a6f57fa5b7d6aa2854ac04794"
 dependencies = [
  "bitflags 2.13.2",
  "block2 0.6.2",
- "dispatch2",
+ "dispatch2 0.3.1",
  "objc2 0.6.5",
- "objc2-core-foundation",
  "objc2-foundation 0.3.2",
- "objc2-io-surface",
 ]
 
 [[package]]
@@ -4770,30 +4713,19 @@ checksum = "96c1358452b371bf9f104e21ec536d37a650eb10f7ee379fff67d2e08d537f1f"
 dependencies = [
  "bitflags 2.13.2",
  "objc2 0.6.5",
- "objc2-core-foundation",
- "objc2-core-graphics",
+ "objc2-core-foundation 0.3.2",
+ "objc2-core-graphics 0.3.2",
  "objc2-foundation 0.3.2",
  "objc2-metal 0.3.2",
 ]
 
 [[package]]
 name = "objc2-screen-capture-kit"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "74b7c5390f477482f001bc354d6571a70db7e4f8d5288e860c45521fbce11394"
-dependencies = [
- "bitflags 2.13.2",
- "block2 0.6.2",
- "dispatch2",
- "libc",
- "objc2 0.6.5",
- "objc2-av-foundation",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-core-media",
- "objc2-foundation 0.3.2",
- "objc2-uniform-type-identifiers",
-]
+version = "0.3.0"
+
+[[package]]
+name = "objc2-security"
+version = "0.3.0"
 
 [[package]]
 name = "objc2-security"
@@ -4801,9 +4733,7 @@ version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "709fe137109bd1e8b5a99390f77a7d8b2961dafc1a1c5db8f2e60329ad6d895a"
 dependencies = [
- "bitflags 2.13.2",
- "objc2 0.6.5",
- "objc2-core-foundation",
+ "objc2-core-foundation 0.3.2",
 ]
 
 [[package]]
@@ -4815,10 +4745,14 @@ dependencies = [
  "bitflags 2.13.2",
  "block2 0.6.2",
  "objc2 0.6.5",
- "objc2-core-foundation",
+ "objc2-core-foundation 0.3.2",
  "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
 ]
+
+[[package]]
+name = "objc2-uniform-type-identifiers"
+version = "0.3.0"
 
 [[package]]
 name = "objc2-uniform-type-identifiers"
@@ -4844,55 +4778,15 @@ dependencies = [
 
 [[package]]
 name = "objc2-video-toolbox"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "05bf9a3c14831a7d9641b0d81d87dd913ee238a012b2fde27db5a84b56f5df3e"
-dependencies = [
- "bitflags 2.13.2",
- "block2 0.6.2",
- "objc2 0.6.5",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-core-media",
- "objc2-core-video",
- "objc2-foundation 0.3.2",
- "objc2-metal 0.3.2",
-]
+version = "0.3.0"
 
 [[package]]
 name = "objc2-vision"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bfc194758a2d5d7540b1ad283bfb9ca318ec608991892326e95b428230b2689b"
-dependencies = [
- "block2 0.6.2",
- "objc2 0.6.5",
- "objc2-av-foundation",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-core-image 0.3.2",
- "objc2-core-media",
- "objc2-core-ml",
- "objc2-core-video",
- "objc2-foundation 0.3.2",
- "objc2-image-io",
-]
+version = "0.3.0"
 
 [[package]]
 name = "objc2-web-kit"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b2e5aaab980c433cf470df9d7af96a7b46a9d892d521a2cbbb2f8a4c16751e7f"
-dependencies = [
- "bitflags 2.13.2",
- "block2 0.6.2",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-core-foundation",
- "objc2-foundation 0.3.2",
- "objc2-javascript-core",
- "objc2-security",
-]
+version = "0.3.0"
 
 [[package]]
 name = "objc_exception"
@@ -5790,8 +5684,8 @@ version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "40d213455a5f1dc59214213c7330e074ddf8114c9a42411eb890c767357ce135"
 dependencies = [
- "objc2 0.6.5",
- "objc2-core-foundation",
+ "objc2 0.6.0",
+ "objc2-core-foundation 0.3.2",
  "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
 ]
@@ -7954,8 +7848,8 @@ dependencies = [
  "naga-types",
  "ndk-sys",
  "objc2 0.6.5",
- "objc2-core-foundation",
- "objc2-core-graphics",
+ "objc2-core-foundation 0.3.2",
+ "objc2-core-graphics 0.3.2",
  "objc2-foundation 0.3.2",
  "objc2-metal 0.3.2",
  "objc2-quartz-core 0.3.2",

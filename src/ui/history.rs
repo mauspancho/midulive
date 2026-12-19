@@ -1,12 +1,13 @@
-//! Deshacer y rehacer de escenas, fuentes y lienzo mediante instantáneas.
+﻿//! Deshacer y rehacer de escenas, fuentes y lienzo mediante instantÃ¡neas.
 //!
 //! Cada paso conserva el estado completo anterior al cambio. Las escenas
-//! idénticas se comparten entre pasos y sólo se copian al editarlas o restaurarlas.
+//! idÃ©nticas se comparten entre pasos y sÃ³lo se copian al editarlas o restaurarlas.
 //! Las ediciones continuas sobre una misma fuente (teclear en sus
-//! propiedades, moverla con las flechas) se funden en un único paso.
+//! propiedades, moverla con las flechas) se funden en un Ãºnico paso.
 //!
-//! El estado de reproducción de las cuentas atrás (en marcha, en pausa) es un
-//! control en directo, no una edición: ni crea pasos ni se rebobina al deshacer.
+//! El estado de reproducciÃ³n de las cuentas atrÃ¡s (en marcha, en pausa) es un
+//! control en directo, no una ediciÃ³n: ni crea pasos ni se rebobina al deshacer.
+#[cfg(target_os = "macos")]
 
 use crate::config::{CountdownState, Scene, Source, SourceKind};
 use std::collections::VecDeque;
@@ -37,7 +38,7 @@ fn scenes_eq(a: &[Rc<Scene>], b: &[Scene]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(x, y)| scene_eq(x, y))
 }
 
-/// Conserva en `next` el estado de reproducción actual de las cuentas atrás.
+/// Conserva en `next` el estado de reproducciÃ³n actual de las cuentas atrÃ¡s.
 pub fn keep_countdown_state(next: &mut [Scene], current: &[Scene]) {
     let state_of = |id: u64| -> Option<CountdownState> {
         current.iter().flat_map(|s| &s.sources).find(|s| s.id == id).and_then(|s| match &s.kind {
@@ -58,8 +59,8 @@ pub fn keep_countdown_state(next: &mut [Scene], current: &[Scene]) {
 const MAX_STEPS: usize = 200;
 /// Ediciones seguidas de la misma fuente a menos de esto forman un solo paso.
 const MERGE_WINDOW: Duration = Duration::from_millis(1200);
-/// Un ajuste inmediato tras crear o pegar una fuente (p. ej. «ajustar al
-/// lienzo») pertenece a la misma operación; una edición humana posterior, no.
+/// Un ajuste inmediato tras crear o pegar una fuente (p. ej. Â«ajustar al
+/// lienzoÂ») pertenece a la misma operaciÃ³n; una ediciÃ³n humana posterior, no.
 const FOLLOW_UP_WINDOW: Duration = Duration::from_millis(250);
 
 #[derive(Clone, Debug, PartialEq)]
@@ -99,7 +100,7 @@ enum Change {
 pub struct History {
     undo: VecDeque<Snapshot>,
     redo: Vec<Snapshot>,
-    /// Estado tras el último cambio registrado.
+    /// Estado tras el Ãºltimo cambio registrado.
     base: Snapshot,
     last: Option<(Change, Instant)>,
 }
@@ -122,8 +123,8 @@ impl History {
         !self.redo.is_empty()
     }
 
-    /// Registra el estado actual. Si no cambió nada sólo recuerda la escena
-    /// activa. Con `merge`, una edición de la misma fuente que la anterior se
+    /// Registra el estado actual. Si no cambiÃ³ nada sÃ³lo recuerda la escena
+    /// activa. Con `merge`, una ediciÃ³n de la misma fuente que la anterior se
     /// funde con ella.
     pub fn record(&mut self, scenes: &[Scene], active_scene: u64, merge: bool) {
         self.record_at(scenes, active_scene, merge, Instant::now());
@@ -144,11 +145,11 @@ impl History {
                 self.undo.pop_front();
             }
         } else if self.undo.back().is_some_and(|top| scenes_eq(&top.scenes, scenes)) {
-            // Las ediciones fundidas se anularon entre sí (mostrar y ocultar, p. ej.).
+            // Las ediciones fundidas se anularon entre sÃ­ (mostrar y ocultar, p. ej.).
             self.undo.pop_back();
         }
         self.redo.clear();
-        // Fundido con una creación, el paso sigue siendo «añadir»: sólo lo
+        // Fundido con una creaciÃ³n, el paso sigue siendo Â«aÃ±adirÂ»: sÃ³lo lo
         // inmediato se le une, no las ediciones que vengan luego.
         let kind = match self.last {
             Some((added @ Change::AddedSource { .. }, _)) if merged => added,
@@ -171,7 +172,7 @@ impl History {
     }
 
     /// Aplica `fix` al estado registrado y a todos los pasos sin crear ninguno:
-    /// para lo que no es una edición del usuario, como el id que macOS da a una
+    /// para lo que no es una ediciÃ³n del usuario, como el id que macOS da a una
     /// pantalla. `fix` devuelve si ha cambiado la fuente.
     pub fn patch(&mut self, fix: impl Fn(&mut Source) -> bool) {
         let snapshots = std::iter::once(&mut self.base).chain(self.undo.iter_mut()).chain(self.redo.iter_mut());
@@ -199,7 +200,7 @@ impl History {
     }
 }
 
-/// Qué tocó el paso de `old` a `new`, para decidir si se funde con el anterior.
+/// QuÃ© tocÃ³ el paso de `old` a `new`, para decidir si se funde con el anterior.
 fn classify(old: &[Rc<Scene>], new: &[Scene]) -> Change {
     if old.len() != new.len() || old.iter().zip(new).any(|(a, b)| a.id != b.id) {
         return Change::Other;
@@ -224,7 +225,7 @@ fn classify(old: &[Rc<Scene>], new: &[Scene]) -> Change {
     }
 }
 
-/// Tras deshacer o rehacer (de `prev` a `next`): qué escena mostrar y qué
+/// Tras deshacer o rehacer (de `prev` a `next`): quÃ© escena mostrar y quÃ©
 /// fuente seleccionar, para que se vea lo que ha cambiado.
 pub fn focus_after(
     prev: &[Scene],
@@ -288,7 +289,7 @@ mod tests {
         assert_eq!(h.undo().unwrap().scenes, s0);
         assert!(h.undo().is_none());
         assert_eq!(h.redo().unwrap().scenes, s1);
-        // Un cambio nuevo descarta lo que se podía rehacer.
+        // Un cambio nuevo descarta lo que se podÃ­a rehacer.
         h.record(&[scene(1, &[(10, 7.)])], 1, false);
         assert!(!h.can_redo());
     }
@@ -316,7 +317,7 @@ mod tests {
         assert_eq!(h.redo().unwrap().scenes, fixed(s2.clone()));
         assert_eq!(h.undo().unwrap().scenes, fixed(s1.clone()));
         assert_eq!(h.undo().unwrap().scenes, fixed(s0.clone()));
-        assert!(h.undo().is_none(), "no añade pasos");
+        assert!(h.undo().is_none(), "no aÃ±ade pasos");
     }
 
     #[core::prelude::v1::test]
@@ -345,7 +346,7 @@ mod tests {
         h.record_at(&[scene(1, &[(10, 3.), (11, 5.)])], 1, true, t + Duration::from_millis(700));
         h.record_at(&[scene(1, &[(10, 3.), (11, 6.)])], 1, true, t + Duration::from_secs(5));
         assert_eq!(h.undo.len(), 3);
-        // Un arrastre (sin fusión) nunca se funde.
+        // Un arrastre (sin fusiÃ³n) nunca se funde.
         h.record_at(&[scene(1, &[(10, 3.), (11, 9.)])], 1, false, t + Duration::from_millis(5100));
         assert_eq!(h.undo.len(), 4);
     }
@@ -367,7 +368,7 @@ mod tests {
         h.record_at(&[scene(1, &[(10, 0.)])], 1, true, t);
         h.record_at(&[scene(1, &[(10, 9.)])], 1, true, t + Duration::from_millis(1));
         assert_eq!(h.undo.len(), 1);
-        // Pero una edición posterior a la creación es otro paso.
+        // Pero una ediciÃ³n posterior a la creaciÃ³n es otro paso.
         h.record_at(&[scene(1, &[(10, 12.)])], 1, true, t + Duration::from_secs(1));
         assert_eq!(h.undo.len(), 2);
     }
@@ -406,7 +407,7 @@ mod tests {
         let prev = vec![scene(1, &[(10, 0.)]), b.clone()];
         let next = vec![a.clone(), b.clone()];
         assert_eq!(focus_after(&prev, &next, (1, None), 1), (1, Some(11)));
-        // Deshacer «nueva escena» vuelve a la que estaba activa.
+        // Deshacer Â«nueva escenaÂ» vuelve a la que estaba activa.
         let prev = vec![a.clone(), b.clone(), scene(3, &[])];
         let next = vec![a.clone(), b.clone()];
         assert_eq!(focus_after(&prev, &next, (3, None), 2), (2, None));

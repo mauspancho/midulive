@@ -6,18 +6,57 @@
 #![forbid(unsafe_code)]
 
 #[macro_use]
+#[cfg(target_os = "macos")]
 mod i18n;
+#[cfg(target_os = "macos")]
 mod config;
+#[cfg(target_os = "macos")]
 mod engine;
+#[cfg(target_os = "macos")]
 mod logging;
+#[cfg(target_os = "macos")]
 mod oauth;
+#[cfg(target_os = "macos")]
 mod obs_import;
+#[cfg(target_os = "macos")]
 mod selftest;
+#[cfg(target_os = "macos")]
 mod twitch;
+#[cfg(target_os = "macos")]
 mod update;
+#[cfg(target_os = "macos")]
 mod youtube;
+#[cfg(target_os = "macos")]
 mod ui;
 
+#[cfg(target_os = "macos")]
+use crate::engine::*;
+#[cfg(target_os = "macos")]
+use crate::ui::*;
+
+/// ¿Está la opción `name` entre los argumentos?
+fn flag(args: &[String], name: &str) -> bool {
+    args.iter().any(|a| a == name)
+}
+
+/// El valor de la opción `name` (el argumento que la sigue).
+fn arg_value(args: &[String], name: &str) -> Option<String> {
+    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
+}
+
+/// Reemplaza el proceso por el mismo ejecutable, con los mismos argumentos y
+/// `key=value` en el entorno. Sólo vuelve si no se pudo (y se sigue sin ella).
+#[cfg(target_os = "macos")]
+fn relaunch_with_env(key: &str, value: &str) {
+    use std::os::unix::process::CommandExt;
+    let Ok(exe) = std::env::current_exe() else { return };
+    let mut args = std::env::args_os();
+    let arg0 = args.next().unwrap_or_else(|| exe.clone().into_os_string());
+    let error = std::process::Command::new(&exe).arg0(arg0).args(args).env(key, value).exec();
+    eprintln!("[WARN] No se pudo relanzar con {key}={value}: {error}");
+}
+
+#[cfg(target_os = "macos")]
 fn main() {
     // WebKit (fuentes de navegador) usa en este proceso su propio asignador, cuyo
     // hilo de limpieza suspende periódicamente todos los hilos (también los de
@@ -64,23 +103,10 @@ fn main() {
     ui::run();
 }
 
-/// ¿Está la opción `name` entre los argumentos?
-fn flag(args: &[String], name: &str) -> bool {
-    args.iter().any(|a| a == name)
-}
-
-/// El valor de la opción `name` (el argumento que la sigue).
-fn arg_value(args: &[String], name: &str) -> Option<String> {
-    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
-}
-
-/// Reemplaza el proceso por el mismo ejecutable, con los mismos argumentos y
-/// `key=value` en el entorno. Sólo vuelve si no se pudo (y se sigue sin ella).
-fn relaunch_with_env(key: &str, value: &str) {
-    use std::os::unix::process::CommandExt;
-    let Ok(exe) = std::env::current_exe() else { return };
-    let mut args = std::env::args_os();
-    let arg0 = args.next().unwrap_or_else(|| exe.clone().into_os_string());
-    let error = std::process::Command::new(&exe).arg0(arg0).args(args).env(key, value).exec();
-    eprintln!("[WARN] No se pudo relanzar con {key}={value}: {error}");
+#[cfg(target_os = "windows")]
+fn main() {
+    // Stub de Windows: la aplicación gráfica se compilará por separado
+    // con el instalador de Inno Setup.
+    eprintln!("Midulive para Windows se distribuye como instalador Inno Setup.");
+    std::process::exit(0);
 }

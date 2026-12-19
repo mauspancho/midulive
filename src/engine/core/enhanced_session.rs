@@ -1,8 +1,9 @@
-//! Twitch Enhanced Broadcasting dentro de la sesión de emisión: la
-//! configuración se pide a Twitch en segundo plano, se crea un codificador por
+﻿//! Twitch Enhanced Broadcasting dentro de la sesiÃ³n de emisiÃ³n: la
+//! configuraciÃ³n se pide a Twitch en segundo plano, se crea un codificador por
 //! calidad (todos leen la salida ya compuesta de su lienzo; VideoToolbox
-//! escala) y una única conexión multipista. Si algo falla, Twitch emite como
+//! escala) y una Ãºnica conexiÃ³n multipista. Si algo falla, Twitch emite como
 //! cualquier otro destino.
+#[cfg(target_os = "macos")]
 
 use super::{Engine, Governor, Hub, Session, ix};
 use crate::config::{Canvas, Config, Destination, EncoderKind, RateControl};
@@ -18,15 +19,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
-/// Las calidades de Twitch y su conexión.
+/// Las calidades de Twitch y su conexiÃ³n.
 pub(super) struct Enhanced {
     dest_id: u64,
-    /// Con qué se arrancó: para volver a empezar si la conexión no se recupera.
+    /// Con quÃ© se arrancÃ³: para volver a empezar si la conexiÃ³n no se recupera.
     dest: Destination,
     config: Config,
     tracks: Vec<Track>,
     pub(super) hub: Arc<Hub>,
-    /// Tamaño de los lienzos que usa (los compone aunque no tengan codificador propio).
+    /// TamaÃ±o de los lienzos que usa (los compone aunque no tengan codificador propio).
     canvases: [Option<(u32, u32)>; 2],
     governor: Option<Mutex<Governor>>,
 }
@@ -41,23 +42,23 @@ struct Track {
     divisor: u32,
 }
 
-/// Estado compartido con el hilo que pide la configuración.
+/// Estado compartido con el hilo que pide la configuraciÃ³n.
 #[derive(Default)]
 pub(super) struct Shared {
-    /// Serializa la instalación (incluido el fallback RTMP) con la parada.
+    /// Serializa la instalaciÃ³n (incluido el fallback RTMP) con la parada.
     pub(super) installing: Mutex<()>,
-    /// Destino de Twitch que espera su configuración.
+    /// Destino de Twitch que espera su configuraciÃ³n.
     pending: Mutex<Option<u64>>,
     state: Mutex<Option<EnhancedState>>,
-    /// Cambia al detener la emisión: invalida las configuraciones en vuelo.
+    /// Cambia al detener la emisiÃ³n: invalida las configuraciones en vuelo.
     generation: AtomicU64,
-    /// En los tests, la configuración que «devuelve Twitch» (sin red).
+    /// En los tests, la configuraciÃ³n que Â«devuelve TwitchÂ» (sin red).
     #[cfg(test)]
     plan_for_tests: Mutex<Option<Plan>>,
 }
 
-/// Codificadores que alimenta cada lienzo, con cada cuántos frames y si son de
-/// Twitch (reciben también las fuentes que sólo salen en Twitch), y el tamaño al
+/// Codificadores que alimenta cada lienzo, con cada cuÃ¡ntos frames y si son de
+/// Twitch (reciben tambiÃ©n las fuentes que sÃ³lo salen en Twitch), y el tamaÃ±o al
 /// que se compone.
 pub(super) type CanvasEncoders = [Option<(Vec<(Arc<VideoEncoder>, u32, bool)>, (u32, u32))>; 2];
 
@@ -101,7 +102,7 @@ impl Session {
         })
     }
 
-    /// Para la conexión multipista y suelta sus codificadores.
+    /// Para la conexiÃ³n multipista y suelta sus codificadores.
     pub(super) fn stop_enhanced(&mut self) {
         if let Some(e) = self.enhanced.take() {
             if let Some(b) = e.hub.broadcaster.write().take() {
@@ -113,7 +114,7 @@ impl Session {
 }
 
 impl Shared {
-    /// Si `id` seguía esperando su configuración en la emisión `generation`,
+    /// Si `id` seguÃ­a esperando su configuraciÃ³n en la emisiÃ³n `generation`,
     /// deja de esperar y devuelve `true`.
     fn take_pending(&self, id: u64, generation: u64) -> bool {
         let mut pending = self.pending.lock();
@@ -125,14 +126,14 @@ impl Shared {
         }
     }
 
-    /// Al detener la emisión.
+    /// Al detener la emisiÃ³n.
     pub(super) fn reset(&self) {
         self.generation.fetch_add(1, Ordering::AcqRel);
         *self.pending.lock() = None;
         *self.state.lock() = None;
     }
 
-    /// Al quitar el destino de la emisión. `true` si estaba esperando.
+    /// Al quitar el destino de la emisiÃ³n. `true` si estaba esperando.
     pub(super) fn cancel(&self, id: u64) -> bool {
         let mut pending = self.pending.lock();
         if *pending == Some(id) {
@@ -161,8 +162,8 @@ fn canvases(dest: &Destination, config: &Config, fps: u32) -> Vec<CanvasInfo> {
 }
 
 impl Engine {
-    /// Empieza a emitir a `dest` con Enhanced Broadcasting. La configuración se
-    /// pide en otro hilo; mientras, el destino aparece como «conectando».
+    /// Empieza a emitir a `dest` con Enhanced Broadcasting. La configuraciÃ³n se
+    /// pide en otro hilo; mientras, el destino aparece como Â«conectandoÂ».
     pub(super) fn start_enhanced(&self, dest: &Destination, config: &Config) {
         let shared = &self.inner.enhanced;
         *shared.pending.lock() = Some(dest.id);
@@ -176,7 +177,7 @@ impl Engine {
             #[cfg(test)]
             let plan = {
                 let _ = (&offered, enhanced::CONFIG_URL, enhanced::request as fn(&str, &[CanvasInfo]) -> Result<Plan>);
-                engine.inner.enhanced.plan_for_tests.lock().clone().context("sin configuración de prueba")
+                engine.inner.enhanced.plan_for_tests.lock().clone().context("sin configuraciÃ³n de prueba")
             };
             #[cfg(not(test))]
             let plan = enhanced::request(dest.key.trim(), &offered);
@@ -190,7 +191,7 @@ impl Engine {
 
     fn install_enhanced(&self, dest: &Destination, config: &Config, plan: Result<Plan>, generation: u64) {
         let _install = self.inner.enhanced.installing.lock();
-        // Se detuvo la emisión o se quitó el destino mientras tanto.
+        // Se detuvo la emisiÃ³n o se quitÃ³ el destino mientras tanto.
         if !self.inner.enhanced.take_pending(dest.id, generation) {
             return;
         }
@@ -214,10 +215,10 @@ impl Engine {
             }
         };
         // Sin Enhanced Broadcasting, Twitch emite como cualquier otro destino:
-        // con el codificador de su lienzo si cumple los límites de Twitch (H.264
-        // y su bitrate máximo) y, si no, con uno propio en H.264 a ese máximo.
-        // Con fuentes que sólo salen en Twitch, también con uno propio: el del
-        // lienzo es el de los demás destinos.
+        // con el codificador de su lienzo si cumple los lÃ­mites de Twitch (H.264
+        // y su bitrate mÃ¡ximo) y, si no, con uno propio en H.264 a ese mÃ¡ximo.
+        // Con fuentes que sÃ³lo salen en Twitch, tambiÃ©n con uno propio: el del
+        // lienzo es el de los demÃ¡s destinos.
         let reason = format!("{error:#}");
         log::warn!("Twitch Enhanced Broadcasting no disponible: {reason}");
         *self.inner.enhanced.state.lock() = Some(EnhancedState::Fallback(reason));
@@ -228,7 +229,7 @@ impl Engine {
         } else {
             let plan = fallback_plan(dest, config);
             log::info!(
-                "{}: codificador propio de {} kbps (el lienzo supera su máximo, va en HEVC o hay fuentes sólo para Twitch)",
+                "{}: codificador propio de {} kbps (el lienzo supera su mÃ¡ximo, va en HEVC o hay fuentes sÃ³lo para Twitch)",
                 dest.name,
                 plan.total_kbps()
             );
@@ -241,7 +242,7 @@ impl Engine {
         if let Err(e) = added {
             log::warn!("{}: {e:#}", dest.name);
         }
-        // Si la emisión se detuvo justo ahora, no se deja nada en marcha.
+        // Si la emisiÃ³n se detuvo justo ahora, no se deja nada en marcha.
         if self.inner.enhanced.generation.load(Ordering::Acquire) != generation {
             self.remove_destination(dest.id);
         }
@@ -299,7 +300,7 @@ impl Engine {
                 keyframes.clone(),
             )
             .with_context(|| {
-                trf!("No se pudo crear el codificador de {}×{}", "Could not create the {}×{} encoder", t.width, t.height)
+                trf!("No se pudo crear el codificador de {}Ã—{}", "Could not create the {}Ã—{} encoder", t.width, t.height)
             })?;
             sizes[ix(t.canvas)] = Some(config.canvas_size(t.canvas));
             tracks.push(Track {
@@ -315,11 +316,11 @@ impl Engine {
         let vertical_changed = sizes[ix(Canvas::Vertical)].is_some_and(|vsize| self.inner.set_vertical_size(Some(vsize)));
         let target = Destination { server: plan.server.clone(), key: plan.key.clone(), ..dest.clone() };
         let options = BroadcastOptions {
-            // Sin `fourCcList`: cada paquete multipista lleva el FourCC de su códec.
+            // Sin `fourCcList`: cada paquete multipista lleva el FourCC de su cÃ³dec.
             hevc: false,
             auto_reconnect: out.auto_reconnect,
-            // Unos 35 s de reintentos; después se pide otra configuración a
-            // Twitch (su autorización puede haber caducado) y se empieza de nuevo.
+            // Unos 35 s de reintentos; despuÃ©s se pide otra configuraciÃ³n a
+            // Twitch (su autorizaciÃ³n puede haber caducado) y se empieza de nuevo.
             max_reconnect_attempts: Some(out.max_reconnect_attempts.min(6)),
             video_tracks: tracks.len(),
         };
@@ -345,10 +346,10 @@ impl Engine {
         Ok(())
     }
 
-    /// Si la conexión de Enhanced Broadcasting agotó sus reintentos (la ingesta
-    /// de Twitch caída un rato o una autorización caducada), la rehace desde
-    /// cero: pide otra configuración a Twitch y vuelve a conectar. Sin esto,
-    /// Twitch se quedaría fuera el resto del directo. Barato; ~1 vez por segundo.
+    /// Si la conexiÃ³n de Enhanced Broadcasting agotÃ³ sus reintentos (la ingesta
+    /// de Twitch caÃ­da un rato o una autorizaciÃ³n caducada), la rehace desde
+    /// cero: pide otra configuraciÃ³n a Twitch y vuelve a conectar. Sin esto,
+    /// Twitch se quedarÃ­a fuera el resto del directo. Barato; ~1 vez por segundo.
     pub(super) fn revive_enhanced(&self) {
         let _install = self.inner.enhanced.installing.lock();
         if !self.is_streaming() {
@@ -368,12 +369,12 @@ impl Engine {
             }
             let revived = (e.dest.clone(), e.config.clone());
             session.stop_enhanced();
-            // Si no, el compositor seguiría codificando con las calidades
+            // Si no, el compositor seguirÃ­a codificando con las calidades
             // retiradas (su salida ya no va a ninguna parte).
             self.inner.publish_encoders(Some(session));
             revived
         };
-        log::warn!("{}: la conexión no se recuperó; se vuelve a pedir la configuración a Twitch", dest.name);
+        log::warn!("{}: la conexiÃ³n no se recuperÃ³; se vuelve a pedir la configuraciÃ³n a Twitch", dest.name);
         self.start_enhanced(&dest, &config);
     }
 
@@ -394,11 +395,11 @@ impl Engine {
         true
     }
 
-    /// Destinos, codificadores y estado de Enhanced Broadcasting para las estadísticas.
+    /// Destinos, codificadores y estado de Enhanced Broadcasting para las estadÃ­sticas.
     pub(super) fn enhanced_stats(&self, session: Option<&Session>, stats: &mut Stats) {
         if let Some(e) = session.and_then(|s| s.enhanced.as_ref()) {
             for t in &e.tracks {
-                stats.add_encoder(t.canvas, t.kind, &t.encoder, Some(format!("Twitch {}×{}", t.width, t.height)));
+                stats.add_encoder(t.canvas, t.kind, &t.encoder, Some(format!("Twitch {}Ã—{}", t.width, t.height)));
             }
             if let Some(b) = e.hub.broadcaster.read().as_ref() {
                 stats.add_destinations(b);
@@ -418,7 +419,7 @@ impl Engine {
 }
 
 /// Twitch sin Enhanced Broadcasting, con su propio codificador H.264 al
-/// bitrate del lienzo principal limitado al máximo de Twitch (una pista: va
+/// bitrate del lienzo principal limitado al mÃ¡ximo de Twitch (una pista: va
 /// como RTMP normal).
 fn fallback_plan(dest: &Destination, config: &Config) -> Plan {
     let out = &config.output;
@@ -440,7 +441,7 @@ fn fallback_plan(dest: &Destination, config: &Config) -> Plan {
     }
 }
 
-/// Bitrate dinámico de las calidades de Twitch: todas a la vez, en proporción.
+/// Bitrate dinÃ¡mico de las calidades de Twitch: todas a la vez, en proporciÃ³n.
 pub(super) fn adapt_enhanced(session: &Session, now: Instant) {
     let Some(e) = &session.enhanced else { return };
     let Some(governor) = &e.governor else { return };
@@ -449,7 +450,7 @@ pub(super) fn adapt_enhanced(session: &Session, now: Instant) {
     let samples = broadcaster.queue_samples();
     let current: u32 = e.tracks.iter().map(|t| t.encoder.bitrate_kbps()).sum();
     if let Some(total) = governor.lock().step(&samples, current, now) {
-        // VideoToolbox admite como mínimo 100 kbps por pista. Distribuye sólo
+        // VideoToolbox admite como mÃ­nimo 100 kbps por pista. Distribuye sÃ³lo
         // el resto del presupuesto y conserva el sobrante de cada redondeo.
         let mut available = total.saturating_sub(100 * e.tracks.len() as u32);
         let mut weight: u64 = e.tracks.iter().map(|t| u64::from(t.kbps.saturating_sub(100))).sum();
@@ -463,12 +464,12 @@ pub(super) fn adapt_enhanced(session: &Session, now: Instant) {
             available -= extra;
             weight -= share;
         }
-        log::info!("Bitrate dinámico (Twitch, {} calidades): {current} → {total} kbps", e.tracks.len());
+        log::info!("Bitrate dinÃ¡mico (Twitch, {} calidades): {current} â†’ {total} kbps", e.tracks.len());
     }
 }
 
-/// Al conectar se piden todas las pistas; al recuperar una pérdida, sólo la afectada.
-/// Cualquier petición va a todas las calidades: Twitch cambia de calidad en
+/// Al conectar se piden todas las pistas; al recuperar una pÃ©rdida, sÃ³lo la afectada.
+/// Cualquier peticiÃ³n va a todas las calidades: Twitch cambia de calidad en
 /// los keyframes y deben caer en el mismo frame en todas (ver `FrameTick`).
 fn keyframe_requester(tracks: &[Track]) -> KeyframeRequester {
     let encoders: Vec<_> = tracks.iter().map(|t| Arc::downgrade(&t.encoder)).collect();
@@ -498,7 +499,7 @@ pub(super) mod tests {
         config
     }
 
-    /// Servidor RTMP mínimo: acepta la publicación y reenvía lo que recibe.
+    /// Servidor RTMP mÃ­nimo: acepta la publicaciÃ³n y reenvÃ­a lo que recibe.
     pub(crate) fn fake_server() -> (u16, mpsc::Receiver<Message>) {
         fake_server_with_pause(None)
     }
@@ -509,7 +510,7 @@ pub(super) mod tests {
     }
 
     /// Acepta `cuts + 1` publicaciones; las `cuts` primeras se cortan al recibir
-    /// la señal del emisor devuelto.
+    /// la seÃ±al del emisor devuelto.
     fn fake_publications(
         mut resume: Option<mpsc::Receiver<()>>, cuts: usize,
     ) -> (u16, mpsc::Receiver<Message>, mpsc::Sender<()>) {
@@ -530,7 +531,7 @@ pub(super) mod tests {
         cut: Option<&mpsc::Receiver<()>>,
     ) {
         // Una sonda HTTP local puede abrir el puerto antes que el emisor.
-        // Sólo un saludo RTMP inicia la publicación que se comprueba aquí.
+        // SÃ³lo un saludo RTMP inicia la publicaciÃ³n que se comprueba aquÃ­.
         let mut c0c1 = [0u8; 1537];
         let mut sock = loop {
             let (mut sock, _) = listener.accept().unwrap();
@@ -599,7 +600,7 @@ pub(super) mod tests {
         }
     }
 
-    /// Pista y tipo de un mensaje de vídeo: (pista, cabecera, keyframe, FourCC).
+    /// Pista y tipo de un mensaje de vÃ­deo: (pista, cabecera, keyframe, FourCC).
     fn parse_video(data: &[u8]) -> (u8, bool, bool, [u8; 4]) {
         let keyframe = data[0] >> 4 & 0x7 == 1;
         if data[0] & 0x80 == 0 {
@@ -615,7 +616,7 @@ pub(super) mod tests {
     }
 
     /// De punta a punta: motor real (compositor + VideoToolbox) enviando tres
-    /// calidades por una conexión multipista a un servidor RTMP local.
+    /// calidades por una conexiÃ³n multipista a un servidor RTMP local.
     #[test]
     fn multitrack_end_to_end() {
         let config = stream_config();
@@ -639,7 +640,7 @@ pub(super) mod tests {
             key: "live_test?clientConfigId=abc".into(),
             tracks: vec![
                 track(1920, 1080, EncoderKind::H264Hardware, 6000),
-                // A la mitad de fps: sus keyframes deben coincidir con los de las demás.
+                // A la mitad de fps: sus keyframes deben coincidir con los de las demÃ¡s.
                 TrackPlan { divisor: 2, ..track(640, 360, EncoderKind::H264Hardware, 800) },
                 track(1080, 1920, EncoderKind::HevcHardware, 3000),
             ],
@@ -651,7 +652,7 @@ pub(super) mod tests {
         engine.install_enhanced(&dest, &config, Ok(plan), generation);
         assert!(matches!(engine.stats().enhanced, Some(EnhancedState::Active { .. })));
 
-        // El servidor corta la primera publicación. En las dos se comprueban las
+        // El servidor corta la primera publicaciÃ³n. En las dos se comprueban las
         // cabeceras, el arranque por keyframe y el reloj compartido con AAC.
         for publication in 0..2 {
             let deadline = Instant::now() + Duration::from_secs(10);
@@ -669,12 +670,12 @@ pub(super) mod tests {
             let deadline = Instant::now() + Duration::from_secs(15);
             while seen_delta.contains(&false) || last_audio_ts.is_none() {
                 let remaining = deadline.checked_duration_since(Instant::now()).expect("tiempo de espera agotado");
-                let msg = rx.recv_timeout(remaining).expect("keyframe y vídeo intermedio por pista");
+                let msg = rx.recv_timeout(remaining).expect("keyframe y vÃ­deo intermedio por pista");
                 match msg.type_id {
                     18 => metadata = true,
                     8 if msg.payload.get(1) == Some(&1) => {
-                        assert!(last_ts.iter().any(Option::is_some), "AAC empieza con vídeo decodificable");
-                        assert!(msg.timestamp >= last_frame_ts, "AAC intercalado con el vídeo");
+                        assert!(last_ts.iter().any(Option::is_some), "AAC empieza con vÃ­deo decodificable");
+                        assert!(msg.timestamp >= last_frame_ts, "AAC intercalado con el vÃ­deo");
                         if let Some(previous) = last_audio_ts {
                             assert!(matches!(msg.timestamp - previous, 21 | 22), "1024 muestras a 48 kHz");
                         }
@@ -685,12 +686,12 @@ pub(super) mod tests {
                         let (track, header, keyframe, fourcc) = parse_video(&msg.payload);
                         let t = track as usize;
                         assert!(t < 3, "pista {t}");
-                        assert_eq!(&fourcc, if t == 2 { b"hvc1" } else { b"avc1" }, "códec de la pista {t}");
+                        assert_eq!(&fourcc, if t == 2 { b"hvc1" } else { b"avc1" }, "cÃ³dec de la pista {t}");
                         if header {
                             seen_header[t] = true;
                             continue;
                         }
-                        assert!(metadata, "onMetaData antes que el vídeo");
+                        assert!(metadata, "onMetaData antes que el vÃ­deo");
                         assert!(seen_header[t], "cabecera de la pista {t} antes que sus frames");
                         if let Some(previous) = last_ts[t] {
                             assert!(msg.timestamp >= previous, "pista {t} en orden");
@@ -698,7 +699,7 @@ pub(super) mod tests {
                             assert!(keyframe, "la pista {t} empieza en keyframe");
                         }
                         if last_ts.iter().all(Option::is_none) {
-                            assert_eq!(msg.timestamp, 0, "el primer keyframe fija el origen de la publicación");
+                            assert_eq!(msg.timestamp, 0, "el primer keyframe fija el origen de la publicaciÃ³n");
                         }
                         seen_delta[t] |= !keyframe;
                         last_ts[t] = Some(msg.timestamp);
@@ -713,7 +714,7 @@ pub(super) mod tests {
             }
         }
 
-        // Resincroniza en la última conexión y exige un keyframe nuevo en cada
+        // Resincroniza en la Ãºltima conexiÃ³n y exige un keyframe nuevo en cada
         // calidad (pedido con `keyframe_requester`), seguido de audio en el mismo tramo de tiempo.
         assert!(engine.resync_stream());
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -721,7 +722,7 @@ pub(super) mod tests {
         let mut keys = [None; 3];
         loop {
             let msg = rx.recv_timeout(deadline.saturating_duration_since(Instant::now())).unwrap();
-            assert_ne!(msg.type_id, 0, "la publicación RTMP sigue abierta");
+            assert_ne!(msg.type_id, 0, "la publicaciÃ³n RTMP sigue abierta");
             if msg.type_id == 9 {
                 let (track, header, key, _) = parse_video(&msg.payload);
                 let t = track as usize;
@@ -739,7 +740,7 @@ pub(super) mod tests {
         }
         assert!(keys.iter().all(|k| *k == keys[0]), "el keyframe pedido cae en el mismo frame en todas: {keys:?}");
 
-        // Los GOP siguientes (1 s) también empiezan en el mismo frame en todas las calidades.
+        // Los GOP siguientes (1 s) tambiÃ©n empiezan en el mismo frame en todas las calidades.
         let mut gops: [Vec<u32>; 3] = Default::default();
         let deadline = Instant::now() + Duration::from_millis(2600);
         while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
@@ -763,11 +764,11 @@ pub(super) mod tests {
         assert_eq!(twitch.len(), 1);
         assert_eq!(twitch[0].state, Some(DestState::Live));
         let details: Vec<_> = stats.encoders.iter().filter_map(|e| e.detail.clone()).collect();
-        assert_eq!(details, ["Twitch 1920×1080", "Twitch 640×360", "Twitch 1080×1920"]);
+        assert_eq!(details, ["Twitch 1920Ã—1080", "Twitch 640Ã—360", "Twitch 1080Ã—1920"]);
         assert!(stats.encoders.iter().all(|e| e.hardware == Some(true)));
 
         engine.stop_stream();
-        assert!(engine.inner.session.lock().is_none(), "sin emisión no queda sesión");
+        assert!(engine.inner.session.lock().is_none(), "sin emisiÃ³n no queda sesiÃ³n");
         assert_eq!(engine.stats().enhanced, None);
         engine.shutdown();
     }
@@ -820,8 +821,8 @@ pub(super) mod tests {
         workers.wait();
     }
 
-    /// Emisión en marcha con un Twitch con Enhanced Broadcasting a la que Twitch
-    /// no da configuración (`reason`): queda el respaldo, publicando en el
+    /// EmisiÃ³n en marcha con un Twitch con Enhanced Broadcasting a la que Twitch
+    /// no da configuraciÃ³n (`reason`): queda el respaldo, publicando en el
     /// servidor de prueba que devuelve.
     fn fallback_engine(config: &Config, reason: &str) -> (Engine, async_channel::Receiver<()>, mpsc::Receiver<Message>) {
         let (engine, preview) = Engine::new(config);
@@ -837,7 +838,7 @@ pub(super) mod tests {
         (engine, preview, rx)
     }
 
-    /// Si Twitch no da configuración, Twitch emite como cualquier otro destino.
+    /// Si Twitch no da configuraciÃ³n, Twitch emite como cualquier otro destino.
     #[test]
     fn fallback_to_regular_stream() {
         let config = stream_config();
@@ -849,8 +850,8 @@ pub(super) mod tests {
         engine.shutdown();
     }
 
-    /// Si el lienzo principal supera el máximo de Twitch, el respaldo no le
-    /// manda esos 10 Mbps: usa un codificador H.264 propio a su máximo.
+    /// Si el lienzo principal supera el mÃ¡ximo de Twitch, el respaldo no le
+    /// manda esos 10 Mbps: usa un codificador H.264 propio a su mÃ¡ximo.
     #[test]
     fn fallback_caps_twitch_bitrate_with_its_own_encoder() {
         let mut config = stream_config();
@@ -865,16 +866,16 @@ pub(super) mod tests {
         }
         let publish = rx.recv_timeout(Duration::from_secs(10)).expect("publish");
         assert_eq!(String::from_utf8(publish.payload).unwrap(), "live_plain");
-        // Una sola pista: va como RTMP normal (H.264 clásico, sin multipista).
+        // Una sola pista: va como RTMP normal (H.264 clÃ¡sico, sin multipista).
         let video = std::iter::from_fn(|| rx.recv_timeout(Duration::from_secs(10)).ok())
-            .find(|m| m.type_id == 9 && m.payload.len() > 5).expect("vídeo");
+            .find(|m| m.type_id == 9 && m.payload.len() > 5).expect("vÃ­deo");
         assert_eq!(video.payload[0] & 0x80, 0);
         engine.stop_stream();
         engine.shutdown();
     }
 
-    /// Con fuentes que sólo salen en Twitch, el respaldo no comparte el
-    /// codificador del lienzo aunque quepa: sólo el suyo recibe esas fuentes.
+    /// Con fuentes que sÃ³lo salen en Twitch, el respaldo no comparte el
+    /// codificador del lienzo aunque quepa: sÃ³lo el suyo recibe esas fuentes.
     #[test]
     fn fallback_keeps_its_own_encoder_for_twitch_only_sources() {
         let mut config = stream_config();
@@ -899,7 +900,7 @@ pub(super) mod tests {
     }
 
     /// Kick no admite los 10 Mbps del lienzo: al sumarlo en pleno directo baja
-    /// el bitrate, y el dinámico no lo vuelve a subir.
+    /// el bitrate, y el dinÃ¡mico no lo vuelve a subir.
     #[test]
     fn adding_kick_mid_stream_lowers_the_canvas_bitrate() {
         let mut config = stream_config();
@@ -927,8 +928,8 @@ pub(super) mod tests {
         engine.shutdown();
     }
 
-    /// Si la conexión de Enhanced Broadcasting agota sus reintentos, se vuelve a
-    /// pedir la configuración y se conecta de nuevo (aquí, a otro servidor).
+    /// Si la conexiÃ³n de Enhanced Broadcasting agota sus reintentos, se vuelve a
+    /// pedir la configuraciÃ³n y se conecta de nuevo (aquÃ­, a otro servidor).
     #[test]
     fn exhausted_enhanced_connection_is_rebuilt_with_a_new_config() {
         let mut config = stream_config();
@@ -955,7 +956,7 @@ pub(super) mod tests {
         engine.install_enhanced(&dest, &config, Ok(plan(dead, "live_test?clientConfigId=vieja")), generation);
         let deadline = Instant::now() + Duration::from_secs(15);
         let publish = loop {
-            assert!(Instant::now() < deadline, "no se rehízo la conexión");
+            assert!(Instant::now() < deadline, "no se rehÃ­zo la conexiÃ³n");
             engine.revive_enhanced();
             if let Ok(msg) = rx.recv_timeout(Duration::from_millis(100)) && msg.type_id == 0 {
                 break msg;
@@ -967,7 +968,7 @@ pub(super) mod tests {
         engine.shutdown();
     }
 
-    /// Detener la emisión mientras se pide la configuración no deja nada en marcha.
+    /// Detener la emisiÃ³n mientras se pide la configuraciÃ³n no deja nada en marcha.
     #[test]
     fn stop_while_preparing() {
         let config = stream_config();

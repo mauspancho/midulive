@@ -1,0 +1,13 @@
+﻿[package]
+name = "objc2-javascript-core"
+version = "0.3.0"
+edition = "2021"
+description = "Stub de objc2-javascript-core para compilación en Windows"
+
+[lib]
+name = "objc2_javascript_core"
+path = "src/lib.rs"
+
+[features]
+default = ["std"]
+std = []

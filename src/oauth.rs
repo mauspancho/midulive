@@ -1,5 +1,6 @@
-//! Tokens OAuth de una cuenta (Twitch o YouTube), compartidos entre los hilos
-//! de la API y del chat, con renovación de uno en uno.
+﻿//! Tokens OAuth de una cuenta (Twitch o YouTube), compartidos entre los hilos
+//! de la API y del chat, con renovaciÃ³n de uno en uno.
+#[cfg(target_os = "macos")]
 
 use anyhow::Result;
 use parking_lot::Mutex;
@@ -7,8 +8,8 @@ use parking_lot::Mutex;
 struct Session {
     access: String,
     refresh: String,
-    /// Aumenta en cada renovación: evita renovar dos veces con el mismo refresh
-    /// token (en clientes públicos sólo vale una vez).
+    /// Aumenta en cada renovaciÃ³n: evita renovar dos veces con el mismo refresh
+    /// token (en clientes pÃºblicos sÃ³lo vale una vez).
     generation: u64,
 }
 
@@ -16,11 +17,11 @@ type RefreshCallback = Box<dyn Fn(String, String) + Send + Sync>;
 
 pub struct TokenStore {
     session: Mutex<Session>,
-    /// Un solo refresco a la vez (sólo lo toman los hilos de fondo). La petición
+    /// Un solo refresco a la vez (sÃ³lo lo toman los hilos de fondo). La peticiÃ³n
     /// va sin el cerrojo de `session`: la interfaz lo toma para leer los tokens
-    /// y con la red mal se quedaría congelada lo que tardase.
+    /// y con la red mal se quedarÃ­a congelada lo que tardase.
     refreshing: Mutex<()>,
-    /// Avisa nada más rotar los tokens: en Twitch el refresh token anterior deja de valer.
+    /// Avisa nada mÃ¡s rotar los tokens: en Twitch el refresh token anterior deja de valer.
     on_refresh: Mutex<Option<RefreshCallback>>,
 }
 
@@ -37,13 +38,13 @@ impl TokenStore {
         *self.on_refresh.lock() = Some(Box::new(callback));
     }
 
-    /// (access, refresh) actuales, para guardarlos en la configuración.
+    /// (access, refresh) actuales, para guardarlos en la configuraciÃ³n.
     pub fn tokens(&self) -> (String, String) {
         let s = self.session.lock();
         (s.access.clone(), s.refresh.clone())
     }
 
-    /// Token actual y su generación.
+    /// Token actual y su generaciÃ³n.
     pub fn access_token(&self) -> (String, u64) {
         let s = self.session.lock();
         (s.access.clone(), s.generation)
@@ -91,7 +92,7 @@ mod tests {
         store.set_on_refresh(move |access, refresh| log.lock().push((access, refresh)));
         let (_, generation) = store.access_token();
         store.refresh(generation, |refresh| Ok((format!("a1-{refresh}"), Some("r1".into())))).unwrap();
-        // Otro hilo con la misma generación ya llega tarde: no se renueva otra vez.
+        // Otro hilo con la misma generaciÃ³n ya llega tarde: no se renueva otra vez.
         store.refresh(generation, |_| panic!("ya renovado")).unwrap();
         // Sin refresh token nuevo se conserva el anterior.
         store.refresh(generation + 1, |_| Ok(("a2".into(), None))).unwrap();

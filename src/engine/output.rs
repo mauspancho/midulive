@@ -1,6 +1,6 @@
-//! Multistream: un único flujo codificado se reparte a N destinos RTMP.
+﻿#[cfg(target_os = "macos")]\n//! Multistream: un Ãºnico flujo codificado se reparte a N destinos RTMP.
 //!
-//! Cada destino tiene su hilo y su cola acotada; un destino lento o caído
+//! Cada destino tiene su hilo y su cola acotada; un destino lento o caÃ­do
 //! descarta frames por su cuenta sin afectar al resto.
 
 use super::flv::{self, MediaPacket, PacketKind};
@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 pub(super) const QUEUE_CAPACITY: usize = 320;
-/// Paquetes de audio que pueden esperar además del vídeo (unos 85 s).
+/// Paquetes de audio que pueden esperar ademÃ¡s del vÃ­deo (unos 85 s).
 const AUDIO_BACKLOG_MAX: usize = 4096;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -34,19 +34,19 @@ pub struct DestStatus {
     delivery: Mutex<Delivery>,
     video_bytes_sent: AtomicU64,
     pub dropped_frames: AtomicU64,
-    /// Fotogramas de vídeo recibidos para este destino, enviados o descartados.
+    /// Fotogramas de vÃ­deo recibidos para este destino, enviados o descartados.
     pub total_frames: AtomicU64,
     pub kbps: AtomicU32,
 }
 
-/// Cabeceras de códec que esperan hueco en la cola. Cada una puede emitirse
-/// una sola vez, así que se reintentan antes que cualquier otro paquete.
+/// Cabeceras de cÃ³dec que esperan hueco en la cola. Cada una puede emitirse
+/// una sola vez, asÃ­ que se reintentan antes que cualquier otro paquete.
 #[derive(Default)]
 pub(super) struct PendingHeaders(VecDeque<MediaPacket>);
 
 impl PendingHeaders {
-    /// Envía las pendientes en orden. Al primer error para y lo devuelve: esa
-    /// cabecera y las siguientes esperan al próximo intento.
+    /// EnvÃ­a las pendientes en orden. Al primer error para y lo devuelve: esa
+    /// cabecera y las siguientes esperan al prÃ³ximo intento.
     pub(super) fn flush<E>(&mut self, mut send: impl FnMut(&MediaPacket) -> Result<(), E>) -> Result<(), E> {
         while let Some(header) = self.0.front() {
             send(header)?;
@@ -55,7 +55,7 @@ impl PendingHeaders {
         Ok(())
     }
 
-    /// Guarda `header` en lugar de la pendiente de su tipo y pista: sólo vale la última.
+    /// Guarda `header` en lugar de la pendiente de su tipo y pista: sÃ³lo vale la Ãºltima.
     pub(super) fn replace(&mut self, header: &MediaPacket) {
         self.0.retain(|h| h.kind != header.kind || h.track != header.track);
         self.0.push_back(header.clone());
@@ -76,7 +76,7 @@ impl Delivery {
     }
 
     fn enqueue(&mut self, tx: &Sender<Msg>, pkt: &MediaPacket) -> Result<(), TrySendError<Msg>> {
-        // Se reintentan antes de admitir el siguiente paquete, aunque sólo
+        // Se reintentan antes de admitir el siguiente paquete, aunque sÃ³lo
         // quede un hueco en la cola.
         self.pending_headers.flush(|header| tx.try_send(Msg::Packet(header.clone())))?;
         tx.try_send(Msg::Packet(pkt.clone()))
@@ -126,7 +126,7 @@ impl DestStatus {
 #[derive(Default, Clone)]
 pub struct Headers {
     pub metadata: Option<MediaPacket>,
-    /// Cabecera de secuencia de cada pista de vídeo, por número de pista.
+    /// Cabecera de secuencia de cada pista de vÃ­deo, por nÃºmero de pista.
     pub video: Vec<MediaPacket>,
     pub audio: Option<MediaPacket>,
 }
@@ -159,7 +159,7 @@ struct Output {
     rx: Receiver<Msg>,
     status: Arc<DestStatus>,
     stop: Arc<AtomicBool>,
-    /// Paquetes de vídeo que admite la cola (el audio no tiene límite: ver `push`).
+    /// Paquetes de vÃ­deo que admite la cola (el audio no tiene lÃ­mite: ver `push`).
     capacity: usize,
     /// Audio que recibe (ver `flv::audio_track`).
     audio_track: u8,
@@ -170,29 +170,29 @@ pub struct BroadcastOptions {
     /// Anuncia HEVC al conectar (`fourCcList`).
     pub hevc: bool,
     pub auto_reconnect: bool,
-    /// Reintentos antes de abandonar (`None`: mientras dure la emisión).
+    /// Reintentos antes de abandonar (`None`: mientras dure la emisiÃ³n).
     pub max_reconnect_attempts: Option<u32>,
-    /// Pistas de vídeo de la conexión (Enhanced RTMP multipista: varias).
+    /// Pistas de vÃ­deo de la conexiÃ³n (Enhanced RTMP multipista: varias).
     pub video_tracks: usize,
 }
 
 impl BroadcastOptions {
     /// Paquetes en cola por destino: los mismos segundos de margen con una
-    /// pista que con varias (cada calidad añade sus paquetes por segundo).
+    /// pista que con varias (cada calidad aÃ±ade sus paquetes por segundo).
     fn queue_capacity(&self) -> usize {
         QUEUE_CAPACITY * self.video_tracks.clamp(1, 8)
     }
 }
 
-/// Conserva también los hilos de destinos o grabaciones recién detenidos.
-/// Cada uno, con si hay que esperarlo hasta el final (una grabación cerrando
-/// su MP4) o sólo `NETWORK_CLOSE_WAIT` (un destino cerrando su conexión).
+/// Conserva tambiÃ©n los hilos de destinos o grabaciones reciÃ©n detenidos.
+/// Cada uno, con si hay que esperarlo hasta el final (una grabaciÃ³n cerrando
+/// su MP4) o sÃ³lo `NETWORK_CLOSE_WAIT` (un destino cerrando su conexiÃ³n).
 #[derive(Clone, Default)]
 pub struct OutputWorkers(Arc<Mutex<Vec<(std::thread::JoinHandle<()>, bool)>>>);
 
 /// Un destino detenido cierra en orden en unos 5 s como mucho (ver
-/// `RtmpClient::close`); uno que aún resolvía el servidor o conectaba puede
-/// tardar mucho más y no debe retener el cierre de la app.
+/// `RtmpClient::close`); uno que aÃºn resolvÃ­a el servidor o conectaba puede
+/// tardar mucho mÃ¡s y no debe retener el cierre de la app.
 const NETWORK_CLOSE_WAIT: Duration = if cfg!(test) { Duration::from_secs(2) } else { Duration::from_secs(6) };
 
 impl OutputWorkers {
@@ -211,7 +211,7 @@ impl OutputWorkers {
         workers.push((worker, must_finish));
     }
 
-    /// Se llama después de detener todas las salidas, sin cerrojos de la sesión.
+    /// Se llama despuÃ©s de detener todas las salidas, sin cerrojos de la sesiÃ³n.
     pub fn wait(&self) {
         self.wait_network(NETWORK_CLOSE_WAIT);
     }
@@ -225,12 +225,12 @@ impl OutputWorkers {
                     std::thread::sleep(Duration::from_millis(20));
                 }
                 if !worker.is_finished() {
-                    log::warn!("Un destino sigue cerrando su conexión; no se le espera más");
+                    log::warn!("Un destino sigue cerrando su conexiÃ³n; no se le espera mÃ¡s");
                     continue;
                 }
             }
             if worker.join().is_err() {
-                log::warn!("Un hilo de salida terminó inesperadamente");
+                log::warn!("Un hilo de salida terminÃ³ inesperadamente");
             }
         }
     }
@@ -260,7 +260,7 @@ impl Broadcaster {
         broadcaster
     }
 
-    /// Empieza a enviar a otro destino (también en pleno directo: arranca en
+    /// Empieza a enviar a otro destino (tambiÃ©n en pleno directo: arranca en
     /// el siguiente keyframe, como al reconectar).
     pub fn add(&mut self, dest: &Destination) {
         if self.outputs.iter().any(|o| o.status.id == dest.id) {
@@ -284,21 +284,21 @@ impl Broadcaster {
             headers: self.headers.clone(),
             request_keyframe: self.request_keyframe.clone(),
         };
-        // Un nombre con un byte nulo haría un pánico al crear el hilo.
+        // Un nombre con un byte nulo harÃ­a un pÃ¡nico al crear el hilo.
         let name = format!("midulive-rtmp-{}", dest.name).replace('\0', "");
         let spawned = std::thread::Builder::new()
             .name(name)
             .spawn(move || {
-                // El envío en directo no debe quedarse detrás de trabajo de fondo.
+                // El envÃ­o en directo no debe quedarse detrÃ¡s de trabajo de fondo.
                 platform::process::set_thread_qos(platform::process::ThreadQos::UserInitiated);
                 worker.run()
             });
         match spawned {
             Ok(handle) => self.workers.track_network(handle),
-            // Sin hilos libres (el sistema al límite): el destino figura como fallido.
+            // Sin hilos libres (el sistema al lÃ­mite): el destino figura como fallido.
             Err(e) => {
-                log::error!("[{}] no se pudo crear su hilo de envío: {e}", dest.name);
-                status.set(DestState::Failed(trf!("No se pudo iniciar el envío: {e}", "Could not start sending: {e}")));
+                log::error!("[{}] no se pudo crear su hilo de envÃ­o: {e}", dest.name);
+                status.set(DestState::Failed(trf!("No se pudo iniciar el envÃ­o: {e}", "Could not start sending: {e}")));
             }
         }
         self.outputs.push(Output { tx, rx, status, stop, capacity, audio_track: flv::audio_track(dest.platform.audio_rate()) });
@@ -320,7 +320,7 @@ impl Broadcaster {
         self.outputs.iter().map(|o| o.status.clone()).collect()
     }
 
-    /// Cada destino con lo llena que está su cola (0 = vacía, 1 = llena): si
+    /// Cada destino con lo llena que estÃ¡ su cola (0 = vacÃ­a, 1 = llena): si
     /// crece, la red no da abasto con el bitrate actual.
     pub(super) fn queue_samples(&self) -> Vec<QueueSample> {
         self.outputs.iter().filter_map(|out| {
@@ -334,7 +334,7 @@ impl Broadcaster {
         }).collect()
     }
 
-    /// La pista llegó después de que venciese la espera del intercalador.
+    /// La pista llegÃ³ despuÃ©s de que venciese la espera del intercalador.
     /// Sus deltas dependen de un frame que ya no tiene el receptor.
     pub(super) fn late_video(&self, track: u8) {
         for out in &self.outputs {
@@ -349,8 +349,8 @@ impl Broadcaster {
         }
     }
 
-    /// Añade las cabeceras que aún no tiene: las que llegaron mientras se
-    /// instalaba (VideoToolbox no repite la de un códec que no cambia).
+    /// AÃ±ade las cabeceras que aÃºn no tiene: las que llegaron mientras se
+    /// instalaba (VideoToolbox no repite la de un cÃ³dec que no cambia).
     pub fn adopt_headers(&self, headers: &Headers) {
         let missing: Vec<MediaPacket> = {
             let own = self.headers.lock();
@@ -381,7 +381,7 @@ impl Broadcaster {
             if delivery.state != DestState::Live {
                 continue;
             }
-            // Con varias pistas sólo cuenta la principal (son las mismas imágenes).
+            // Con varias pistas sÃ³lo cuenta la principal (son las mismas imÃ¡genes).
             if is_video_frame && pkt.track == 0 {
                 out.status.total_frames.fetch_add(1, Ordering::Relaxed);
             }
@@ -391,15 +391,15 @@ impl Broadcaster {
                 }
                 continue;
             }
-            // El límite es sólo para el vídeo: en un atasco se
+            // El lÃ­mite es sÃ³lo para el vÃ­deo: en un atasco se
             // congela la imagen, pero el audio sigue entrando y llega entero
-            // cuando la red se recupera (un corte de sonido se nota más). Está
-            // acotado: un envío atascado se corta a los 15 s y, al reconectar,
-            // la cola se vacía.
+            // cuando la red se recupera (un corte de sonido se nota mÃ¡s). EstÃ¡
+            // acotado: un envÃ­o atascado se corta a los 15 s y, al reconectar,
+            // la cola se vacÃ­a.
             let (cap, len) = (out.capacity, out.tx.len());
             let delta_full = !pkt.keyframe && cap > VIDEO_DROP_HEADROOM * 2 && len >= cap - VIDEO_DROP_HEADROOM;
-            // Cota de seguridad: un enlace más lento que el propio audio, sin llegar
-            // a atascarse, lo acumularía durante horas.
+            // Cota de seguridad: un enlace mÃ¡s lento que el propio audio, sin llegar
+            // a atascarse, lo acumularÃ­a durante horas.
             let audio_full = pkt.kind == PacketKind::Audio && len >= cap + AUDIO_BACKLOG_MAX;
             if audio_full {
                 delivery.overflows += 1;
@@ -427,7 +427,7 @@ impl Broadcaster {
                     if is_video_frame && pkt.track == 0 {
                         out.status.dropped_frames.fetch_add(1, Ordering::Relaxed);
                     }
-                    // Sólo los fotogramas de la pista afectada dependen del vídeo perdido.
+                    // SÃ³lo los fotogramas de la pista afectada dependen del vÃ­deo perdido.
                     if pkt.kind == PacketKind::Video {
                         delivery.recovery.entry(pkt.track).or_insert(None);
                     }
@@ -444,7 +444,7 @@ impl Broadcaster {
             let mut delivery = out.status.delivery.lock();
             if delivery.state != DestState::Live { continue; }
             // El productor usa el mismo cerrojo. Incluso con la cola llena, el
-            // siguiente paquete que entre irá detrás de la orden de resincronización.
+            // siguiente paquete que entre irÃ¡ detrÃ¡s de la orden de resincronizaciÃ³n.
             while out.rx.try_recv().is_ok() {}
             delivery.recovery.clear();
             delivery.pending_headers = PendingHeaders(headers.video.iter().chain(&headers.audio).cloned().collect());
@@ -490,8 +490,8 @@ enum Exit {
     Error(String),
 }
 
-/// Cada publicación RTMP tiene su origen. El audio y todas las calidades
-/// conservan la distancia original entre muestras, incluso después de un hueco.
+/// Cada publicaciÃ³n RTMP tiene su origen. El audio y todas las calidades
+/// conservan la distancia original entre muestras, incluso despuÃ©s de un hueco.
 struct PublicationClock {
     base_ms: Option<u32>,
     segment_start: Option<u32>,
@@ -515,9 +515,9 @@ impl PublicationClock {
         self.audio_started = false;
     }
 
-    /// El primer keyframe solicitado puede pertenecer a un tick de vídeo que ya
-    /// estaba en vuelo al pulsar el botón. Repite la petición una vez que la
-    /// pista entregue vídeo posterior al corte, sin esperar al siguiente GOP.
+    /// El primer keyframe solicitado puede pertenecer a un tick de vÃ­deo que ya
+    /// estaba en vuelo al pulsar el botÃ³n. Repite la peticiÃ³n una vez que la
+    /// pista entregue vÃ­deo posterior al corte, sin esperar al siguiente GOP.
     fn needs_new_keyframe(&mut self, pkt: &MediaPacket) -> bool {
         let i = pkt.track as usize;
         pkt.kind == PacketKind::Video && !self.video_started[i]
@@ -550,7 +550,7 @@ impl PublicationClock {
             }
             *started = true;
         }
-        // Sólo empezar otra conexión RTMP vuelve a poner el reloj a cero.
+        // SÃ³lo empezar otra conexiÃ³n RTMP vuelve a poner el reloj a cero.
         let base = *self.base_ms.get_or_insert(pkt.ts_ms);
         let rel = pkt.ts_ms.wrapping_sub(base);
         if (rel.wrapping_sub(self.last_media_ms) as i32) > 0 {
@@ -580,7 +580,7 @@ impl Worker {
                 // `{:#}` incluye la causa (p. ej. clave incorrecta, DNS, TLS).
                 Err(error) => format!("{error:#}"),
             };
-            // Una caída larga reintenta cada 10 s: el registro no anota todos.
+            // Una caÃ­da larga reintenta cada 10 s: el registro no anota todos.
             if attempt < 12 || attempt.is_multiple_of(30) {
                 log::warn!("[{}] {error} (intento {})", self.status.name, attempt + 1);
             }
@@ -601,7 +601,7 @@ impl Worker {
         let give_up = !self.auto_reconnect || self.max_attempts.is_some_and(|max| *attempt > max);
         if give_up {
             self.status.set(DestState::Failed(error));
-            // push() ya no encola. Libera los paquetes de la conexión anterior
+            // push() ya no encola. Libera los paquetes de la conexiÃ³n anterior
             // aunque la salida siga figurando en el panel hasta el fin del directo.
             while self.rx.try_recv().is_ok() {}
             return false;
@@ -629,7 +629,7 @@ impl Worker {
             client.close();
             return Exit::Stopped;
         }
-        // Al reconectar pueden quedar paquetes de la publicación anterior.
+        // Al reconectar pueden quedar paquetes de la publicaciÃ³n anterior.
         while let Ok(msg) = self.rx.try_recv() {
             if matches!(msg, Msg::Stop) {
                 client.close();
@@ -637,8 +637,8 @@ impl Worker {
             }
         }
         let headers = {
-            // Al abrir la cola, una cabecera nueva ya estará en esta copia o
-            // llegará por la cola. El envío de red queda fuera del cerrojo.
+            // Al abrir la cola, una cabecera nueva ya estarÃ¡ en esta copia o
+            // llegarÃ¡ por la cola. El envÃ­o de red queda fuera del cerrojo.
             let headers = self.headers.lock();
             self.status.set(DestState::Live);
             headers.clone()
@@ -669,7 +669,7 @@ impl Worker {
             }
             match self.rx.recv_timeout(Duration::from_millis(250)) {
                 Ok(first) => {
-                    // Sólo se agrupan paquetes ya disponibles: el primero nunca espera al siguiente.
+                    // SÃ³lo se agrupan paquetes ya disponibles: el primero nunca espera al siguiente.
                     let mut video_bytes = 0u64;
                     for msg in std::iter::once(first).chain(self.rx.try_iter()).take(16) {
                         let mut pkt = match msg {
@@ -734,8 +734,8 @@ impl Worker {
 }
 
 /// Backoff del reintento `attempt` (desde 1): 1, 2, 4, 8 y luego cada 10 s.
-/// Un directo caído pierde espectadores a cada segundo: en cuanto vuelve el
-/// servidor (o la red) se reconecta como mucho 10 s después. En los tests, ms.
+/// Un directo caÃ­do pierde espectadores a cada segundo: en cuanto vuelve el
+/// servidor (o la red) se reconecta como mucho 10 s despuÃ©s. En los tests, ms.
 fn retry_delay(attempt: u32) -> Duration {
     let units = (1u64 << attempt.saturating_sub(1).min(4)).min(10);
     if cfg!(test) { Duration::from_millis(units) } else { Duration::from_secs(units) }
@@ -748,7 +748,7 @@ fn friendly_io_error(e: &std::io::Error) -> String {
             tr("Tiempo de espera agotado al enviar (red saturada)", "Timed out while sending (network congested)").into()
         }
         BrokenPipe | ConnectionReset | ConnectionAborted => {
-            tr("El servidor cerró la conexión", "The server closed the connection").into()
+            tr("El servidor cerrÃ³ la conexiÃ³n", "The server closed the connection").into()
         }
         _ => e.to_string(),
     }
@@ -788,7 +788,7 @@ mod tests {
         assert_eq!(times, (0..32).map(|frame| frame * 17).collect::<Vec<_>>());
     }
 
-    /// Instagram recibe el audio a 44,1 kHz, con sus cabeceras; los demás, a 48.
+    /// Instagram recibe el audio a 44,1 kHz, con sus cabeceras; los demÃ¡s, a 48.
     #[test]
     fn each_destination_gets_audio_at_its_rate() {
         for (platform, rate, asc, frame) in
@@ -809,7 +809,7 @@ mod tests {
                 headers, Arc::new(move |_, _| { ready.try_send(()).ok(); }),
             );
             live.recv_timeout(timeout).unwrap();
-            // La cabecera AAC llega con la emisión ya en marcha.
+            // La cabecera AAC llega con la emisiÃ³n ya en marcha.
             broadcaster.push(&flv::audio_sequence_header());
             broadcaster.push(&flv::video_frame(&[1], true, 0, 0, false));
             broadcaster.push(&flv::audio_frame_track(&[48], 10, flv::audio_track(48_000)));
@@ -828,7 +828,7 @@ mod tests {
 
     #[test]
     fn closing_does_not_wait_for_a_destination_stuck_connecting() {
-        // Acepta la conexión pero nunca responde al handshake (10 s de plazo).
+        // Acepta la conexiÃ³n pero nunca responde al handshake (10 s de plazo).
         let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let port = listener.local_addr().unwrap().port();
         let (ready, connected) = std::sync::mpsc::channel();
@@ -943,7 +943,7 @@ mod tests {
         assert_eq!(status.total_frames.load(Ordering::Relaxed), 4);
         assert_eq!(status.dropped_frames.load(Ordering::Relaxed), 2);
 
-        // Descartar audio o vídeo secundario no rompe la pista principal.
+        // Descartar audio o vÃ­deo secundario no rompe la pista principal.
         broadcaster.push(&frame);
         broadcaster.push(&MediaPacket { kind: PacketKind::Audio, ..delta.clone() });
         rx.try_recv().unwrap();
@@ -973,7 +973,7 @@ mod tests {
         let (tx, rx) = unbounded();
         broadcaster.outputs[0] = Output { tx, rx: rx.clone(), status: status.clone(), stop: Arc::new(AtomicBool::new(false)), capacity: 64, audio_track: 0 };
         status.set(DestState::Live);
-        // Nadie lee (red atascada): el vídeo para al llenarse su parte de la cola.
+        // Nadie lee (red atascada): el vÃ­deo para al llenarse su parte de la cola.
         broadcaster.push(&video_frame(&[], true, 0, 0, false));
         for i in 1..200 {
             broadcaster.push(&video_frame(&[], false, i * 33, 0, false));
@@ -984,7 +984,7 @@ mod tests {
             broadcaster.push(&audio_frame(&[], i * 21));
         }
         assert_eq!(rx.len(), video_queued + 500, "todo el audio en cola");
-        // Ni siquiera un keyframe entra con la cola por encima de su límite de vídeo.
+        // Ni siquiera un keyframe entra con la cola por encima de su lÃ­mite de vÃ­deo.
         broadcaster.push(&video_frame(&[], true, 9000, 0, false));
         assert_eq!(rx.len(), video_queued + 500);
         assert!(status.delivery.lock().recovery.contains_key(&0));

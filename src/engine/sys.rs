@@ -1,10 +1,10 @@
-//! Utilidades comunes sobre CoreFoundation / CoreVideo.
+﻿#[cfg(target_os = "macos")]\n//! Utilidades comunes sobre CoreFoundation / CoreVideo.
 
 pub use platform::cf::{as_cfdict, dict, set_bool};
 pub use platform::cv::{BufferPool, ColorMatrix, PixelBuffer};
 
-/// Rejilla común de presentación. Calcula cada límite desde el origen para que
-/// 60 fotogramas duren exactamente un segundo, también tras horas de emisión.
+/// Rejilla comÃºn de presentaciÃ³n. Calcula cada lÃ­mite desde el origen para que
+/// 60 fotogramas duren exactamente un segundo, tambiÃ©n tras horas de emisiÃ³n.
 pub fn video_ticks(at: std::time::Instant, fps: u32) -> (u64, std::time::Instant, std::time::Instant) {
     use std::sync::OnceLock;
     use std::time::{Duration, Instant};
@@ -16,8 +16,8 @@ pub fn video_ticks(at: std::time::Instant, fps: u32) -> (u64, std::time::Instant
     (index as u64, boundary(index), boundary(index + 1))
 }
 
-/// Espera `total` en pasos de 100 ms para atender pronto una cancelación.
-/// `false` si se canceló antes de acabar.
+/// Espera `total` en pasos de 100 ms para atender pronto una cancelaciÃ³n.
+/// `false` si se cancelÃ³ antes de acabar.
 pub fn sleep_unless(cancelled: &std::sync::atomic::AtomicBool, total: std::time::Duration) -> bool {
     use std::sync::atomic::Ordering;
     use std::time::{Duration, Instant};
@@ -31,7 +31,7 @@ pub fn sleep_unless(cancelled: &std::sync::atomic::AtomicBool, total: std::time:
     true
 }
 
-/// Tiempo monotónico en nanosegundos.
+/// Tiempo monotÃ³nico en nanosegundos.
 pub fn now_ns() -> u64 {
     use std::sync::OnceLock;
     use std::time::Instant;
@@ -39,8 +39,8 @@ pub fn now_ns() -> u64 {
     START.get_or_init(Instant::now).elapsed().as_nanos() as u64
 }
 
-/// ¿La imagen es negra (o casi)? Muestrea una rejilla de 48×27 puntos del plano
-/// de luma (NV12) o de los colores (BGRA): barato, sólo para avisos.
+/// Â¿La imagen es negra (o casi)? Muestrea una rejilla de 48Ã—27 puntos del plano
+/// de luma (NV12) o de los colores (BGRA): barato, sÃ³lo para avisos.
 pub fn is_black(frame: &PixelBuffer) -> bool {
     use objc2_core_video::kCVPixelFormatType_32BGRA;
     let (w, h) = (frame.width(), frame.height());
@@ -65,7 +65,7 @@ pub fn is_black(frame: &PixelBuffer) -> bool {
                 plane.data.get(at..at + 3).map(|px| px[0].max(px[1]).max(px[2]))
             };
             let Some(value) = value else { return false };
-            // Negro en rango vídeo es 16; se deja margen para el ruido.
+            // Negro en rango vÃ­deo es 16; se deja margen para el ruido.
             if value > 30 {
                 return false;
             }

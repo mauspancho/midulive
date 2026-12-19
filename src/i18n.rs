@@ -1,12 +1,13 @@
-//! Idioma de la interfaz: español o inglés.
+﻿//! Idioma de la interfaz: espaÃ±ol o inglÃ©s.
 //!
-//! Cada texto visible lleva sus dos versiones junto al código que lo usa:
+//! Cada texto visible lleva sus dos versiones junto al cÃ³digo que lo usa:
 //! `tr("Escenas", "Scenes")` para textos fijos y
-//! `trf!("{n} espectadores", "{n} viewers")` para textos con formato. Así no
-//! puede faltar una traducción y el compilador comprueba los dos formatos.
+//! `trf!("{n} espectadores", "{n} viewers")` para textos con formato. AsÃ­ no
+//! puede faltar una traducciÃ³n y el compilador comprueba los dos formatos.
 //!
 //! El idioma es global: al cambiarlo en Ajustes se repintan las ventanas y
 //! todos los textos salen ya en el nuevo. Los registros (log) no se traducen.
+#[cfg(target_os = "macos")]
 
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,8 +15,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// Idioma elegido en Ajustes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Language {
-    /// El del sistema: español si es el primero de los preferidos entre español
-    /// e inglés; si no hay ninguno de los dos, inglés.
+    /// El del sistema: espaÃ±ol si es el primero de los preferidos entre espaÃ±ol
+    /// e inglÃ©s; si no hay ninguno de los dos, inglÃ©s.
     #[default]
     System,
     Spanish,
@@ -29,14 +30,14 @@ impl Language {
     pub fn label(self) -> &'static str {
         match self {
             Language::System => tr("Idioma del sistema", "System language"),
-            Language::Spanish => "Español",
+            Language::Spanish => "EspaÃ±ol",
             Language::English => "English",
         }
     }
 }
 
-/// `true` mientras la interfaz va en inglés. Empieza en español, el idioma de
-/// los tests: sólo la app, al arrancar o desde Ajustes, lo cambia.
+/// `true` mientras la interfaz va en inglÃ©s. Empieza en espaÃ±ol, el idioma de
+/// los tests: sÃ³lo la app, al arrancar o desde Ajustes, lo cambia.
 static ENGLISH: AtomicBool = AtomicBool::new(false);
 
 /// Aplica el idioma elegido (resolviendo el del sistema).
@@ -75,8 +76,8 @@ macro_rules! trf {
     };
 }
 
-/// Primer idioma preferido del sistema entre español e inglés. Si no hay
-/// ninguno de los dos, inglés.
+/// Primer idioma preferido del sistema entre espaÃ±ol e inglÃ©s. Si no hay
+/// ninguno de los dos, inglÃ©s.
 fn system_prefers_english() -> bool {
     objc2::rc::autoreleasepool(|_| {
         let languages = objc2_foundation::NSLocale::preferredLanguages();
@@ -105,8 +106,8 @@ mod tests {
     fn first_preferred_of_spanish_or_english_wins() {
         assert!(!prefers_english(["es-ES", "en-US"]));
         assert!(prefers_english(["en-GB", "es-ES"]));
-        assert!(!prefers_english(["ca-ES", "es-419"]), "el catalán no cuenta; luego, español");
-        assert!(prefers_english(["fr-FR", "de-DE"]), "sin español ni inglés, inglés");
+        assert!(!prefers_english(["ca-ES", "es-419"]), "el catalÃ¡n no cuenta; luego, espaÃ±ol");
+        assert!(prefers_english(["fr-FR", "de-DE"]), "sin espaÃ±ol ni inglÃ©s, inglÃ©s");
         assert!(prefers_english(std::iter::empty()));
     }
 

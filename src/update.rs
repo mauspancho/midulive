@@ -1,13 +1,14 @@
-//! Actualizaciones de la app: busca la última versión publicada en GitHub, la
-//! descarga, comprueba que es nuestra y la pone en el sitio de la que está
+﻿//! Actualizaciones de la app: busca la Ãºltima versiÃ³n publicada en GitHub, la
+//! descarga, comprueba que es nuestra y la pone en el sitio de la que estÃ¡
 //! abierta.
 //!
 //! La seguridad no depende de GitHub ni de la red: antes de instalar nada se
-//! exige que la app descargada esté firmada con el Developer ID del equipo que
+//! exige que la app descargada estÃ© firmada con el Developer ID del equipo que
 //! publica Midulive y notarizada por Apple (lo mismo que comprueba Gatekeeper al
-//! abrir una app descargada). El SHA-256 de la release sólo detecta descargas
-//! corruptas. Como la versión nueva va firmada con la misma identidad, macOS
-//! conserva los permisos de pantalla, cámara, micro y Accesibilidad.
+//! abrir una app descargada). El SHA-256 de la release sÃ³lo detecta descargas
+//! corruptas. Como la versiÃ³n nueva va firmada con la misma identidad, macOS
+//! conserva los permisos de pantalla, cÃ¡mara, micro y Accesibilidad.
+#[cfg(target_os = "macos")]
 
 use crate::i18n::tr;
 use crate::twitch::http;
@@ -19,13 +20,13 @@ use std::time::Duration;
 /// Repositorio de GitHub del que salen las versiones.
 pub const REPO: &str = "midudev/midulive";
 const BUNDLE_ID: &str = "dev.midu.midulive";
-/// Equipo del certificado «Developer ID Application» que firma las versiones.
+/// Equipo del certificado Â«Developer ID ApplicationÂ» que firma las versiones.
 const TEAM_ID: &str = "P4DNBM9D8V";
 const APP_NAME: &str = "Midulive.app";
-/// La app comprimida ocupa unos 10 MB: el límite sólo evita llenar la memoria.
+/// La app comprimida ocupa unos 10 MB: el lÃ­mite sÃ³lo evita llenar la memoria.
 const MAX_DOWNLOAD: usize = 256 * 1024 * 1024;
 
-/// Versión `X.Y.Z`, con un sufijo opcional (`-beta.1`) que va antes de la final.
+/// VersiÃ³n `X.Y.Z`, con un sufijo opcional (`-beta.1`) que va antes de la final.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Version {
     numbers: [u64; 3],
@@ -45,13 +46,13 @@ impl Version {
     }
 
     pub fn current() -> Self {
-        Self::parse(env!("CARGO_PKG_VERSION")).expect("versión de Cargo.toml")
+        Self::parse(env!("CARGO_PKG_VERSION")).expect("versiÃ³n de Cargo.toml")
     }
 }
 
 impl Ord for Version {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        // Con los mismos números, la versión final va después de sus betas.
+        // Con los mismos nÃºmeros, la versiÃ³n final va despuÃ©s de sus betas.
         self.numbers.cmp(&other.numbers).then_with(|| match (&self.pre, &other.pre) {
             (None, None) => std::cmp::Ordering::Equal,
             (None, Some(_)) => std::cmp::Ordering::Greater,
@@ -78,24 +79,24 @@ impl std::fmt::Display for Version {
     }
 }
 
-/// Una versión publicada.
+/// Una versiÃ³n publicada.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Release {
     pub version: Version,
     /// Notas de la release, en Markdown.
     pub notes: String,
-    /// Página de la release en GitHub.
+    /// PÃ¡gina de la release en GitHub.
     pub page: String,
     zip_url: String,
     sha256_url: String,
 }
 
 impl Release {
-    /// Una versión de ejemplo para las pruebas de la interfaz.
+    /// Una versiÃ³n de ejemplo para las pruebas de la interfaz.
     #[cfg(test)]
     pub fn sample(version: &str, notes: &str) -> Self {
         Self {
-            version: Version::parse(version).expect("versión"),
+            version: Version::parse(version).expect("versiÃ³n"),
             notes: notes.into(),
             page: format!("https://github.com/{REPO}/releases/tag/v{version}"),
             zip_url: String::new(),
@@ -126,26 +127,26 @@ struct GitHubAsset {
     browser_download_url: String,
 }
 
-/// La última versión publicada, si es más nueva que `current`.
+/// La Ãºltima versiÃ³n publicada, si es mÃ¡s nueva que `current`.
 pub fn check(current: &Version) -> Result<Option<Release>> {
     let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
     let resp = http::request("GET", &url, &[("X-GitHub-Api-Version", "2022-11-28")], http::Body::None)
-        .context(tr("No se pudo consultar la última versión", "Could not look up the latest version"))?;
+        .context(tr("No se pudo consultar la Ãºltima versiÃ³n", "Could not look up the latest version"))?;
     if !resp.ok() {
-        bail!("{}", trf!("GitHub respondió {}: {}", "GitHub answered {}: {}", resp.status, resp.error_message()));
+        bail!("{}", trf!("GitHub respondiÃ³ {}: {}", "GitHub answered {}: {}", resp.status, resp.error_message()));
     }
     newer_release(resp.json()?, current)
 }
 
 fn newer_release(release: GitHubRelease, current: &Version) -> Result<Option<Release>> {
     let version = Version::parse(&release.tag_name)
-        .ok_or_else(|| anyhow!(trf!("Versión no válida: {}", "Invalid version: {}", release.tag_name)))?;
+        .ok_or_else(|| anyhow!(trf!("VersiÃ³n no vÃ¡lida: {}", "Invalid version: {}", release.tag_name)))?;
     if release.draft || release.prerelease || version <= *current {
         return Ok(None);
     }
     let zip_name = format!("Midulive-{version}-macos-arm64.zip");
     let asset = |name: &str| release.assets.iter().find(|a| a.name == name).map(|a| a.browser_download_url.clone());
-    let missing = || anyhow!(trf!("La versión {version} no trae {zip_name}", "Version {version} has no {zip_name}"));
+    let missing = || anyhow!(trf!("La versiÃ³n {version} no trae {zip_name}", "Version {version} has no {zip_name}"));
     Ok(Some(Release {
         zip_url: asset(&zip_name).ok_or_else(missing)?,
         sha256_url: asset(&format!("{zip_name}.sha256")).ok_or_else(missing)?,
@@ -155,26 +156,26 @@ fn newer_release(release: GitHubRelease, current: &Version) -> Result<Option<Rel
     }))
 }
 
-/// Lo que trae una versión, según las notas de su release.
+/// Lo que trae una versiÃ³n, segÃºn las notas de su release.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Changes {
     pub version: Version,
-    /// Página de la release en GitHub.
+    /// PÃ¡gina de la release en GitHub.
     pub page: String,
-    /// Día de publicación (`AAAA-MM-DD`).
+    /// DÃ­a de publicaciÃ³n (`AAAA-MM-DD`).
     pub date: Option<String>,
-    /// Apartados de las notas (`New`, `Fixes`…) con sus puntos.
+    /// Apartados de las notas (`New`, `Fixes`â€¦) con sus puntos.
     pub sections: Vec<(String, Vec<String>)>,
 }
 
-/// Las versiones publicadas después de `from` y hasta `to` (incluida), de la
-/// más nueva a la más antigua.
+/// Las versiones publicadas despuÃ©s de `from` y hasta `to` (incluida), de la
+/// mÃ¡s nueva a la mÃ¡s antigua.
 pub fn changes_between(from: &Version, to: &Version) -> Result<Vec<Changes>> {
     let url = format!("https://api.github.com/repos/{REPO}/releases?per_page=100");
     let resp = http::request("GET", &url, &[("X-GitHub-Api-Version", "2022-11-28")], http::Body::None)
         .context(tr("No se pudieron leer las novedades", "Could not read what's new"))?;
     if !resp.ok() {
-        bail!("{}", trf!("GitHub respondió {}: {}", "GitHub answered {}: {}", resp.status, resp.error_message()));
+        bail!("{}", trf!("GitHub respondiÃ³ {}: {}", "GitHub answered {}: {}", resp.status, resp.error_message()));
     }
     Ok(select_changes(resp.json()?, from, to))
 }
@@ -197,8 +198,8 @@ fn select_changes(releases: Vec<GitHubRelease>, from: &Version, to: &Version) ->
     changes
 }
 
-/// Los puntos de las notas de una release, por apartado (`## New`, `## Fixes`…).
-/// El de instalación no cuenta: no es una novedad.
+/// Los puntos de las notas de una release, por apartado (`## New`, `## Fixes`â€¦).
+/// El de instalaciÃ³n no cuenta: no es una novedad.
 pub fn note_sections(notes: &str) -> Vec<(String, Vec<String>)> {
     let mut sections: Vec<(String, Vec<String>)> = Vec::new();
     let mut title = String::new();
@@ -219,7 +220,7 @@ pub fn note_sections(notes: &str) -> Vec<(String, Vec<String>)> {
     sections
 }
 
-/// La app que está abierta (`…/Midulive.app`), o `None` si no se ejecuta desde un
+/// La app que estÃ¡ abierta (`â€¦/Midulive.app`), o `None` si no se ejecuta desde un
 /// bundle (`cargo run`).
 pub fn running_app() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
@@ -227,14 +228,14 @@ pub fn running_app() -> Option<PathBuf> {
     (app.extension()? == "app").then(|| app.to_path_buf())
 }
 
-/// Por qué no se puede instalar encima de `app`; `None` si se puede. En esos
-/// casos sólo queda descargarla a mano desde la página de la release.
+/// Por quÃ© no se puede instalar encima de `app`; `None` si se puede. En esos
+/// casos sÃ³lo queda descargarla a mano desde la pÃ¡gina de la release.
 pub fn install_blocker(app: Option<&Path>) -> Option<&'static str> {
     let Some(app) = app else {
-        return Some(tr("Midulive no se está ejecutando desde su app.", "Midulive isn't running from its app."));
+        return Some(tr("Midulive no se estÃ¡ ejecutando desde su app.", "Midulive isn't running from its app."));
     };
     // macOS abre las apps que no se han movido de la carpeta de la descarga
-    // desde una copia temporal de sólo lectura.
+    // desde una copia temporal de sÃ³lo lectura.
     if app.components().any(|c| c.as_os_str() == "AppTranslocation") {
         return Some(tr(
             "Mueve Midulive a la carpeta Aplicaciones para poder actualizarla desde la app.",
@@ -251,7 +252,7 @@ pub fn install_blocker(app: Option<&Path>) -> Option<&'static str> {
     None
 }
 
-/// Carpeta donde se prepara la versión nueva: tiene que estar en el mismo
+/// Carpeta donde se prepara la versiÃ³n nueva: tiene que estar en el mismo
 /// volumen que la app para poder intercambiarlas de una vez.
 fn staging_dir(app: &Path) -> PathBuf {
     use std::os::unix::fs::MetadataExt;
@@ -266,7 +267,7 @@ fn staging_dir(app: &Path) -> PathBuf {
     parent.join(".Midulive-update")
 }
 
-/// Descarga `release`, comprueba que es íntegra, nuestra y notarizada, y la deja
+/// Descarga `release`, comprueba que es Ã­ntegra, nuestra y notarizada, y la deja
 /// lista junto a `app` para [`install`]. `progress(recibido, total)` informa de
 /// la descarga.
 pub fn prepare(release: &Release, app: &Path, progress: &mut dyn FnMut(usize, Option<usize>)) -> Result<PathBuf> {
@@ -287,13 +288,13 @@ pub fn prepare(release: &Release, app: &Path, progress: &mut dyn FnMut(usize, Op
     std::fs::write(&zip_path, &zip)?;
     let unzipped = stage.join("app");
     run(Command::new("/usr/bin/ditto").args(["-x", "-k"]).arg(&zip_path).arg(&unzipped))
-        .context(tr("No se pudo descomprimir la versión nueva", "Could not unzip the new version"))?;
+        .context(tr("No se pudo descomprimir la versiÃ³n nueva", "Could not unzip the new version"))?;
     let _ = std::fs::remove_file(&zip_path);
     let entries: Vec<_> = std::fs::read_dir(&unzipped)?.filter_map(|e| e.ok()).map(|e| e.file_name()).collect();
     ensure!(
         entries == [APP_NAME],
         "{}",
-        tr("El zip no contiene sólo Midulive.app", "The zip doesn't contain only Midulive.app")
+        tr("El zip no contiene sÃ³lo Midulive.app", "The zip doesn't contain only Midulive.app")
     );
     let new_app = unzipped.join(APP_NAME);
     verify(&new_app, &release.version)?;
@@ -308,7 +309,7 @@ fn verify(app: &Path, version: &Version) -> Result<()> {
     ensure!(
         Version::parse(&found).as_ref() == Some(version),
         "{}",
-        trf!("La app descargada es la versión {}, no la {version}", "The downloaded app is version {}, not {version}", found.trim())
+        trf!("La app descargada es la versiÃ³n {}, no la {version}", "The downloaded app is version {}, not {version}", found.trim())
     );
     let requirement = format!(
         "=anchor apple generic and identifier \"{BUNDLE_ID}\" \
@@ -317,22 +318,22 @@ fn verify(app: &Path, version: &Version) -> Result<()> {
          and certificate leaf[subject.OU] = \"{TEAM_ID}\""
     );
     run(Command::new("/usr/bin/codesign").args(["--verify", "--deep", "--strict", "-R", &requirement]).arg(app))
-        .context(tr("La app descargada no está firmada por Midulive", "The downloaded app isn't signed by Midulive"))?;
+        .context(tr("La app descargada no estÃ¡ firmada por Midulive", "The downloaded app isn't signed by Midulive"))?;
     run(Command::new("/usr/sbin/spctl").args(["--assess", "--type", "execute"]).arg(app))
         .context(tr("Apple no ha notarizado la app descargada", "Apple hasn't notarized the downloaded app"))?;
     Ok(())
 }
 
-/// Argumento con el que la app se lanza a sí misma para terminar de instalar.
+/// Argumento con el que la app se lanza a sÃ­ misma para terminar de instalar.
 pub const FINISH_FLAG: &str = "--finish-update";
-/// Tiempo máximo que se espera a que se cierre la app para instalar.
+/// Tiempo mÃ¡ximo que se espera a que se cierre la app para instalar.
 const WAIT_FOR_EXIT: Duration = Duration::from_secs(120);
 
-/// Deja programada la instalación de `new_app` (de [`prepare`]): en cuanto se
+/// Deja programada la instalaciÃ³n de `new_app` (de [`prepare`]): en cuanto se
 /// cierre este proceso, otro ([`finish`]) la pone en el sitio de `app` y la abre.
 ///
-/// No se cambia la app mientras está abierta: macOS compara su firma con lo que
-/// hay en disco y, si ya no coinciden, le quita los permisos (pantalla, cámara,
+/// No se cambia la app mientras estÃ¡ abierta: macOS compara su firma con lo que
+/// hay en disco y, si ya no coinciden, le quita los permisos (pantalla, cÃ¡mara,
 /// micro) sin preguntar.
 pub fn install_when_closed(new_app: &Path, app: &Path) -> Result<()> {
     use std::os::unix::process::CommandExt;
@@ -348,7 +349,7 @@ pub fn install_when_closed(new_app: &Path, app: &Path) -> Result<()> {
         // Su propio grupo: no le llega lo que se mande al de la app.
         .process_group(0)
         .spawn()
-        .context(tr("No se pudo programar la instalación", "Could not schedule the installation"))?;
+        .context(tr("No se pudo programar la instalaciÃ³n", "Could not schedule the installation"))?;
     Ok(())
 }
 
@@ -360,20 +361,20 @@ pub fn finish(args: &[String]) -> i32 {
     let (Some(pid), Some(new_app), Some(app)) =
         (args.get(at + 1).and_then(|p| p.parse::<u32>().ok()), args.get(at + 2), args.get(at + 3))
     else {
-        log::error!("{FINISH_FLAG}: argumentos no válidos: {args:?}");
+        log::error!("{FINISH_FLAG}: argumentos no vÃ¡lidos: {args:?}");
         return 2;
     };
     let (new_app, app) = (Path::new(new_app), Path::new(app));
-    // Sólo se trabaja dentro de la carpeta de actualizaciones de esa app.
+    // SÃ³lo se trabaja dentro de la carpeta de actualizaciones de esa app.
     let stage = staging_dir(app);
     if !new_app.starts_with(&stage) || new_app.file_name() != Some(APP_NAME.as_ref()) {
-        log::error!("{FINISH_FLAG}: {} no está en {}", new_app.display(), stage.display());
+        log::error!("{FINISH_FLAG}: {} no estÃ¡ en {}", new_app.display(), stage.display());
         return 2;
     }
     let deadline = std::time::Instant::now() + WAIT_FOR_EXIT;
     while ::platform::process::is_alive(pid) {
         if std::time::Instant::now() > deadline {
-            log::warn!("Midulive no se ha cerrado: la actualización se descarta");
+            log::warn!("Midulive no se ha cerrado: la actualizaciÃ³n se descarta");
             clean(&stage);
             return 1;
         }
@@ -381,8 +382,8 @@ pub fn finish(args: &[String]) -> i32 {
     }
     match ::platform::fs::swap(new_app, app) {
         Ok(()) => {
-            log::info!("Versión nueva instalada en {}", app.display());
-            // Que Finder y el Dock vean la versión nueva aunque la carpeta conserve su fecha.
+            log::info!("VersiÃ³n nueva instalada en {}", app.display());
+            // Que Finder y el Dock vean la versiÃ³n nueva aunque la carpeta conserve su fecha.
             let _ = Command::new("/usr/bin/touch").arg(app).status();
         }
         Err(error) => {
@@ -392,7 +393,7 @@ pub fn finish(args: &[String]) -> i32 {
             }
         }
     }
-    // Tras el intercambio, en la carpeta de la actualización queda la versión anterior.
+    // Tras el intercambio, en la carpeta de la actualizaciÃ³n queda la versiÃ³n anterior.
     clean(&stage);
     // La app se vuelve a abrir con el mismo perfil y la misma carpeta de registro.
     let mut open = Command::new("/usr/bin/open");
@@ -416,7 +417,7 @@ fn failure_marker() -> Option<PathBuf> {
     Some(dirs::cache_dir()?.join("Midulive/update-failed.txt"))
 }
 
-/// Por qué falló la última instalación, si falló (sólo se cuenta una vez).
+/// Por quÃ© fallÃ³ la Ãºltima instalaciÃ³n, si fallÃ³ (sÃ³lo se cuenta una vez).
 pub fn take_failure() -> Option<String> {
     let marker = failure_marker()?;
     let text = std::fs::read_to_string(&marker).ok()?;
@@ -424,8 +425,8 @@ pub fn take_failure() -> Option<String> {
     Some(text)
 }
 
-/// Borra lo que quedara de una actualización a medias. La carpeta sólo se usa
-/// mientras se prepara una versión nueva.
+/// Borra lo que quedara de una actualizaciÃ³n a medias. La carpeta sÃ³lo se usa
+/// mientras se prepara una versiÃ³n nueva.
 pub fn clean_leftovers(app: &Path) {
     clean(&staging_dir(app));
 }
@@ -541,7 +542,7 @@ mod tests {
                 .map(|c| c.version.to_string())
                 .collect::<Vec<_>>()
         };
-        assert_eq!(versions("0.1.0", "0.4.0"), ["0.4.0", "0.3.0", "0.2.0"], "de la más nueva a la más antigua");
+        assert_eq!(versions("0.1.0", "0.4.0"), ["0.4.0", "0.3.0", "0.2.0"], "de la mÃ¡s nueva a la mÃ¡s antigua");
         assert_eq!(versions("0.3.0", "0.4.0"), ["0.4.0"]);
         assert!(versions("0.4.0", "0.4.0").is_empty());
         let changes = select_changes(vec![github("v0.4.0", &[])], &v("0.3.0"), &v("0.4.0"));
@@ -572,7 +573,7 @@ mod tests {
 mod network_tests {
     use super::*;
 
-    /// Descarga y verifica la última versión publicada, como antes de instalarla.
+    /// Descarga y verifica la Ãºltima versiÃ³n publicada, como antes de instalarla.
     /// `cargo test -- --ignored downloads_and_verifies_the_latest_release` (necesita red).
     #[test]
     #[ignore]
@@ -583,9 +584,9 @@ mod network_tests {
         std::fs::create_dir_all(&app).unwrap();
         let mut last = (0, None);
         let new_app = prepare(&release, &app, &mut |got, total| last = (got, total)).unwrap();
-        println!("{} → {} ({last:?})", release.version, new_app.display());
+        println!("{} â†’ {} ({last:?})", release.version, new_app.display());
         assert_eq!(Some(last.0), last.1, "el progreso llega al total");
-        // Una app alterada ya no pasa la verificación.
+        // Una app alterada ya no pasa la verificaciÃ³n.
         std::fs::write(new_app.join("Contents/Resources/extra.txt"), "x").unwrap();
         assert!(verify(&new_app, &release.version).is_err());
         clean_leftovers(&app);

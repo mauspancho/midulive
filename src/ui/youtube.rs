@@ -1,5 +1,6 @@
-//! YouTube en la interfaz: la sesión (entidad `YouTube`) y el bloque «Conectar
-//! con YouTube» de Ajustes → Emisión. Sus mensajes van al chat combinado.
+﻿//! YouTube en la interfaz: la sesiÃ³n (entidad `YouTube`) y el bloque Â«Conectar
+//! con YouTubeÂ» de Ajustes â†’ EmisiÃ³n. Sus mensajes van al chat combinado.
+#[cfg(target_os = "macos")]
 
 use super::accounts::{self, on_click};
 use super::chat::{self as combined, Badge, Chat, Line};
@@ -18,7 +19,7 @@ use gpui_kit::*;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// Petición a YouTube en su propio hilo, que espera su resultado.
+/// PeticiÃ³n a YouTube en su propio hilo, que espera su resultado.
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> anyhow::Result<T> + Send + 'static) -> anyhow::Result<T> {
     accounts::blocking_named("youtube-api", f).await
 }
@@ -28,7 +29,7 @@ pub enum Login {
     Idle,
     /// Esperando a que el usuario autorice en el navegador.
     Waiting { url: String },
-    /// Autorizado: leyendo el canal y la clave de emisión.
+    /// Autorizado: leyendo el canal y la clave de emisiÃ³n.
     Finishing,
     Failed(String),
 }
@@ -75,15 +76,15 @@ impl YouTube {
         youtube::credentials(&self.main.upgrade()?.read(cx).config.youtube_client)
     }
 
-    /// Si Ajustes debe pedir el cliente OAuth. Con la sesión abierta no: sus
-    /// tokens sólo valen con el cliente que los creó.
+    /// Si Ajustes debe pedir el cliente OAuth. Con la sesiÃ³n abierta no: sus
+    /// tokens sÃ³lo valen con el cliente que los creÃ³.
     pub fn asks_client(&self) -> bool {
         youtube::built_in().is_none()
             && (self.channel.is_none() || self.expired)
             && matches!(self.login, Login::Idle | Login::Failed(_))
     }
 
-    /// Al abrir la ventana: retoma la sesión guardada, si la hay.
+    /// Al abrir la ventana: retoma la sesiÃ³n guardada, si la hay.
     pub fn start(&mut self, account: Option<YouTubeAccount>, window: AnyWindowHandle, cx: &mut Context<Self>) {
         self.window = Some(window);
         let Some(account) = account else { return };
@@ -100,7 +101,7 @@ impl YouTube {
         self.begin_session(client, channel, false, cx);
     }
 
-    /// Sesión ficticia para los tests de interfaz (sin red).
+    /// SesiÃ³n ficticia para los tests de interfaz (sin red).
     #[cfg(test)]
     pub fn fake_session(&mut self, cx: &mut Context<Self>) {
         self.channel = Some(api::Channel { id: "UC1".into(), title: "midudev".into() });
@@ -121,8 +122,8 @@ impl YouTube {
                 avatar: String::new(),
             })
         };
-        self.on_event(message("y1", "Laura", "¡Hola desde YouTube!", None, true), cx);
-        self.on_event(message("y2", "Pedro", "Toma un café", Some("5,00 €"), false), cx);
+        self.on_event(message("y1", "Laura", "Â¡Hola desde YouTube!", None, true), cx);
+        self.on_event(message("y2", "Pedro", "Toma un cafÃ©", Some("5,00 â‚¬"), false), cx);
         cx.notify();
     }
 
@@ -155,7 +156,7 @@ impl YouTube {
         });
     }
 
-    // ----- inicio de sesión -----
+    // ----- inicio de sesiÃ³n -----
 
     pub fn begin_login(&mut self, cx: &mut Context<Self>) {
         let Some(youtube::Credentials { id: client_id, secret: client_secret }) = self.credentials(cx) else {
@@ -276,12 +277,12 @@ impl YouTube {
         self.begin_session(client, channel, true, cx);
         let notification = if key_ok {
             Notification::success(trf!(
-                "Conectado como {name}. El chat aparecerá al empezar el directo.",
+                "Conectado como {name}. El chat aparecerÃ¡ al empezar el directo.",
                 "Connected as {name}. The chat will appear when the stream starts."
             ))
         } else {
             Notification::warning(trf!(
-                "Conectado como {name}, pero no se pudo leer la clave de emisión.",
+                "Conectado como {name}, pero no se pudo leer la clave de emisiÃ³n.",
                 "Connected as {name}, but the stream key couldn't be read."
             ))
         };
@@ -298,7 +299,7 @@ impl YouTube {
         self.poller = None;
         if let Some(client) = self.client.take() {
             let (access, refresh) = client.tokens();
-            // Revocar el refresh token anula también los de acceso.
+            // Revocar el refresh token anula tambiÃ©n los de acceso.
             ::platform::process::spawn_detached("youtube-revoke", move || {
                 api::revoke(if refresh.is_empty() { &access } else { &refresh });
             });
@@ -323,7 +324,7 @@ impl YouTube {
         }
     }
 
-    /// Empezó una emisión: el chat busca el directo enseguida.
+    /// EmpezÃ³ una emisiÃ³n: el chat busca el directo enseguida.
     pub(super) fn stream_started(&self) {
         if let Some(poller) = &self.poller {
             poller.look_now();
@@ -406,7 +407,7 @@ impl YouTube {
                 }
                 Event::Viewers(viewers) => self.set_viewers(viewers, cx),
                 Event::Message(message) => lines.push(Line::Message(to_message(message))),
-                Event::Notice(text) => lines.push(Line::Notice(format!("YouTube · {text}"))),
+                Event::Notice(text) => lines.push(Line::Notice(format!("YouTube Â· {text}"))),
                 Event::Banned(channel_id) => {
                     flush(&self.chat, &mut lines, cx);
                     self.chat.update(cx, |c, cx| {
@@ -429,7 +430,7 @@ impl YouTube {
         }
     }
 
-    /// Envía un mensaje al chat del directo activo. Aparece al confirmarlo YouTube.
+    /// EnvÃ­a un mensaje al chat del directo activo. Aparece al confirmarlo YouTube.
     pub fn send_message(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
         let text = text.trim();
         if text.is_empty() {
@@ -444,7 +445,7 @@ impl YouTube {
                 sent
             }
             _ => {
-                self.push(Line::Error(tr("YouTube: no hay ningún directo activo con chat", "YouTube: there's no active live stream with chat").into()), cx);
+                self.push(Line::Error(tr("YouTube: no hay ningÃºn directo activo con chat", "YouTube: there's no active live stream with chat").into()), cx);
                 false
             }
         }
@@ -497,11 +498,11 @@ fn to_message(m: yt_chat::Message) -> combined::Message {
     }
 }
 
-/// Pone servidor y clave en el destino YouTube (lo crea si no existe) si aún no
-/// tiene clave. Tras iniciar sesión, además lo activa.
+/// Pone servidor y clave en el destino YouTube (lo crea si no existe) si aÃºn no
+/// tiene clave. Tras iniciar sesiÃ³n, ademÃ¡s lo activa.
 ///
-/// Una clave ya puesta no se toca: es la que decide a qué directo programado va
-/// la señal, y la de la cuenta puede ser la de otro (p. ej. el vertical).
+/// Una clave ya puesta no se toca: es la que decide a quÃ© directo programado va
+/// la seÃ±al, y la de la cuenta puede ser la de otro (p. ej. el vertical).
 fn apply_ingest(m: &mut MainView, ingest: api::Ingest, enable: bool) -> bool {
     let primary = m.config.primary_destination(Platform::YouTube).map(|d| d.id);
     let ix = match m.config.destinations.iter().position(|d| Some(d.id) == primary) {
@@ -511,7 +512,7 @@ fn apply_ingest(m: &mut MainView, ingest: api::Ingest, enable: bool) -> bool {
             m.config.destinations.len() - 1
         }
     };
-    // Dos señales con la misma clave se cortarían entre sí.
+    // Dos seÃ±ales con la misma clave se cortarÃ­an entre sÃ­.
     let taken = m.config.destinations.iter().enumerate().any(|(i, d)| {
         i != ix && d.platform == Platform::YouTube && d.key.trim() == ingest.key
     });
@@ -530,7 +531,7 @@ fn apply_ingest(m: &mut MainView, ingest: api::Ingest, enable: bool) -> bool {
 }
 
 // =====================================================================
-// Ajustes → Emisión: bloque «Conectar con YouTube»
+// Ajustes â†’ EmisiÃ³n: bloque Â«Conectar con YouTubeÂ»
 // =====================================================================
 
 pub fn settings_block(yt: &Entity<YouTube>, main: &Entity<MainView>, cx: &App) -> AnyElement {
@@ -548,9 +549,9 @@ pub fn settings_block(yt: &Entity<YouTube>, main: &Entity<MainView>, cx: &App) -
                     .on_click(|_, _, cx| cx.open_url("https://console.cloud.google.com/apis/credentials")),
             )
             .child(div().flex_1().min_w_0().text_xs().text_color(muted).child(tr(
-                "Para ver el chat de YouTube, activa la YouTube Data API v3, crea un cliente OAuth «App de escritorio» \
+                "Para ver el chat de YouTube, activa la YouTube Data API v3, crea un cliente OAuth Â«App de escritorioÂ» \
                  y pega arriba su Client ID y su secreto.",
-                "To see the YouTube chat, enable the YouTube Data API v3, create a “Desktop app” OAuth client \
+                "To see the YouTube chat, enable the YouTube Data API v3, create a â€œDesktop appâ€ OAuth client \
                  and paste its Client ID and secret above.",
             )))
             .into_any_element();
@@ -560,13 +561,13 @@ pub fn settings_block(yt: &Entity<YouTube>, main: &Entity<MainView>, cx: &App) -
         let (color, title, detail) = if t.expired {
             (
                 palette::warn(),
-                trf!("La sesión de {} ha caducado", "{}'s session has expired", channel.title),
+                trf!("La sesiÃ³n de {} ha caducado", "{}'s session has expired", channel.title),
                 tr("Vuelve a conectar para usar el chat de YouTube.", "Reconnect to use the YouTube chat.").to_string(),
             )
         } else {
             let detail = match &t.status {
                 Status::Live { title } => trf!("En directo: {title}", "Live: {title}"),
-                Status::Waiting => tr("El chat aparecerá al empezar el directo.", "The chat will appear when the stream starts.").into(),
+                Status::Waiting => tr("El chat aparecerÃ¡ al empezar el directo.", "The chat will appear when the stream starts.").into(),
                 Status::Error(e) => e.clone(),
             };
             (palette::ok(), trf!("Conectado como {}", "Connected as {}", channel.title), detail)
@@ -590,7 +591,7 @@ pub fn settings_block(yt: &Entity<YouTube>, main: &Entity<MainView>, cx: &App) -
                 .label(tr("Conectar con YouTube", "Connect to YouTube"))
                 .on_click(on_click(yt, YouTube::begin_login)),
             div().flex_1().text_xs().text_color(muted).child(tr(
-                "Configura la clave sola y añade el chat de YouTube al panel. O pega la clave a mano:",
+                "Configura la clave sola y aÃ±ade el chat de YouTube al panel. O pega la clave a mano:",
                 "Sets up the stream key for you and adds the YouTube chat to the panel. Or paste the key manually:",
             )),
             match &t.login {
@@ -637,10 +638,10 @@ pub fn settings_block(yt: &Entity<YouTube>, main: &Entity<MainView>, cx: &App) -
 mod tests {
     use super::*;
     use crate::config::Config;
-    // `gpui_kit::*` también exporta un `test`.
+    // `gpui_kit::*` tambiÃ©n exporta un `test`.
     use core::prelude::v1::test;
 
-    /// De la respuesta de la API de YouTube a lo que pinta la fuente «Chat».
+    /// De la respuesta de la API de YouTube a lo que pinta la fuente Â«ChatÂ».
     #[gpui_kit::test]
     fn api_messages_reach_the_canvas_chat(cx: &mut TestAppContext) {
         use serde_json::json;
@@ -651,10 +652,10 @@ mod tests {
         };
         let text = |text: &str| json!({ "type": "textMessageEvent", "displayMessage": text, "textMessageDetails": { "messageText": text } });
         let items = [
-            item("1", "@laura", text("¡Hola desde YouTube! 👋")),
+            item("1", "@laura", text("Â¡Hola desde YouTube! ðŸ‘‹")),
             item("2", "@troll", text("spam")),
-            item("3", "@pedro", json!({ "type": "superChatEvent", "displayMessage": "5,00 € de @pedro: \"Gracias\"",
-                "superChatDetails": { "amountDisplayString": "5,00 €", "userComment": "Gracias", "tier": 3 } })),
+            item("3", "@pedro", json!({ "type": "superChatEvent", "displayMessage": "5,00 â‚¬ de @pedro: \"Gracias\"",
+                "superChatDetails": { "amountDisplayString": "5,00 â‚¬", "userComment": "Gracias", "tier": 3 } })),
             item("4", "@mod", json!({ "type": "userBannedEvent",
                 "userBannedDetails": { "bannedUserDetails": { "channelId": "UC@troll", "displayName": "@troll" } } })),
         ];
@@ -666,8 +667,8 @@ mod tests {
             let feed = m.engine.chat_messages();
             let shown: Vec<_> = feed.iter().map(|m| (m.platform, m.content.name.as_str(), m.content.text.as_str())).collect();
             assert_eq!(shown.len(), 2, "{shown:?}");
-            assert_eq!(shown[0], (Platform::YouTube, "@laura", "¡Hola desde YouTube! 👋"));
-            assert_eq!(shown[1], (Platform::YouTube, "@pedro · 5,00 €", "Gracias"));
+            assert_eq!(shown[0], (Platform::YouTube, "@laura", "Â¡Hola desde YouTube! ðŸ‘‹"));
+            assert_eq!(shown[1], (Platform::YouTube, "@pedro Â· 5,00 â‚¬", "Gracias"));
             assert!(feed[1].content.background.is_some(), "el Super Chat lleva su color");
             m.engine.shutdown();
         });

@@ -1,5 +1,6 @@
-//! Cliente HTTPS mínimo (HTTP/1.1, una petición por conexión) sobre el mismo
+﻿//! Cliente HTTPS mÃ­nimo (HTTP/1.1, una peticiÃ³n por conexiÃ³n) sobre el mismo
 //! rustls que usa RTMPS. Suficiente para la API de Twitch, sin dependencias nuevas.
+#[cfg(target_os = "macos")]
 
 use crate::i18n::tr;
 use anyhow::{Context, Result, anyhow, bail};
@@ -46,7 +47,7 @@ pub fn download(url: &str) -> Result<Vec<u8>> {
     Ok(resp.body)
 }
 
-/// Abre una conexión TLS con timeouts de lectura y escritura.
+/// Abre una conexiÃ³n TLS con timeouts de lectura y escritura.
 pub fn tls_connect(
     host: &str,
     port: u16,
@@ -74,20 +75,20 @@ pub fn tls_connect(
     sock.set_read_timeout(Some(timeout))?;
     sock.set_write_timeout(Some(timeout))?;
     let name = rustls::pki_types::ServerName::try_from(host.to_string())
-        .map_err(|_| anyhow!(tr("Nombre de servidor inválido para TLS", "Invalid server name for TLS")))?;
+        .map_err(|_| anyhow!(tr("Nombre de servidor invÃ¡lido para TLS", "Invalid server name for TLS")))?;
     let conn = rustls::ClientConnection::new(crate::engine::rtmp::tls_config(), name)?;
     Ok(rustls::StreamOwned::new(conn, sock))
 }
 
-/// `https://host[:puerto]/ruta?consulta` → (host, puerto, "/ruta?consulta").
+/// `https://host[:puerto]/ruta?consulta` â†’ (host, puerto, "/ruta?consulta").
 fn split_url(url: &str) -> Result<(&str, u16, &str)> {
-    let rest = url.strip_prefix("https://").ok_or_else(|| anyhow!(tr("Sólo se admiten URLs https", "Only https URLs are supported")))?;
+    let rest = url.strip_prefix("https://").ok_or_else(|| anyhow!(tr("SÃ³lo se admiten URLs https", "Only https URLs are supported")))?;
     let (authority, path) = match rest.find('/') {
         Some(ix) => rest.split_at(ix),
         None => (rest, "/"),
     };
     let (host, port) = match authority.rsplit_once(':') {
-        Some((host, port)) => (host, port.parse().context(tr("Puerto inválido", "Invalid port"))?),
+        Some((host, port)) => (host, port.parse().context(tr("Puerto invÃ¡lido", "Invalid port"))?),
         None => (authority, 443),
     };
     if host.is_empty() {
@@ -96,7 +97,7 @@ fn split_url(url: &str) -> Result<(&str, u16, &str)> {
     Ok((host, port, path))
 }
 
-/// Codificación de porcentaje para formularios y consultas (RFC 3986, sin reservados).
+/// CodificaciÃ³n de porcentaje para formularios y consultas (RFC 3986, sin reservados).
 pub fn encode(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for byte in text.bytes() {
@@ -110,7 +111,7 @@ pub fn encode(text: &str) -> String {
 }
 
 /// Deshace `encode` y los `+` de los formularios. Un `%` sin dos cifras
-/// hexadecimales detrás se queda tal cual.
+/// hexadecimales detrÃ¡s se queda tal cual.
 pub fn decode(text: &str) -> String {
     let hex = |b: u8| (b as char).to_digit(16).map(|d| d as u8);
     let bytes = text.as_bytes();
@@ -133,7 +134,7 @@ pub fn decode(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Parámetros de la consulta de una URL o ruta (`/?a=1&b=2`), decodificados y en orden.
+/// ParÃ¡metros de la consulta de una URL o ruta (`/?a=1&b=2`), decodificados y en orden.
 pub fn query_params(target: &str) -> Vec<(String, String)> {
     let query = target.split_once('?').map(|(_, q)| q).unwrap_or_default();
     query
@@ -161,9 +162,9 @@ pub fn request(method: &str, url: &str, headers: &[(&str, &str)], body: Body) ->
     fetch(method, url, headers, body, MAX_RESPONSE, &mut |_, _| {})
 }
 
-/// Descarga grande (p. ej. una versión nueva de la app) de hasta `max` bytes.
+/// Descarga grande (p. ej. una versiÃ³n nueva de la app) de hasta `max` bytes.
 /// `progress(recibido, total)` se llama tras cada lectura del cuerpo final (el
-/// de después de las redirecciones); `total` es `None` si el servidor no lo dice.
+/// de despuÃ©s de las redirecciones); `total` es `None` si el servidor no lo dice.
 pub fn download_with_progress(url: &str, max: usize, progress: &mut dyn FnMut(usize, Option<usize>)) -> Result<Vec<u8>> {
     let resp = fetch("GET", url, &[], Body::None, max, progress)?;
     if !resp.ok() {
@@ -277,20 +278,20 @@ struct Head {
 
 fn parse_head(buf: &[u8]) -> Result<Option<Head>> {
     let Some(end) = buf.windows(4).position(|w| w == b"\r\n\r\n") else { return Ok(None) };
-    let text = std::str::from_utf8(&buf[..end]).context(tr("Cabeceras HTTP no válidas", "Invalid HTTP headers"))?;
+    let text = std::str::from_utf8(&buf[..end]).context(tr("Cabeceras HTTP no vÃ¡lidas", "Invalid HTTP headers"))?;
     let mut lines = text.split("\r\n");
     let status_line = lines.next().unwrap_or_default();
     let status = status_line
         .split_whitespace()
         .nth(1)
         .and_then(|s| s.parse().ok())
-        .ok_or_else(|| anyhow!(trf!("Respuesta HTTP no válida: {status_line}", "Invalid HTTP response: {status_line}")))?;
+        .ok_or_else(|| anyhow!(trf!("Respuesta HTTP no vÃ¡lida: {status_line}", "Invalid HTTP response: {status_line}")))?;
     let (mut content_length, mut chunked, mut location) = (None, false, None);
     for line in lines {
         let Some((name, value)) = line.split_once(':') else { continue };
         let value = value.trim();
         if name.eq_ignore_ascii_case("content-length") {
-            content_length = Some(value.parse().context(tr("Content-Length inválido", "Invalid Content-Length"))?);
+            content_length = Some(value.parse().context(tr("Content-Length invÃ¡lido", "Invalid Content-Length"))?);
         } else if name.eq_ignore_ascii_case("transfer-encoding") {
             chunked = value.to_ascii_lowercase().contains("chunked");
         } else if name.eq_ignore_ascii_case("location") && !value.is_empty() {
@@ -315,7 +316,7 @@ fn finish_response(head: &Head, buf: &[u8], max: usize) -> Result<Option<Respons
     }
 }
 
-/// `Ok(None)` mientras la respuesta no esté completa.
+/// `Ok(None)` mientras la respuesta no estÃ© completa.
 #[cfg(test)]
 fn parse_response(buf: &[u8]) -> Result<Option<Response>> {
     let Some(head) = parse_head(buf)? else { return Ok(None) };
@@ -323,12 +324,12 @@ fn parse_response(buf: &[u8]) -> Result<Option<Response>> {
 }
 
 fn parse_response_eof(buf: &[u8], max: usize) -> Result<Response> {
-    let head = parse_head(buf)?.ok_or_else(|| anyhow!(tr("La conexión se cerró antes de recibir la respuesta", "The connection closed before the response arrived")))?;
+    let head = parse_head(buf)?.ok_or_else(|| anyhow!(tr("La conexiÃ³n se cerrÃ³ antes de recibir la respuesta", "The connection closed before the response arrived")))?;
     if let Some(resp) = finish_response(&head, buf, max)? {
         return Ok(resp);
     }
     if head.chunked || head.content_length.is_some() {
-        bail!("{}", tr("La conexión se cerró a mitad de la respuesta", "The connection closed in the middle of the response"));
+        bail!("{}", tr("La conexiÃ³n se cerrÃ³ a mitad de la respuesta", "The connection closed in the middle of the response"));
     }
     if buf.len() - head.body_start > max {
         bail!("{}", tr("Respuesta demasiado grande", "Response too large"));
@@ -336,8 +337,8 @@ fn parse_response_eof(buf: &[u8], max: usize) -> Result<Response> {
     Ok(Response { status: head.status, body: buf[head.body_start..].to_vec() })
 }
 
-/// Decodifica `Transfer-Encoding: chunked`; `Ok(None)` si falta el último trozo.
-/// Se llama tras cada lectura: sólo copia el cuerpo cuando ya está completo.
+/// Decodifica `Transfer-Encoding: chunked`; `Ok(None)` si falta el Ãºltimo trozo.
+/// Se llama tras cada lectura: sÃ³lo copia el cuerpo cuando ya estÃ¡ completo.
 fn decode_chunked(data: &[u8], max: usize) -> Result<Option<Vec<u8>>> {
     let Some(len) = chunked_body(data, max, None)? else { return Ok(None) };
     let mut body = Vec::with_capacity(len);
@@ -350,15 +351,15 @@ fn chunked_body(mut data: &[u8], max: usize, mut out: Option<&mut Vec<u8>>) -> R
     let mut total = 0usize;
     loop {
         let Some(line_end) = data.windows(2).position(|w| w == b"\r\n") else { return Ok(None) };
-        let line = std::str::from_utf8(&data[..line_end]).context(tr("Trozo HTTP no válido", "Invalid HTTP chunk"))?;
+        let line = std::str::from_utf8(&data[..line_end]).context(tr("Trozo HTTP no vÃ¡lido", "Invalid HTTP chunk"))?;
         let size_text = line.split(';').next().unwrap_or_default().trim();
-        let size = usize::from_str_radix(size_text, 16).with_context(|| trf!("Tamaño de trozo inválido: {line}", "Invalid chunk size: {line}"))?;
+        let size = usize::from_str_radix(size_text, 16).with_context(|| trf!("TamaÃ±o de trozo invÃ¡lido: {line}", "Invalid chunk size: {line}"))?;
         data = &data[line_end + 2..];
         if size == 0 {
             return if data.len() >= 2 { Ok(Some(total)) } else { Ok(None) };
         }
-        // Un tamaño absurdo no puede desbordar la suma (y abortar la app).
-        let Some(needed) = size.checked_add(2) else { anyhow::bail!("{}", trf!("Tamaño de trozo inválido: {line}", "Invalid chunk size: {line}")) };
+        // Un tamaÃ±o absurdo no puede desbordar la suma (y abortar la app).
+        let Some(needed) = size.checked_add(2) else { anyhow::bail!("{}", trf!("TamaÃ±o de trozo invÃ¡lido: {line}", "Invalid chunk size: {line}")) };
         if data.len() < needed {
             return Ok(None);
         }
@@ -389,7 +390,7 @@ mod tests {
 
     #[test]
     fn encodes_forms() {
-        assert_eq!(encode("a b&c=d/é"), "a%20b%26c%3Dd%2F%C3%A9");
+        assert_eq!(encode("a b&c=d/Ã©"), "a%20b%26c%3Dd%2F%C3%A9");
         assert_eq!(form(&[("scope", "chat:read chat:edit"), ("id", "x")]), "scope=chat%3Aread%20chat%3Aedit&id=x");
     }
 
@@ -453,7 +454,7 @@ mod network_tests {
         let r = request("GET", "https://api.twitch.tv/helix/users", &[("Client-Id", "x")], Body::None).unwrap();
         println!("helix: {} {}", r.status, r.error_message());
         assert_eq!(r.status, 401);
-        // Insignia «broadcaster» del CDN de Twitch.
+        // Insignia Â«broadcasterÂ» del CDN de Twitch.
         let png = download("https://static-cdn.jtvnw.net/badges/v1/5527c58c-fb7d-422d-b71b-f309dcb85cc1/2").unwrap();
         println!("badge: {} bytes", png.len());
         assert!(png.starts_with(b"\x89PNG"));

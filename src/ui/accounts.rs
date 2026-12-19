@@ -1,4 +1,5 @@
-//! Lo común a las cuentas de Twitch y YouTube en la interfaz.
+﻿//! Lo comÃºn a las cuentas de Twitch y YouTube en la interfaz.
+#[cfg(target_os = "macos")]
 
 use super::main_view::MainView;
 use super::palette;
@@ -20,12 +21,12 @@ pub(super) async fn blocking_named<T: Send + 'static>(
     std::thread::Builder::new().name(name.into()).spawn(move || {
         let _ = tx.send_blocking(f());
     })?;
-    rx.recv().await.map_err(|_| anyhow!(tr("La petición se interrumpió", "The request was interrupted")))?
+    rx.recv().await.map_err(|_| anyhow!(tr("La peticiÃ³n se interrumpiÃ³", "The request was interrupted")))?
 }
 
-/// Aviso para `set_on_refresh`: guarda en la configuración los tokens que
-/// renueva un hilo de fondo mientras `alive` diga que la sesión es la misma.
-/// Se guardan enseguida porque en Twitch el refresh token sólo vale una vez.
+/// Aviso para `set_on_refresh`: guarda en la configuraciÃ³n los tokens que
+/// renueva un hilo de fondo mientras `alive` diga que la sesiÃ³n es la misma.
+/// Se guardan enseguida porque en Twitch el refresh token sÃ³lo vale una vez.
 pub(super) fn store_refreshes<T: 'static>(
     cx: &mut Context<T>,
     alive: impl Fn(&T) -> bool + 'static,
@@ -54,8 +55,8 @@ pub(super) fn store_refreshes<T: 'static>(
     }
 }
 
-/// Espera `task` y entrega su resultado al panel sólo si `alive` sigue siendo
-/// cierto: lo que llega de una sesión anterior se descarta.
+/// Espera `task` y entrega su resultado al panel sÃ³lo si `alive` sigue siendo
+/// cierto: lo que llega de una sesiÃ³n anterior se descarta.
 pub(super) fn spawn_guarded<T: 'static, R: 'static>(
     cx: &mut Context<T>,
     task: impl Future<Output = R> + 'static,
@@ -74,13 +75,13 @@ pub(super) fn spawn_guarded<T: 'static, R: 'static>(
     .detach();
 }
 
-// ----- Ajustes → Emisión: bloques «Conectar con …» -----
+// ----- Ajustes â†’ EmisiÃ³n: bloques Â«Conectar con â€¦Â» -----
 
 fn status_box(color: Hsla, cx: &App) -> Div {
     h_flex().gap_2().px_3().py_2().rounded(cx.theme().radius).bg(color.opacity(0.1))
 }
 
-/// Acción de un botón sobre la cuenta (conectar, cancelar, desconectar…).
+/// AcciÃ³n de un botÃ³n sobre la cuenta (conectar, cancelar, desconectarâ€¦).
 pub(super) fn on_click<T: 'static>(
     entity: &Entity<T>,
     f: fn(&mut T, &mut Context<T>),
@@ -89,8 +90,8 @@ pub(super) fn on_click<T: 'static>(
     move |_, _, cx| entity.update(cx, |t, cx| f(t, cx))
 }
 
-/// Estado de la cuenta conectada: punto de color, título y detalle. Cada
-/// cuenta añade detrás sus botones.
+/// Estado de la cuenta conectada: punto de color, tÃ­tulo y detalle. Cada
+/// cuenta aÃ±ade detrÃ¡s sus botones.
 pub(super) fn account_row(color: Hsla, title: impl IntoElement, detail: impl IntoElement, cx: &App) -> Div {
     status_box(color, cx)
         .child(div().flex_none().size(px(8.)).rounded_full().bg(color))
@@ -103,7 +104,7 @@ pub(super) fn account_row(color: Hsla, title: impl IntoElement, detail: impl Int
         )
 }
 
-/// Abre el panel lateral, donde están el chat y la información del stream.
+/// Abre el panel lateral, donde estÃ¡n el chat y la informaciÃ³n del stream.
 pub(super) fn show_panel_button(id: &'static str, tooltip: &'static str, main: &Entity<MainView>) -> Button {
     let main = main.clone();
     Button::new(id).ghost().small().icon(lucide("panel-right")).tooltip(tooltip).on_click(move |_, _, cx| {
@@ -114,7 +115,7 @@ pub(super) fn show_panel_button(id: &'static str, tooltip: &'static str, main: &
     })
 }
 
-/// Botón de conectar con su explicación y, si el último intento falló, el error.
+/// BotÃ³n de conectar con su explicaciÃ³n y, si el Ãºltimo intento fallÃ³, el error.
 pub(super) fn connect_prompt(button: Button, hint: impl IntoElement, error: Option<String>) -> AnyElement {
     v_flex()
         .gap_1p5()
@@ -123,7 +124,7 @@ pub(super) fn connect_prompt(button: Button, hint: impl IntoElement, error: Opti
         .into_any_element()
 }
 
-/// Recuadro mientras se autoriza en el navegador; cada cuenta añade debajo sus botones.
+/// Recuadro mientras se autoriza en el navegador; cada cuenta aÃ±ade debajo sus botones.
 pub(super) fn waiting_box(message: &'static str, cx: &App) -> Div {
     v_flex()
         .gap_2()
@@ -134,10 +135,10 @@ pub(super) fn waiting_box(message: &'static str, cx: &App) -> Div {
         .child(div().text_sm().child(message))
 }
 
-/// Autorizado: falta leer el canal y la clave de emisión.
+/// Autorizado: falta leer el canal y la clave de emisiÃ³n.
 pub(super) fn finishing_box(cx: &App) -> Div {
     status_box(palette::accent(), cx).child(div().text_sm().child(tr(
-        "Autorizado. Obteniendo tu canal y la clave de emisión…",
-        "Authorized. Getting your channel and stream key…",
+        "Autorizado. Obteniendo tu canal y la clave de emisiÃ³nâ€¦",
+        "Authorized. Getting your channel and stream keyâ€¦",
     )))
 }

@@ -1,17 +1,18 @@
-//! Emojis propios de YouTube (`:face-blue-smiling:`). La API sólo da su nombre:
-//! las imágenes salen de una lista fija. Los de los miembros de cada canal no
-//! están en ella y se quedan como texto.
+﻿//! Emojis propios de YouTube (`:face-blue-smiling:`). La API sÃ³lo da su nombre:
+//! las imÃ¡genes salen de una lista fija. Los de los miembros de cada canal no
+//! estÃ¡n en ella y se quedan como texto.
+#[cfg(target_os = "macos")]
 
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::LazyLock;
 
-/// Nombre (sin los dos puntos) → imagen en yt3.ggpht.com.
+/// Nombre (sin los dos puntos) â†’ imagen en yt3.ggpht.com.
 static EMOJIS: LazyLock<HashMap<&str, &str>> = LazyLock::new(|| {
     include_str!("../../resources/youtube-emojis.tsv").lines().filter_map(|line| line.split_once('\t')).collect()
 });
 
-/// Los emojis de `text`, en orden: qué parte ocupan (en bytes) y la URL de su imagen.
+/// Los emojis de `text`, en orden: quÃ© parte ocupan (en bytes) y la URL de su imagen.
 pub fn find(text: &str) -> Vec<(Range<usize>, String)> {
     let mut found = Vec::new();
     let mut open: Option<usize> = None;
@@ -34,7 +35,7 @@ mod tests {
 
     #[test]
     fn finds_emojis_by_name() {
-        let text = "ñ: hola :hand-pink-waving::face-blue-smiling: a las 10:30 :no-existe:face-blue-smiling:";
+        let text = "Ã±: hola :hand-pink-waving::face-blue-smiling: a las 10:30 :no-existe:face-blue-smiling:";
         let names: Vec<_> = find(text).into_iter().map(|(range, _)| &text[range]).collect();
         assert_eq!(names, [":hand-pink-waving:", ":face-blue-smiling:", ":face-blue-smiling:"]);
         assert!(EMOJIS.len() > 70 && find("sin emojis").is_empty());

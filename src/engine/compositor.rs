@@ -1,18 +1,18 @@
-//! Composición de la escena en GPU con Metal, directamente sobre IOSurfaces.
+﻿#[cfg(target_os = "macos")]\n//! ComposiciÃ³n de la escena en GPU con Metal, directamente sobre IOSurfaces.
 //!
 //! Cada capa es un quad; el mismo shader escribe en los planos Y y CbCr del
-//! buffer de destino, así que no hay texturas intermedias ni copias por CPU:
-//! - salida de programa: NV12 rango vídeo BT.709 a resolución de lienzo → codificador
-//! - preview: NV12 rango completo BT.601 a resolución de pantalla → `gpui::surface`
+//! buffer de destino, asÃ­ que no hay texturas intermedias ni copias por CPU:
+//! - salida de programa: NV12 rango vÃ­deo BT.709 a resoluciÃ³n de lienzo â†’ codificador
+//! - preview: NV12 rango completo BT.601 a resoluciÃ³n de pantalla â†’ `gpui::surface`
 //!
-//! CoreImage sólo se usa para rasterizar texto e imágenes una vez (al cambiar).
+//! CoreImage sÃ³lo se usa para rasterizar texto e imÃ¡genes una vez (al cambiar).
 
 mod chat_feed;
 mod twitch_alerts;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 
-// Sólo para --selftest --measure-metal. Tiempo de ejecución de los comandos
+// SÃ³lo para --selftest --measure-metal. Tiempo de ejecuciÃ³n de los comandos
 // del compositor (sumado entre lienzos), sin la espera del hilo de CPU.
 pub(crate) static MEASURE_METAL: AtomicBool = AtomicBool::new(false);
 pub(crate) static METAL_NS: AtomicU64 = AtomicU64::new(0);
@@ -61,15 +61,15 @@ using namespace metal;
 
 struct Uniforms {
     float4 rect;   // esquinas en clip space: x0, y0 (arriba-izq), x1, y1 (abajo-der)
-    float4 color;  // color sólido (modo 0)
+    float4 color;  // color sÃ³lido (modo 0)
     float4 decode; // y_offset, y_scale, c_scale, opacidad
     float4 region; // parte visible de la textura (recorte): u0, v0, u1, v1
     int4 modes;    // origen (0 color, 1 BGRA, 2 NV12), color origen (bit0 = BT.709, bit1 = Display P3),
-                   // plano destino (1 = Y, 2 = CbCr), flags destino (bit0 = 709, bit1 = rango vídeo)
+                   // plano destino (1 = Y, 2 = CbCr), flags destino (bit0 = 709, bit1 = rango vÃ­deo)
     float4 shape;  // forma en px de destino: ancho, alto, radio de las esquinas, grosor del borde
     float4 quad;   // quad en px de destino: ancho, alto; sombra: desenfoque (px), opacidad
     float4 border; // color del borde (rgb)
-    int4 fx;       // x: forma (1) o fundido vertical (2), y: máscara de persona (textura 2), z: capa de sombra; w: hay recorte de UV
+    int4 fx;       // x: forma (1) o fundido vertical (2), y: mÃ¡scara de persona (textura 2), z: capa de sombra; w: hay recorte de UV
 };
 
 struct VertexOut {
@@ -92,7 +92,7 @@ vertex VertexOut layer_vertex(uint vid [[vertex_id]], constant Uniforms &u [[buf
 }
 
 // Mantiene la muestra dentro del recorte: el filtrado lineal no debe mezclar
-// el texel vecino que queda fuera (aparecería como una línea en el borde).
+// el texel vecino que queda fuera (aparecerÃ­a como una lÃ­nea en el borde).
 float2 inside(float2 uv, constant Uniforms &u, float2 size) {
     if (!u.fx.w) return uv; // El sampler ClampToEdge ya limita la textura completa.
     float4 region = u.region;
@@ -103,10 +103,10 @@ float2 inside(float2 uv, constant Uniforms &u, float2 size) {
     return clamp(uv, lo, hi);
 }
 
-// Muestreo nítido para reducciones >1,25× (p. ej. pantalla 4K Retina o cámara 4K → 1080p):
-// filtro Lanczos-2 separable de 4×4 taps en espacio de píxel de destino. Sólo
-// filtra bien hasta 2×: con más reducción las muestras se saltan texels (moiré
-// en el texto fino). Lo que se reduce más llega ya reducido por `box_fragment`
+// Muestreo nÃ­tido para reducciones >1,25Ã— (p. ej. pantalla 4K Retina o cÃ¡mara 4K â†’ 1080p):
+// filtro Lanczos-2 separable de 4Ã—4 taps en espacio de pÃ­xel de destino. SÃ³lo
+// filtra bien hasta 2Ã—: con mÃ¡s reducciÃ³n las muestras se saltan texels (moirÃ©
+// en el texto fino). Lo que se reduce mÃ¡s llega ya reducido por `box_fragment`
 // (ver `Compositor::reduce_strong_downscales`). Para cualquier plano.
 float4 sample_filtered(texture2d<float> t, sampler smp, float2 uv, constant Uniforms &u) {
     float2 size = float2(t.get_width(), t.get_height());
@@ -139,14 +139,14 @@ float sample_luma(texture2d<float> t, sampler smp, float2 uv, constant Uniforms 
     return saturate(sample_filtered(t, smp, uv, u).r);
 }
 
-// Distancia con signo (en px) al rectángulo redondeado centrado: negativa dentro.
+// Distancia con signo (en px) al rectÃ¡ngulo redondeado centrado: negativa dentro.
 float rounded_box(float2 p, float2 half_size, float r) {
     r = clamp(r, 0.0, min(half_size.x, half_size.y));
     float2 q = abs(p) - half_size + r;
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
 }
 
-// Máscara de la persona con contraste: lo que Vision ve a medias (fondo que
+// MÃ¡scara de la persona con contraste: lo que Vision ve a medias (fondo que
 // asoma, objetos dudosos) desaparece y el borde se afila sin perder el antialias.
 float matte(texture2d<float> person, sampler smp, float2 uv) {
     return smoothstep(0.3, 0.7, person.sample(smp, uv).r);
@@ -238,8 +238,8 @@ fragment float4 layer_fragment(VertexOut in [[stage_in]],
     } else {
         float y = (sample_luma(tex0, smp, in.uv, u) - u.decode.x) * u.decode.y;
         float c_center = (u.decode.x > 0.0) ? (128.0 / 255.0) : 0.5;
-        // El croma (a media resolución) con el mismo filtro: con su propio
-        // tamaño, su reducción es la mitad que la de la luma.
+        // El croma (a media resoluciÃ³n) con el mismo filtro: con su propio
+        // tamaÃ±o, su reducciÃ³n es la mitad que la de la luma.
         float2 c = (saturate(sample_filtered(tex1, smp, in.uv, u).rg) - c_center) * u.decode.z;
         float3 v;
         if ((u.modes.y & 1) != 0) {
@@ -254,14 +254,14 @@ fragment float4 layer_fragment(VertexOut in [[stage_in]],
         alpha = opacity;
     }
 
-    // Quitar el fondo: la máscara de Vision deja sólo a la persona.
+    // Quitar el fondo: la mÃ¡scara de Vision deja sÃ³lo a la persona.
     if (u.fx.y == 1) {
         float m = matte(person, smp, in.uv);
         rgb *= m;
         alpha *= m;
     }
 
-    // Máscara redondeada o circular y borde (antialias de 1 px).
+    // MÃ¡scara redondeada o circular y borde (antialias de 1 px).
     if (u.fx.x == 1) {
         float2 p = (in.local - 0.5) * u.quad.xy;
         float d = rounded_box(p, u.shape.xy * 0.5, u.shape.z);
@@ -280,9 +280,9 @@ fragment float4 layer_fragment(VertexOut in [[stage_in]],
     return to_target(rgb, alpha, u);
 }
 
-// Reducción previa por bloques: cada texel de salida es la media de un bloque
-// de n×n texels de origen (n potencia de 2), con muestras bilineales en la
-// esquina de cada 2×2. Triángulo que cubre todo el destino.
+// ReducciÃ³n previa por bloques: cada texel de salida es la media de un bloque
+// de nÃ—n texels de origen (n potencia de 2), con muestras bilineales en la
+// esquina de cada 2Ã—2. TriÃ¡ngulo que cubre todo el destino.
 struct BoxOut {
     float4 position [[position]];
 };
@@ -342,7 +342,7 @@ impl Uniforms {
 enum LayerContent {
     Color(u32),
     Frame(LayerFrame),
-    /// Planos recién renderizados en el mismo comando Metal.
+    /// Planos reciÃ©n renderizados en el mismo comando Metal.
     Rendered([Texture; 2], Format),
 }
 
@@ -368,7 +368,7 @@ struct Raster {
     texture: std::cell::OnceCell<Texture>,
 }
 
-/// Frame de una fuente y, si se le quita el fondo, la máscara de la persona.
+/// Frame de una fuente y, si se le quita el fondo, la mÃ¡scara de la persona.
 pub struct SourceFrame {
     pub stamp: u64,
     pub frame: PixelBuffer,
@@ -387,7 +387,7 @@ struct Shape {
 
 #[derive(Clone, Default)]
 struct LayerFx {
-    /// Máscara de la persona (quitar el fondo).
+    /// MÃ¡scara de la persona (quitar el fondo).
     person: Option<PixelBuffer>,
     /// Recorta a esta forma (y dibuja su borde).
     shape: Option<Shape>,
@@ -398,7 +398,7 @@ struct LayerFx {
     fade: Option<(f32, f32)>,
 }
 
-/// Una capa ya resuelta: contenido + rectángulo de destino en coordenadas de lienzo.
+/// Una capa ya resuelta: contenido + rectÃ¡ngulo de destino en coordenadas de lienzo.
 #[derive(Clone)]
 pub struct Layer {
     content: LayerContent,
@@ -415,14 +415,14 @@ pub struct Layer {
 const FULL_REGION: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
 
 impl Layer {
-    /// `content` entero en un rectángulo del lienzo, sin efectos.
+    /// `content` entero en un rectÃ¡ngulo del lienzo, sin efectos.
     fn at(content: LayerContent, x: f32, y: f32, w: f32, h: f32, opacity: f32) -> Self {
         Self { content, x, y, w, h, opacity, region: FULL_REGION, fx: LayerFx::default() }
     }
 }
 
 /// Tarjeta (mensaje del chat, alerta) en `rect` con una sombra suave de su
-/// forma debajo, para que se lea sobre lo que tape. `size`: tamaño del texto
+/// forma debajo, para que se lea sobre lo que tape. `size`: tamaÃ±o del texto
 /// en el lienzo, del que salen el radio de las esquinas y el desenfoque.
 fn push_card(
     layers: &mut Vec<Layer>,
@@ -481,8 +481,8 @@ impl Format {
     }
 }
 
-/// Dónde se renderiza: la salida de programa (lienzo completo, para el
-/// codificador) o el preview (al tamaño exacto en pantalla).
+/// DÃ³nde se renderiza: la salida de programa (lienzo completo, para el
+/// codificador) o el preview (al tamaÃ±o exacto en pantalla).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Target {
     Program,
@@ -502,20 +502,20 @@ struct CachedImage {
     kind: SourceKind,
     detail: ImageDetail,
     raster: Option<std::rc::Rc<Raster>>,
-    /// Desde cuándo no se ve en ningún lienzo (ver `Compositor::retain_sources`).
+    /// Desde cuÃ¡ndo no se ve en ningÃºn lienzo (ver `Compositor::retain_sources`).
     hidden_since: Option<std::time::Instant>,
-    /// Imagen de archivo que se está preparando en otro hilo (ver `Compositor::file_image`).
+    /// Imagen de archivo que se estÃ¡ preparando en otro hilo (ver `Compositor::file_image`).
     loading: Option<std::sync::mpsc::Receiver<Option<PixelBuffer>>>,
 }
 
-/// Memoria para imágenes y textos que ya no se ven. Volver a su escena no los
-/// rasteriza otra vez en el hilo de composición (un archivo grande costaba
+/// Memoria para imÃ¡genes y textos que ya no se ven. Volver a su escena no los
+/// rasteriza otra vez en el hilo de composiciÃ³n (un archivo grande costaba
 /// varios frames al cambiar de escena en directo). Se sueltan los que llevan
-/// más tiempo ocultos.
+/// mÃ¡s tiempo ocultos.
 const HIDDEN_IMAGES_BYTES: u64 = 256 * 1024 * 1024;
 
-/// Reserva la caché grande para cambios de escena recientes. En presión
-/// crítica sólo se conservan las imágenes visibles.
+/// Reserva la cachÃ© grande para cambios de escena recientes. En presiÃ³n
+/// crÃ­tica sÃ³lo se conservan las imÃ¡genes visibles.
 fn trim_images(cache: &mut SharedImages, now: std::time::Instant, pressure: u64) {
     let (budget, ttl) = match pressure {
         4.. => (0, 0),
@@ -529,7 +529,7 @@ fn trim_images(cache: &mut SharedImages, now: std::time::Instant, pressure: u64)
     evict_hidden(cache, budget);
 }
 
-/// Suelta las imágenes ocultas más antiguas hasta que las ocultas ocupen como
+/// Suelta las imÃ¡genes ocultas mÃ¡s antiguas hasta que las ocultas ocupen como
 /// mucho `budget` bytes.
 fn evict_hidden(cache: &mut HashMap<u64, Vec<CachedImage>>, budget: u64) {
     let mut hidden: Vec<(std::time::Instant, u64, u64)> = cache.iter()
@@ -554,7 +554,7 @@ fn evict_hidden(cache: &mut HashMap<u64, Vec<CachedImage>>, budget: u64) {
     }
 }
 
-// Estado visible que no forma parte de la configuración de la fuente.
+// Estado visible que no forma parte de la configuraciÃ³n de la fuente.
 #[derive(PartialEq)]
 enum ImageDetail {
     Static,
@@ -578,7 +578,7 @@ pub struct MetalResources {
     sampler: Retained<ProtocolObject<dyn MTLSamplerState>>,
 }
 
-/// Imágenes ya rasterizadas (archivos, textos, cuentas atrás, chat) por fuente.
+/// ImÃ¡genes ya rasterizadas (archivos, textos, cuentas atrÃ¡s, chat) por fuente.
 /// La comparten los dos lienzos: una imagen no se rasteriza ni se guarda dos
 /// veces. `loaded_seq` sube cuando termina una carga en segundo plano para que
 /// ambos lienzos se enteren aunque el primero ya consumiera el receptor.
@@ -605,12 +605,12 @@ impl std::ops::DerefMut for SharedImages {
 
 type ImageCache = std::rc::Rc<std::cell::RefCell<SharedImages>>;
 
-// Sólo guarda descriptores. Las superficies de captura y de los pools conservan
+// SÃ³lo guarda descriptores. Las superficies de captura y de los pools conservan
 // su ciclo de vida aunque cambien las resoluciones o desaparezca una fuente.
 type TextureLayout = (MTLPixelFormat, usize, usize, MTLTextureUsage);
 const MAX_TEXTURE_LAYOUTS: usize = 24;
 
-/// Envío a Metal ya encolado (`commit`), pendiente de `waitUntilCompleted`.
+/// EnvÃ­o a Metal ya encolado (`commit`), pendiente de `waitUntilCompleted`.
 pub struct PendingRender {
     command: Retained<CommandBuffer>,
     buffer: PixelBuffer,
@@ -634,29 +634,29 @@ pub struct Compositor {
     prepared: Vec<PreparedLayer>,
     spare_layers: Vec<Layer>,
     warned_format: bool,
-    /// Tamaño nativo de cada fuente (según el último frame o recurso cargado).
+    /// TamaÃ±o nativo de cada fuente (segÃºn el Ãºltimo frame o recurso cargado).
     pub native_sizes: HashMap<u64, (f32, f32)>,
     sizes_changed: bool,
-    /// Mensaje del chat que pintan las fuentes «Chat individual»; sin él no se ven.
+    /// Mensaje del chat que pintan las fuentes Â«Chat individualÂ»; sin Ã©l no se ven.
     chat: Option<std::sync::Arc<ChatHighlight>>,
     /// Inicio de la entrada, solapada con el final de la salida anterior.
     chat_since: Option<std::time::Instant>,
     chat_leaving: Vec<DepartingChat>,
-    /// Instante del fotograma que se compone: con él avanzan las animaciones del
-    /// mensaje, a pasos iguales aunque la composición empiece antes o después.
+    /// Instante del fotograma que se compone: con Ã©l avanzan las animaciones del
+    /// mensaje, a pasos iguales aunque la composiciÃ³n empiece antes o despuÃ©s.
     clock: std::time::Instant,
     /// Queda por renderizar al menos el fotograma final reposado (ya dentro o ya fuera).
     chat_settling: bool,
-    /// Dónde queda la tarjeta de ese mensaje en el lienzo (x, y, ancho, alto), ya reposada.
+    /// DÃ³nde queda la tarjeta de ese mensaje en el lienzo (x, y, ancho, alto), ya reposada.
     pub chat_rect: Option<(f32, f32, f32, f32)>,
-    /// Fuentes «Chat» que se ven en este lienzo y los mensajes que muestran.
+    /// Fuentes Â«ChatÂ» que se ven en este lienzo y los mensajes que muestran.
     feeds: HashMap<u64, chat_feed::Feed>,
     feed_messages: std::sync::Arc<Vec<ChatMessage>>,
-    /// En directo no se enseñan los mensajes de ejemplo.
+    /// En directo no se enseÃ±an los mensajes de ejemplo.
     feed_live: bool,
-    /// Alerta que pintan las fuentes «Alertas de Twitch».
+    /// Alerta que pintan las fuentes Â«Alertas de TwitchÂ».
     alert: twitch_alerts::Shown,
-    /// Capas de esas fuentes del último `compose`: no entran en la salida común
+    /// Capas de esas fuentes del Ãºltimo `compose`: no entran en la salida comÃºn
     /// (ver `take_twitch_layers`).
     twitch_layers: Vec<Layer>,
     twitch_preview_only: bool,
@@ -686,10 +686,10 @@ fn build_reduce_pipeline(
     format: MTLPixelFormat,
 ) -> Option<Retained<ProtocolObject<dyn MTLRenderPipelineState>>> {
     let shaders = (ns_string!("box_vertex"), ns_string!("box_fragment"));
-    new_pipeline(device, library, shaders, format, "el pipeline de reducción", |_| {})
+    new_pipeline(device, library, shaders, format, "el pipeline de reducciÃ³n", |_| {})
 }
 
-/// Pipeline de un par de shaders (vértice, fragmento) con un único color de
+/// Pipeline de un par de shaders (vÃ©rtice, fragmento) con un Ãºnico color de
 /// salida en `format`; `configure` ajusta su mezcla. `what` lo nombra en el
 /// aviso si falla.
 fn new_pipeline(
@@ -744,7 +744,7 @@ impl MetalResources {
         sampler_desc.setTAddressMode(MTLSamplerAddressMode::ClampToEdge);
         let sampler = device.newSamplerStateWithDescriptor(&sampler_desc)?;
         if super::frame_timings_enabled() {
-            log::info!("Preparación Metal: {:.2} ms", start.elapsed().as_secs_f64() * 1000.0);
+            log::info!("PreparaciÃ³n Metal: {:.2} ms", start.elapsed().as_secs_f64() * 1000.0);
         }
         Some(Self { device, queue, pipeline_y, pipeline_cbcr, reduce, sampler })
     }
@@ -816,7 +816,7 @@ impl Compositor {
         }
     }
 
-    /// Al acabar el fundido sólo sobran los buffers intermedios. CoreVideo
+    /// Al acabar el fundido sÃ³lo sobran los buffers intermedios. CoreVideo
     /// conserva las superficies que sigue usando el preview o VideoToolbox.
     pub fn finish_transition(&self) {
         for pool in self.out_pool.iter().chain(&self.preview_pool) {
@@ -824,7 +824,7 @@ impl Compositor {
         }
     }
 
-    /// Usa la caché de imágenes de `other` (deben componer en el mismo hilo).
+    /// Usa la cachÃ© de imÃ¡genes de `other` (deben componer en el mismo hilo).
     pub fn share_images(&mut self, other: &Compositor) {
         self.cache = other.cache.clone();
         if std::ptr::eq(&*self.metal.queue, &*other.metal.queue) {
@@ -843,13 +843,13 @@ impl Compositor {
         trim_images(&mut cache, now, pressure);
     }
 
-    /// Ambos lienzos están inactivos. Al despertar se resolverá la escena actual.
+    /// Ambos lienzos estÃ¡n inactivos. Al despertar se resolverÃ¡ la escena actual.
     pub fn clear_images(&self) {
         self.cache.borrow_mut().clear();
     }
 
-    /// Conserva el tamaño de las fuentes de ambas escenas para el editor.
-    /// Sólo los ids con valor true siguen mostrando una imagen en algún lienzo.
+    /// Conserva el tamaÃ±o de las fuentes de ambas escenas para el editor.
+    /// SÃ³lo los ids con valor true siguen mostrando una imagen en algÃºn lienzo.
     pub fn retain_sources(&mut self, keep: &HashMap<u64, bool>, chat: Option<std::sync::Arc<ChatHighlight>>) {
         self.feeds.retain(|id, _| keep.get(id) == Some(&true));
         let chat_changed = self.chat != chat;
@@ -860,7 +860,7 @@ impl Compositor {
             if let Some(old) = self.chat.take().filter(|_| age > std::time::Duration::ZERO) {
                 self.chat_leaving.push(DepartingChat { chat: old, since: self.clock, age, replaced: chat.is_some() });
             }
-            // Si aún no se veía el pendiente, se sustituye sin reiniciar la espera.
+            // Si aÃºn no se veÃ­a el pendiente, se sustituye sin reiniciar la espera.
             let start = self.chat_leaving.last().map_or(self.clock, |old| self.clock.max(old.since + CHAT_RELAY));
             self.chat_since = chat.is_some().then_some(start);
             self.chat_settling = true;
@@ -872,7 +872,7 @@ impl Compositor {
                 entries.iter_mut().for_each(|e| e.hidden_since = None);
                 return true;
             }
-            // Las cuentas atrás y el chat cambian solos: no merece la pena guardarlos.
+            // Las cuentas atrÃ¡s y el chat cambian solos: no merece la pena guardarlos.
             entries.retain(|e| e.detail == ImageDetail::Static && e.raster.is_some());
             entries.iter_mut().for_each(|e| _ = e.hidden_since.get_or_insert(now));
             !entries.is_empty()
@@ -892,7 +892,7 @@ impl Compositor {
         std::mem::take(&mut self.sizes_changed)
     }
 
-    /// Resuelve la escena en una lista de capas (no renderiza aún).
+    /// Resuelve la escena en una lista de capas (no renderiza aÃºn).
     #[cfg(test)]
     pub fn compose(&mut self, scene: &Scene, frame_for: impl FnMut(usize) -> Option<SourceFrame>) -> Vec<Layer> {
         self.poll_images();
@@ -916,7 +916,7 @@ impl Compositor {
         layers.reserve(scene.sources.len());
         for (index, source) in scene.sources.iter().enumerate() {
             if !source.visible || source.w < 1.0 || source.h < 1.0 || source.opacity <= 0.001 {
-                // Puede seguir viéndose en el otro lienzo: aquí ya no hay que prepararla.
+                // Puede seguir viÃ©ndose en el otro lienzo: aquÃ­ ya no hay que prepararla.
                 self.feeds.remove(&source.id);
                 continue;
             }
@@ -972,9 +972,9 @@ impl Compositor {
             if iw < 1.0 || ih < 1.0 {
                 continue;
             }
-            // Se guarda el tamaño sin recortar: es la referencia del recorte.
+            // Se guarda el tamaÃ±o sin recortar: es la referencia del recorte.
             self.note_size(source.id, (iw, ih));
-            // "Contain": la parte visible nunca se deforma dentro de su rectángulo.
+            // "Contain": la parte visible nunca se deforma dentro de su rectÃ¡ngulo.
             let ((x, y, w, h), _) = contain(source.rect(), source.crop.visible((iw, ih)));
             let region = source.crop.uv((iw, ih));
             let effects = &source.effects;
@@ -985,13 +985,13 @@ impl Compositor {
                 Mask::Circle => 1.0e6,
             };
             let border = effects.border_width.clamp(0.0, w.min(h) / 2.0);
-            // El círculo es de verdad un círculo, centrado en la imagen (no una cápsula).
+            // El cÃ­rculo es de verdad un cÃ­rculo, centrado en la imagen (no una cÃ¡psula).
             let (shape_w, shape_h) = if effects.mask == Mask::Circle { (w.min(h), w.min(h)) } else { (w, h) };
             let shape = Shape { w: shape_w, h: shape_h, radius, border, border_rgb: effects.border_rgb };
             if effects.shadow {
                 let blur = (w.min(h) * 0.05).clamp(6.0, 48.0);
                 let dy = blur * 0.45;
-                // La silueta de la persona proyecta su sombra en el mismo rectángulo;
+                // La silueta de la persona proyecta su sombra en el mismo rectÃ¡ngulo;
                 // la forma, en uno ampliado para que quepa el desenfoque.
                 let (sx, sy, sw, sh) = if person.is_some() {
                     (x, y + dy, w, h)
@@ -1021,7 +1021,7 @@ impl Compositor {
                 fx: LayerFx { person, shape: shaped.then_some(shape), shadow: None, fade: None },
             });
         }
-        // Con la animación acabada, esto ya es su estado final.
+        // Con la animaciÃ³n acabada, esto ya es su estado final.
         self.chat_settling &= self.chat_animating();
         self.alert.settling &= self.alert.animating(self.clock);
         layers
@@ -1037,8 +1037,8 @@ impl Compositor {
             if let Some(hit) = entries.iter().find(|e| e.kind == source.kind && e.detail == detail) {
                 return hit.raster.clone();
             }
-            // Sólo el chat y las alertas tienen dos variantes simultáneas (ancho por lienzo).
-            // Suelta el mensaje o el segundo de la cuenta atrás anterior antes de rasterizar el nuevo.
+            // SÃ³lo el chat y las alertas tienen dos variantes simultÃ¡neas (ancho por lienzo).
+            // Suelta el mensaje o el segundo de la cuenta atrÃ¡s anterior antes de rasterizar el nuevo.
             entries.retain(|e| match (&e.detail, &detail) {
                 (ImageDetail::Chat(old, _), ImageDetail::Chat(_, _)) => e.kind == source.kind
                     && (self.chat.as_ref() == Some(old) || self.chat_leaving.iter().any(|exit| exit.chat == *old)),
@@ -1047,7 +1047,7 @@ impl Compositor {
                 }
                 _ => false,
             });
-            // Hasta dos anchos por mensaje, también durante el relevo.
+            // Hasta dos anchos por mensaje, tambiÃ©n durante el relevo.
             let variant = |e: &CachedImage| match (&e.detail, &detail) {
                 (ImageDetail::Chat(old, _), ImageDetail::Chat(new, _)) => old == new,
                 _ => true,
@@ -1066,9 +1066,9 @@ impl Compositor {
     }
 
     /// Imagen de archivo. Decodificarla y rasterizarla tarda decenas de ms (una
-    /// 4K, unos 70): se hace en otro hilo para que su primera aparición no se
+    /// 4K, unos 70): se hace en otro hilo para que su primera apariciÃ³n no se
     /// coma frames del directo. Mientras tanto no se dibuja (aparece unos
-    /// frames después) y se invalida la escena una vez al recibirla.
+    /// frames despuÃ©s) y se invalida la escena una vez al recibirla.
     fn file_image(&mut self, source: &Source, path: &str) -> Option<std::rc::Rc<Raster>> {
         static IMAGE_QUEUE: std::sync::LazyLock<DispatchRetained<DispatchQueue>> =
             std::sync::LazyLock::new(|| DispatchQueue::new("dev.midu.midulive.images", None));
@@ -1103,8 +1103,8 @@ impl Compositor {
         None
     }
 
-    /// La cola de imágenes sólo despierta la caché. Procesar la respuesta
-    /// aquí también resuelve imágenes con opacidad cero o sin rectángulo.
+    /// La cola de imÃ¡genes sÃ³lo despierta la cachÃ©. Procesar la respuesta
+    /// aquÃ­ tambiÃ©n resuelve imÃ¡genes con opacidad cero o sin rectÃ¡ngulo.
     pub fn poll_images(&self) {
         let mut cache = self.cache.borrow_mut();
         if !cache.ready.swap(false, std::sync::atomic::Ordering::Acquire) {
@@ -1132,7 +1132,7 @@ impl Compositor {
         self.cache.borrow().values().flatten().any(|e| e.loading.is_some())
     }
 
-    /// ¿Llegó alguna imagen en segundo plano que este lienzo aún no ha compuesto?
+    /// Â¿LlegÃ³ alguna imagen en segundo plano que este lienzo aÃºn no ha compuesto?
     pub fn has_fresh_images(&self) -> bool {
         self.cache.borrow().loaded_seq != self.seen_loaded_seq
     }
@@ -1140,7 +1140,7 @@ impl Compositor {
     /// Pone en hora las animaciones del mensaje del chat: `tick` es el instante del fotograma.
     pub fn set_clock(&mut self, tick: std::time::Instant) {
         self.clock = tick;
-        // También se llama en el lienzo sin preview ni encoder.
+        // TambiÃ©n se llama en el lienzo sin preview ni encoder.
         if self.chat_leaving.first().is_some_and(|old| self.clock >= old.since + CHAT_EXIT) {
             self.chat_leaving.retain(|old| self.clock < old.since + CHAT_EXIT);
             self.cache.borrow_mut().retain(|_, entries| {
@@ -1158,8 +1158,8 @@ impl Compositor {
             self.cache.borrow_mut().remove(&source.id);
             return;
         }
-        // Las salientes quedan detrás. Se prepara la nueva incluso durante
-        // la espera, sin descontar tiempo de la animación al llegar el avatar.
+        // Las salientes quedan detrÃ¡s. Se prepara la nueva incluso durante
+        // la espera, sin descontar tiempo de la animaciÃ³n al llegar el avatar.
         for index in 0..=self.chat_leaving.len() {
             let current = index == self.chat_leaving.len();
             let (chat, pose) = if let Some(old) = self.chat_leaving.get(index) {
@@ -1181,15 +1181,15 @@ impl Compositor {
             if current {
                 self.note_size(source.id, (iw, ih));
             }
-            // Si no cabe en su rectángulo, se reduce.
+            // Si no cabe en su rectÃ¡ngulo, se reduce.
             let fit = (source.w / iw).min(source.h / ih).min(1.0);
-            // Sólo se desplaza: cambiar el tamaño del texto en cada fotograma lo hace temblar.
+            // SÃ³lo se desplaza: cambiar el tamaÃ±o del texto en cada fotograma lo hace temblar.
             let opacity = source.opacity * pose.opacity;
             if opacity == 0. && !self.chat_leaving.is_empty() {
                 continue;
             }
-            // En horizontal va pegado al borde inferior izquierdo del rectángulo (crece
-            // hacia arriba); en vertical, centrado en él.
+            // En horizontal va pegado al borde inferior izquierdo del rectÃ¡ngulo (crece
+            // hacia arriba); en vertical, centrado en Ã©l.
             let vertical = self.canvas.1 > self.canvas.0;
             let place = |w: f32, h: f32| {
                 if vertical {
@@ -1210,7 +1210,7 @@ impl Compositor {
     }
 
     /// El mensaje del chat o la alerta de Twitch siguen entrando o saliendo: hay
-    /// que componer cada frame aunque no cambie nada más.
+    /// que componer cada frame aunque no cambie nada mÃ¡s.
     pub fn animating(&self) -> bool {
         self.chat_animating() || self.alert.animating(self.clock)
     }
@@ -1222,7 +1222,7 @@ impl Compositor {
         }
     }
 
-    /// Pone al día las fuentes «Chat» con los últimos mensajes. Devuelve si hay
+    /// Pone al dÃ­a las fuentes Â«ChatÂ» con los Ãºltimos mensajes. Devuelve si hay
     /// que volver a componer. Se llama en cada tick: sin novedades no hace nada.
     pub fn update_feeds(&mut self, messages: &std::sync::Arc<Vec<ChatMessage>>, live: bool) -> bool {
         let changed = live != self.feed_live || !std::sync::Arc::ptr_eq(messages, &self.feed_messages);
@@ -1254,7 +1254,7 @@ fn rasterize_on(device: &ProtocolObject<dyn MTLDevice>, image: Retained<CIImage>
     if !(w.is_finite() && h.is_finite()) || w < 1.0 || h < 1.0 || w > 16384.0 || h > 16384.0 {
         return None;
     }
-    // `ci::render` vacía las cachés de CoreImage al acabar (retiene cientos de MB).
+    // `ci::render` vacÃ­a las cachÃ©s de CoreImage al acabar (retiene cientos de MB).
     let pool = BufferPool::new(w as u32, h as u32, kCVPixelFormatType_32BGRA, ColorMatrix::Bt709)?;
     let mut buffer = pool.next_mut()?;
     let color_space = platform::cg::srgb()?;
@@ -1264,14 +1264,14 @@ fn rasterize_on(device: &ProtocolObject<dyn MTLDevice>, image: Retained<CIImage>
 
 impl Compositor {
 
-    /// Renderiza las capas en `target`: la salida de programa a resolución de
-    /// lienzo (NV12 rango vídeo BT.709, para el codificador) o el preview a su
-    /// tamaño en pantalla (NV12 rango completo BT.601).
+    /// Renderiza las capas en `target`: la salida de programa a resoluciÃ³n de
+    /// lienzo (NV12 rango vÃ­deo BT.709, para el codificador) o el preview a su
+    /// tamaÃ±o en pantalla (NV12 rango completo BT.601).
     pub fn render(&mut self, layers: &[Layer], target: Target) -> Option<PixelBuffer> {
         self.render_frame(layers, target, None).map(|(frame, _)| frame)
     }
 
-    /// La previsualización opcional lee los mismos planos que acaba de escribir
+    /// La previsualizaciÃ³n opcional lee los mismos planos que acaba de escribir
     /// Metal. Ambos trabajos se completan antes de publicar cualquiera de los dos.
     pub fn render_frame(
         &mut self,
@@ -1280,11 +1280,11 @@ impl Compositor {
         preview_size: Option<(u32, u32)>,
     ) -> Option<(PixelBuffer, Option<PixelBuffer>)> {
         let frame = self.submit_frame(layers, target, preview_size).and_then(|p| self.complete_render(p));
-        // Un fallo en la conversión opcional no debe estropear el fotograma de emisión.
+        // Un fallo en la conversiÃ³n opcional no debe estropear el fotograma de emisiÃ³n.
         frame.or_else(|| preview_size.and_then(|_| self.render(layers, target).map(|frame| (frame, None))))
     }
 
-    /// Encola la composición de un fotograma en la GPU (`commit`) sin esperar aún:
+    /// Encola la composiciÃ³n de un fotograma en la GPU (`commit`) sin esperar aÃºn:
     /// permite encadenar ambos lienzos en la misma cola Metal antes de esperar.
     pub fn submit_frame(
         &mut self,
@@ -1296,7 +1296,7 @@ impl Compositor {
         self.commit_frame(layers, target, preview_size, command)
     }
 
-    /// Las escenas intermedias, el fundido y su preview comparten un envío. Las
+    /// Las escenas intermedias, el fundido y su preview comparten un envÃ­o. Las
     /// capas mantienen vivos los buffers del pool hasta que termina la GPU.
     #[cfg(test)]
     pub fn render_transition(
@@ -1342,8 +1342,8 @@ impl Compositor {
         self.commit_frame(&layers, target, preview_size, command)
     }
 
-    /// Si un envío falla a medias, su comando no llega a la GPU: suelta las
-    /// texturas que retenía y las copias reducidas, que quizá nunca se pintaron.
+    /// Si un envÃ­o falla a medias, su comando no llega a la GPU: suelta las
+    /// texturas que retenÃ­a y las copias reducidas, que quizÃ¡ nunca se pintaron.
     fn abort_submit<T>(&mut self) -> Option<T> {
         self.reduced_pool.borrow_mut().clear();
         self.in_flight_textures.clear();
@@ -1492,10 +1492,10 @@ impl Compositor {
 
     fn draw(&mut self, layers: &[Layer], planes: &[Texture; 2], command: &CommandBuffer, target: Format) -> Option<()> {
         let (cw, ch) = (self.canvas.0 as f32, self.canvas.1 as f32);
-        // Píxeles de destino por píxel de lienzo (para el antialias de las formas).
+        // PÃ­xeles de destino por pÃ­xel de lienzo (para el antialias de las formas).
         let k = planes[0].width() as f32 / cw.max(1.0);
         // Una capa de color opaco que cubre todo el destino tapa por completo las
-        // anteriores. Sus tamaños nativos ya se han resuelto para el editor.
+        // anteriores. Sus tamaÃ±os nativos ya se han resuelto para el editor.
         let background = layers.iter().enumerate().rev().find_map(|(i, layer)| {
             let LayerContent::Color(rgb) = layer.content else { return None };
             (layer.opacity >= 1.0 && layer.fx.shadow.is_none() && layer.fx.shape.is_none() && layer.fx.person.is_none()
@@ -1603,7 +1603,7 @@ impl Compositor {
                         prepared.push((uniforms, Some(y), Some(c), person, stamp.map(ReductionKey::Frame)));
                     } else if !self.warned_format {
                         self.warned_format = true;
-                        log::warn!("Formato de píxel no soportado en una fuente: {format:#x}");
+                        log::warn!("Formato de pÃ­xel no soportado en una fuente: {format:#x}");
                     }
                 }
             }
@@ -1661,7 +1661,7 @@ pub(super) fn direct_preview(frame: &PixelBuffer, w: u32, h: u32) -> bool {
 }
 
 /// Una capa lista para dibujar: sus uniformes y sus texturas (plano principal,
-/// croma y máscara de la persona).
+/// croma y mÃ¡scara de la persona).
 type PreparedLayer = (Uniforms, Option<Texture>, Option<Texture>, Option<Texture>, Option<ReductionKey>);
 
 #[derive(Clone)]
@@ -1684,8 +1684,8 @@ impl ReductionKey {
     }
 }
 
-/// Las dos escenas envían sus comandos en orden a la misma cola de Metal.
-/// El formato distingue la luma del croma del mismo sello de publicación.
+/// Las dos escenas envÃ­an sus comandos en orden a la misma cola de Metal.
+/// El formato distingue la luma del croma del mismo sello de publicaciÃ³n.
 struct Reduction {
     texture: Texture,
     bytes: usize,
@@ -1697,8 +1697,8 @@ struct Reduction {
 const REDUCED_POOL_BYTES: usize = 24 * 1024 * 1024;
 const REDUCED_POOL_MAX: usize = 6;
 
-/// Reducción (texels de origen por píxel de destino, en el eje mayor) con la
-/// que se dibujará `texture` en la capa.
+/// ReducciÃ³n (texels de origen por pÃ­xel de destino, en el eje mayor) con la
+/// que se dibujarÃ¡ `texture` en la capa.
 fn downscale(uniforms: &Uniforms, texture: &Texture) -> f32 {
     let [u0, v0, u1, v1] = uniforms.region;
     let sx = (u1 - u0).abs() * texture.width() as f32 / uniforms.quad[0].max(1.0);
@@ -1706,7 +1706,7 @@ fn downscale(uniforms: &Uniforms, texture: &Texture) -> f32 {
     sx.max(sy)
 }
 
-/// Factor de reducción previa (potencia de 2) que deja `scale` en 2× o menos.
+/// Factor de reducciÃ³n previa (potencia de 2) que deja `scale` en 2Ã— o menos.
 fn reduction_factor(scale: f32) -> usize {
     if scale <= 2.5 {
         return 1;
@@ -1716,10 +1716,10 @@ fn reduction_factor(scale: f32) -> usize {
 }
 
 impl Compositor {
-    /// Las texturas que se reducen más de 2,5× (una pantalla 4K en un recuadro
+    /// Las texturas que se reducen mÃ¡s de 2,5Ã— (una pantalla 4K en un recuadro
     /// o en el lienzo vertical) se sustituyen por una copia reducida por bloques
-    /// hasta que quede 2× o menos: el Lanczos de 4 taps sólo filtra bien hasta
-    /// ahí y, sin ella, las líneas finas y el texto salen con moiré y parpadean
+    /// hasta que quede 2Ã— o menos: el Lanczos de 4 taps sÃ³lo filtra bien hasta
+    /// ahÃ­ y, sin ella, las lÃ­neas finas y el texto salen con moirÃ© y parpadean
     /// al moverse. Sale en la GPU, en el mismo comando, antes de dibujar.
     fn reduce_strong_downscales(
         &mut self,
@@ -1786,7 +1786,7 @@ impl Compositor {
                 *slot = Some(reduced);
             }
         }
-        // Las capas aún conservan las texturas que necesita este comando.
+        // Las capas aÃºn conservan las texturas que necesita este comando.
         let mut bytes: usize = pool.iter().map(|r| r.bytes).sum();
         while pool.len() > REDUCED_POOL_MAX || bytes > REDUCED_POOL_BYTES {
             let ix = pool.iter().position(|r| !r.used).unwrap_or(0);
@@ -1796,7 +1796,7 @@ impl Compositor {
     }
 }
 
-/// ¿El frame declara matriz BT.601? (Por defecto se asume BT.709.)
+/// Â¿El frame declara matriz BT.601? (Por defecto se asume BT.709.)
 fn is_bt601(frame: &PixelBuffer) -> bool {
     frame.is_bt601()
 }
@@ -1808,7 +1808,7 @@ fn load_image(path: &str) -> Option<Retained<CIImage>> {
     platform::ci::load(path)
 }
 
-/// Tamaño en píxeles de una imagen en disco.
+/// TamaÃ±o en pÃ­xeles de una imagen en disco.
 pub fn image_size(path: &str) -> Option<(f32, f32)> {
     objc2::rc::autoreleasepool(|_| {
         let extent = load_image(path)?.bounds();
@@ -1818,14 +1818,14 @@ pub fn image_size(path: &str) -> Option<(f32, f32)> {
 
 // ---------- Textos con CoreGraphics ----------
 //
-// Textos, cuentas atrás y mensajes del chat cambian a menudo (una cuenta atrás,
+// Textos, cuentas atrÃ¡s y mensajes del chat cambian a menudo (una cuenta atrÃ¡s,
 // cada segundo). Rasterizarlos con CoreImage obliga a crear un `CIContext`:
-// ~20 ms de CPU en el hilo de composición, escrituras en disco (caché de
-// librerías Metal) y un pico de ~150 MB. Con CoreGraphics cuesta ~1 ms y da los
-// mismos píxeles: el texto se dibuja como `CIAttributedTextImageGenerator`
+// ~20 ms de CPU en el hilo de composiciÃ³n, escrituras en disco (cachÃ© de
+// librerÃ­as Metal) y un pico de ~150 MB. Con CoreGraphics cuesta ~1 ms y da los
+// mismos pÃ­xeles: el texto se dibuja como `CIAttributedTextImageGenerator`
 // (AppKit sin suavizado de fuentes) y, si hay fondo, se compone en luz lineal
-// como haría CoreImage. Las cajas siguen saliendo del generador de CoreImage
-// (medir no necesita contexto), así que los tamaños no cambian.
+// como harÃ­a CoreImage. Las cajas siguen saliendo del generador de CoreImage
+// (medir no necesita contexto), asÃ­ que los tamaÃ±os no cambian.
 
 /// Texto listo para dibujar con su caja.
 struct TextBlock {
@@ -1836,11 +1836,11 @@ struct TextBlock {
 enum TextContent {
     /// Con AppKit y la caja que le da CoreImage. No vale en segundo plano.
     AppKit(Retained<NSAttributedString>),
-    /// Una línea de Core Text.
+    /// Una lÃ­nea de Core Text.
     Line(Line),
 }
 
-/// Rectángulo redondeado relleno de un color.
+/// RectÃ¡ngulo redondeado relleno de un color.
 struct Fill {
     rect: CGRect,
     rgb: u32,
@@ -1855,16 +1855,16 @@ impl Fill {
     }
 }
 
-/// Imagen hecha de rectángulos redondeados (el primero, el fondo) y textos
+/// Imagen hecha de rectÃ¡ngulos redondeados (el primero, el fondo) y textos
 /// encima, en coordenadas con el origen abajo a la izquierda (como CoreImage).
 struct Card {
     size: (f64, f64),
-    /// Se pintan en orden, antes que las imágenes y los textos.
+    /// Se pintan en orden, antes que las imÃ¡genes y los textos.
     fills: Vec<Fill>,
     images: Vec<CardImage>,
     /// Cada texto con la esquina inferior izquierda de su caja.
     texts: Vec<(TextBlock, CGPoint)>,
-    /// Desenfoque de la sombra de imágenes y textos (0 = sin sombra).
+    /// Desenfoque de la sombra de imÃ¡genes y textos (0 = sin sombra).
     shadow: f64,
 }
 
@@ -1887,7 +1887,7 @@ impl CardImage {
 }
 
 impl Card {
-    /// Un texto suelto, del tamaño de su caja.
+    /// Un texto suelto, del tamaÃ±o de su caja.
     fn text(block: TextBlock) -> Self {
         let size = (block.extent.size.width.ceil(), block.extent.size.height.ceil());
         Self { size, fills: Vec::new(), images: Vec::new(), texts: vec![(block, CGPoint::new(0.0, 0.0))], shadow: 0.0 }
@@ -1899,7 +1899,7 @@ impl Card {
 }
 
 /// Crea, mide o dibuja textos de AppKit, de uno en uno: si dos hilos sueltan una
-/// `NSFont` a la vez (la interfaz también mide cuentas atrás), el proceso puede caer.
+/// `NSFont` a la vez (la interfaz tambiÃ©n mide cuentas atrÃ¡s), el proceso puede caer.
 fn appkit_text<T>(work: impl FnOnce() -> T) -> T {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -1919,7 +1919,7 @@ fn text_block(text: &str, font: &NSFont, rgb: u32) -> Option<TextBlock> {
     Some(TextBlock { content: TextContent::AppKit(string), extent })
 }
 
-/// Como `text_block`, en una línea y desde cualquier hilo.
+/// Como `text_block`, en una lÃ­nea y desde cualquier hilo.
 fn line_block(text: &str, font: &LineFont, rgb: u32) -> Option<TextBlock> {
     if text.is_empty() {
         return None;
@@ -1962,7 +1962,7 @@ fn draw_text(ctx: &CGContext, block: &TextBlock, origin: CGPoint) {
     NSGraphicsContext::setCurrentContext(previous.as_deref());
 }
 
-/// El texto rasterizado a su tamaño (como la imagen del generador de CoreImage).
+/// El texto rasterizado a su tamaÃ±o (como la imagen del generador de CoreImage).
 fn text_bitmap(block: &TextBlock) -> Option<CFRetained<CGImage>> {
     let (w, h) = (block.extent.size.width.ceil() as usize, block.extent.size.height.ceil() as usize);
     let ctx = bgra_context(w.max(1), h.max(1))?;
@@ -1977,7 +1977,7 @@ fn rasterize_card(card: &Card) -> Option<PixelBuffer> {
     rasterize_card_with_pool(card, &mut pool)
 }
 
-/// Pinta los fondos, las imágenes y los textos de `card`.
+/// Pinta los fondos, las imÃ¡genes y los textos de `card`.
 fn paint_card(ctx: &CGContext, card: &Card) {
     for &Fill { rect, rgb, alpha, radius } in &card.fills {
         let color = platform::cg::srgb_color(rgb, alpha);
@@ -2018,7 +2018,7 @@ fn rasterize_card_with_pool(card: &Card, cached_pool: &mut Option<BufferPool>) -
         return None;
     }
     let (wu, hu) = (w as usize, h as usize);
-    // Para la composición: el resultado en luz lineal (16 bits, como CoreImage).
+    // Para la composiciÃ³n: el resultado en luz lineal (16 bits, como CoreImage).
     let composed = if card.fills.is_empty() && card.images.is_empty() && card.texts.len() == 1 && card.shadow <= 0.0 {
         None
     } else {
@@ -2031,7 +2031,7 @@ fn rasterize_card_with_pool(card: &Card, cached_pool: &mut Option<BufferPool>) -
     let image = match composed {
         Some(image) => image,
         None => {
-            // Un texto suelto, dibujado a su tamaño (el de la tarjeta).
+            // Un texto suelto, dibujado a su tamaÃ±o (el de la tarjeta).
             let ctx = bgra_context(wu, hu)?;
             if let Some((block, origin)) = card.texts.first() {
                 draw_text(&ctx, block, *origin);
@@ -2051,10 +2051,10 @@ fn rasterize_card_with_pool(card: &Card, cached_pool: &mut Option<BufferPool>) -
 
 // ---------- Mensaje del chat ----------
 
-/// Reparte `text` en líneas que no superan `max` según `measure`. Las palabras
-/// más largas que una línea se parten por caracteres. Busca cada corte por
-/// bisección: medir texto es lo que más cuesta, y un enlace o un mensaje de spam
-/// de cientos de caracteres no puede costar una medida por carácter.
+/// Reparte `text` en lÃ­neas que no superan `max` segÃºn `measure`. Las palabras
+/// mÃ¡s largas que una lÃ­nea se parten por caracteres. Busca cada corte por
+/// bisecciÃ³n: medir texto es lo que mÃ¡s cuesta, y un enlace o un mensaje de spam
+/// de cientos de caracteres no puede costar una medida por carÃ¡cter.
 fn wrap_lines(text: &str, max: f64, mut measure: impl FnMut(&str) -> f64) -> Vec<String> {
     // El mayor `n` de `1..=len` con el que cabe `text(n)`; 0 si no cabe ninguno.
     let mut longest = |len: usize, text: &dyn Fn(usize) -> String| {
@@ -2076,7 +2076,7 @@ fn wrap_lines(text: &str, max: f64, mut measure: impl FnMut(&str) -> f64) -> Vec
                 words.drain(..fit);
                 continue;
             }
-            // No cabe ni una palabra: lo que quepa de ella, y el resto sigue en la siguiente línea.
+            // No cabe ni una palabra: lo que quepa de ella, y el resto sigue en la siguiente lÃ­nea.
             let chars: Vec<char> = words.pop_front().unwrap_or_default().chars().collect();
             let fit = longest(chars.len(), &|n| chars[..n].iter().collect()).max(1);
             lines.push(chars.iter().take(fit).collect());
@@ -2088,8 +2088,8 @@ fn wrap_lines(text: &str, max: f64, mut measure: impl FnMut(&str) -> f64) -> Vec
     lines
 }
 
-/// Interpolación de quinto grado con velocidad y aceleración nulas en
-/// ambos extremos. La simetría evita sobrepasar el destino por redondeo.
+/// InterpolaciÃ³n de quinto grado con velocidad y aceleraciÃ³n nulas en
+/// ambos extremos. La simetrÃ­a evita sobrepasar el destino por redondeo.
 fn glide(t: f32) -> f32 {
     let t = t.clamp(0., 1.);
     let x = t.min(1. - t);
@@ -2115,7 +2115,7 @@ impl DepartingChat {
         let elapsed = clock.saturating_duration_since(self.since);
         let t = elapsed.as_secs_f32() / CHAT_EXIT.as_secs_f32();
         // Si se interrumpe la subida, conserva su velocidad y cambia de
-        // dirección gradualmente. No recupera opacidad al empezar a salir.
+        // direcciÃ³n gradualmente. No recupera opacidad al empezar a salir.
         let rising = ChatPose::entering(self.age + elapsed);
         let from = ChatPose::entering(self.age);
         // En el relevo ambas tarjetas avanzan hacia arriba, sin cruzarse.
@@ -2128,7 +2128,7 @@ impl DepartingChat {
     }
 }
 
-/// Dónde está el mensaje del chat mientras entra o sale.
+/// DÃ³nde estÃ¡ el mensaje del chat mientras entra o sale.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct ChatPose {
     /// Desplazamiento vertical relativo. Cero es reposo, negativo sube al dar paso al siguiente.
@@ -2155,11 +2155,11 @@ impl ChatPose {
 
 /// Fondo de la tarjeta del chat (y color de la inicial del autor).
 const CHAT_BACKGROUND: u32 = 0x101116;
-/// Radio de la tarjeta del chat, en proporción al tamaño de letra.
+/// Radio de la tarjeta del chat, en proporciÃ³n al tamaÃ±o de letra.
 const CHAT_RADIUS: f64 = 0.55;
 
-/// Inicial del autor para su círculo: la primera letra o cifra del nombre (sin
-/// la @ de YouTube), en mayúscula.
+/// Inicial del autor para su cÃ­rculo: la primera letra o cifra del nombre (sin
+/// la @ de YouTube), en mayÃºscula.
 fn chat_initial(name: &str) -> Option<String> {
     let name = name.trim();
     let first = name.chars().find(|c| c.is_alphanumeric()).or_else(|| name.chars().next())?;
@@ -2172,7 +2172,7 @@ const EMOTE: char = '\u{FFFC}';
 const LEAD: char = '\u{FFFB}';
 
 /// El texto del mensaje con `EMOTE` en lugar de cada emoji con imagen, y esas
-/// imágenes en orden. Las que no se pueden leer se quedan como texto; las que aún
+/// imÃ¡genes en orden. Las que no se pueden leer se quedan como texto; las que aÃºn
 /// no han llegado (sin bytes), como un hueco.
 fn chat_text(chat: &ChatHighlight) -> (String, Vec<Option<CFRetained<CGImage>>>) {
     rich_text(&chat.text, &chat.emotes)
@@ -2200,15 +2200,15 @@ fn rich_text(
     (text, images)
 }
 
-/// Tarjeta del mensaje destacado: cabecera con la foto del autor (o un círculo
+/// Tarjeta del mensaje destacado: cabecera con la foto del autor (o un cÃ­rculo
 /// de su color con su inicial) y su nombre (en ese color, que la interfaz ya aclara), y
-/// debajo el texto partido en líneas de como mucho `max_width` píxeles, todo
+/// debajo el texto partido en lÃ­neas de como mucho `max_width` pÃ­xeles, todo
 /// sobre una caja redondeada oscura.
 fn chat_card(chat: &ChatHighlight, style: &ChatOverlayStyle, max_width: f32) -> Option<Card> {
     let size = style.size.clamp(8.0, 400.0) as f64;
     let (pad_x, pad_y) = ((size * 0.7).round(), (size * 0.6).round());
     let avatar = (size * 1.2).round();
-    // Entre el círculo y el nombre, y entre la cabecera y el mensaje.
+    // Entre el cÃ­rculo y el nombre, y entre la cabecera y el mensaje.
     let (beside, below) = ((size * 0.35).round(), (size * 0.35).round());
     let name_font = NSFont::boldSystemFontOfSize(size * 0.8);
     let initial_font = NSFont::boldSystemFontOfSize(size * 0.62);
@@ -2230,7 +2230,7 @@ fn chat_card(chat: &ChatHighlight, style: &ChatOverlayStyle, max_width: f32) -> 
     let lines_h: f64 = lines.iter().map(|line| line.height).sum();
     let spacing = if name.is_some() && !lines.is_empty() { below } else { 0.0 };
     let (w, h) = ((header_w.max(lines_w) + pad_x * 2.0).ceil(), (header_h + spacing + lines_h + pad_y * 2.0).ceil());
-    // Se coloca de arriba abajo; el origen de la tarjeta está abajo.
+    // Se coloca de arriba abajo; el origen de la tarjeta estÃ¡ abajo.
     let at = |x: f64, top: f64, height: f64| CGPoint::new(x, h - top - height);
     // El color de un Super Chat, sin transparencia para que sea el suyo.
     let mut fills = vec![Fill::whole((w, h), background, if chat.background.is_some() { 1.0 } else { 0.92 }, size * CHAT_RADIUS)];
@@ -2258,12 +2258,12 @@ fn emote_size(size: f64) -> f64 {
     (size * 1.35).round()
 }
 
-/// Reparte el texto de un mensaje (ver `chat_text`) en líneas de como mucho
-/// `max` píxeles, con sus textos (los crea `block`, a tamaño `size`) y emojis
-/// colocados. Si empieza por `LEAD`, deja ahí un hueco de ancho `lead`.
+/// Reparte el texto de un mensaje (ver `chat_text`) en lÃ­neas de como mucho
+/// `max` pÃ­xeles, con sus textos (los crea `block`, a tamaÃ±o `size`) y emojis
+/// colocados. Si empieza por `LEAD`, deja ahÃ­ un hueco de ancho `lead`.
 fn chat_lines(text: &str, size: f64, max: f64, lead: f64, block: impl Fn(&str) -> Option<TextBlock>) -> Vec<ChatCardLine> {
     let (emote, space) = (emote_size(size), (size * 0.28).round());
-    // Reparte una línea en textos y emojis (`None`), cada uno con su x; y su ancho.
+    // Reparte una lÃ­nea en textos y emojis (`None`), cada uno con su x; y su ancho.
     let place = |line: &str| {
         let (line, mut x) = line.strip_prefix(LEAD).map_or((line, 0.0), |rest| (rest, lead));
         let mut parts = Vec::new();
@@ -2299,7 +2299,7 @@ fn chat_lines(text: &str, size: f64, max: f64, lead: f64, block: impl Fn(&str) -
 }
 
 impl Card {
-    /// Pone las líneas de un mensaje, con sus emojis en orden, desde `top` hacia abajo.
+    /// Pone las lÃ­neas de un mensaje, con sus emojis en orden, desde `top` hacia abajo.
     fn add_lines(&mut self, lines: Vec<ChatCardLine>, emotes: Vec<Option<CFRetained<CGImage>>>, left: f64, mut top: f64) {
         let mut emotes = emotes.into_iter();
         for line in lines {
@@ -2319,7 +2319,7 @@ impl Card {
     }
 }
 
-/// Línea del mensaje: textos y emojis (`None`), cada uno con su x.
+/// LÃ­nea del mensaje: textos y emojis (`None`), cada uno con su x.
 struct ChatCardLine {
     parts: Vec<(f64, Option<TextBlock>)>,
     width: f64,
@@ -2328,15 +2328,15 @@ struct ChatCardLine {
     emote: f64,
 }
 
-/// Tamaño de la tarjeta de un mensaje (para pruebas).
+/// TamaÃ±o de la tarjeta de un mensaje (para pruebas).
 #[cfg(test)]
 pub fn chat_size(chat: &ChatHighlight, style: &ChatOverlayStyle, max_width: f32) -> Option<(f32, f32)> {
     appkit_text(|| chat_card(chat, style, max_width).map(|card| card.pixel_size()))
 }
 
-// ---------- Cuenta atrás ----------
+// ---------- Cuenta atrÃ¡s ----------
 
-/// Fuente de la cuenta atrás, siempre con cifras de ancho fijo.
+/// Fuente de la cuenta atrÃ¡s, siempre con cifras de ancho fijo.
 fn countdown_font(style: &CountdownStyle) -> Retained<NSFont> {
     let size = style.size.clamp(4.0, 2000.0) as f64;
     let weight = match style.weight {
@@ -2358,7 +2358,7 @@ fn countdown_font(style: &CountdownStyle) -> Retained<NSFont> {
     NSFont::fontWithDescriptor_size(&descriptor, size).unwrap_or(base)
 }
 
-/// Texto de la cuenta atrás con su caja de fondo opcional (esquinas redondeadas).
+/// Texto de la cuenta atrÃ¡s con su caja de fondo opcional (esquinas redondeadas).
 fn countdown_card(text: &str, style: &CountdownStyle) -> Option<Card> {
     let block = text_block(text, &countdown_font(style), style.rgb)?;
     if !style.background {
@@ -2373,8 +2373,8 @@ fn countdown_card(text: &str, style: &CountdownStyle) -> Option<Card> {
     Some(Card { size: (w, h), fills: vec![background], images: Vec::new(), texts: vec![(block, origin)], shadow: 0.0 })
 }
 
-/// Tamaño de la caja de una cuenta atrás: el de su texto más ancho (duración
-/// completa o texto final), en píxeles de lienzo.
+/// TamaÃ±o de la caja de una cuenta atrÃ¡s: el de su texto mÃ¡s ancho (duraciÃ³n
+/// completa o texto final), en pÃ­xeles de lienzo.
 pub fn countdown_size(countdown: &Countdown) -> Option<(f32, f32)> {
     appkit_text(|| {
         countdown
@@ -2416,8 +2416,8 @@ mod chat_tests {
             let source = &scene.sources[0];
             assert_eq!((card.opacity, shadow.opacity), (1.0, 1.0));
             assert_eq!((card.x, card.y + card.h), (source.x, source.y + source.h));
-            assert!(entering.y > card.y && entering.w == card.w, "sólo sube al entrar");
-            // El mismo mensaje no vuelve a animarse; otro sí.
+            assert!(entering.y > card.y && entering.w == card.w, "sÃ³lo sube al entrar");
+            // El mismo mensaje no vuelve a animarse; otro sÃ­.
             comp.retain_sources(&keep, Some(std::sync::Arc::new(chat.clone())));
             assert!(!comp.animating());
             // Ni cuando llega su avatar.
@@ -2436,7 +2436,7 @@ mod chat_tests {
             comp.clock = comp.chat_since.unwrap() + CHAT_ENTRANCE;
             let (_, card) = chat_layers(&mut comp, &scene);
             assert!(card.opacity == 1.0 && !comp.animating() && !comp.needs_chat_settle());
-            // Al quitarlo, se va con la animación al revés y deja de pintarse.
+            // Al quitarlo, se va con la animaciÃ³n al revÃ©s y deja de pintarse.
             comp.retain_sources(&keep, None);
             chat_layers(&mut comp, &scene);
             assert!(comp.animating() && comp.needs_chat_settle());
@@ -2444,7 +2444,7 @@ mod chat_tests {
             let (_, leaving) = chat_layers(&mut comp, &scene);
             assert!(leaving.opacity > 0.3 && leaving.opacity < 0.8 && leaving.y > card.y, "a medio salir: {}", leaving.opacity);
             comp.set_clock(comp.clock + CHAT_EXIT);
-            assert!(!comp.animating() && comp.needs_chat_settle(), "falta componer el fotograma sin él");
+            assert!(!comp.animating() && comp.needs_chat_settle(), "falta componer el fotograma sin Ã©l");
             assert!(comp.compose(&scene, |_| None).is_empty() && !comp.needs_chat_settle());
             comp.retain_sources(&keep, Some(std::sync::Arc::new(ChatHighlight { text: "Otro".into(), ..Default::default() })));
             // En vertical va centrada en su caja.
@@ -2458,7 +2458,7 @@ mod chat_tests {
         });
     }
 
-    /// A 30 fps ningún fotograma da un salto, ni al arrancar ni al frenar.
+    /// A 30 fps ningÃºn fotograma da un salto, ni al arrancar ni al frenar.
     #[test]
     fn chat_moves_in_small_steps() {
         let frame = std::time::Duration::from_secs(1) / 30;
@@ -2536,11 +2536,11 @@ mod chat_tests {
     fn chat_card_wraps_to_width() {
         let style = ChatOverlayStyle::default();
         let short = ChatHighlight { name: "midudev".into(), color: 0xFF4500, text: "Hola".into(), ..Default::default() };
-        let long = ChatHighlight { text: "Este es un mensaje bastante largo que tiene que ocupar varias líneas en la tarjeta".into(), ..short.clone() };
+        let long = ChatHighlight { text: "Este es un mensaje bastante largo que tiene que ocupar varias lÃ­neas en la tarjeta".into(), ..short.clone() };
         let (sw, sh) = chat_size(&short, &style, 600.0).unwrap();
         let (lw, lh) = chat_size(&long, &style, 600.0).unwrap();
         assert!(sw < 600.0 && lw <= 600.0, "{sw} {lw}");
-        assert!(lh > sh * 1.5, "el mensaje largo ocupa varias líneas: {sh} → {lh}");
+        assert!(lh > sh * 1.5, "el mensaje largo ocupa varias lÃ­neas: {sh} â†’ {lh}");
     }
 
     /// `MIDULIVE_CHAT_PNG=/ruta.png cargo test -- --ignored chat_card_png`: guarda la tarjeta para verla.
@@ -2551,7 +2551,7 @@ mod chat_tests {
         // Con `MIDULIVE_CHAT_IMAGE=/ruta.png`, esa imagen hace de avatar y de emoji.
         let image: Option<std::sync::Arc<Vec<u8>>> =
             std::env::var("MIDULIVE_CHAT_IMAGE").ok().map(|path| std::fs::read(path).unwrap().into());
-        let text = "¿Alguien ha probado :a: ya el nuevo modo de Midulive para enseñar mensajes del chat en el directo? 🚀 :a::a:";
+        let text = "Â¿Alguien ha probado :a: ya el nuevo modo de Midulive para enseÃ±ar mensajes del chat en el directo? ðŸš€ :a::a:";
         let chat = ChatHighlight {
             name: "midudev".into(),
             color: 0x9146FF,
@@ -2576,10 +2576,10 @@ mod countdown_tests {
     fn countdown_box_follows_font_size_and_background() {
         let mut countdown = Countdown::default();
         let (w, h) = countdown_size(&countdown).expect("medida");
-        assert!(w > h && h > countdown.style.size, "caja {w}×{h}");
+        assert!(w > h && h > countdown.style.size, "caja {w}Ã—{h}");
         countdown.style.size *= 2.0;
         let (w2, _) = countdown_size(&countdown).unwrap();
-        assert!(w2 > w * 1.5, "al duplicar la letra la caja crece ({w} → {w2})");
+        assert!(w2 > w * 1.5, "al duplicar la letra la caja crece ({w} â†’ {w2})");
         countdown.style.background = false;
         let (w3, h3) = countdown_size(&countdown).unwrap();
         assert!(w3 < w2 && h3 < h * 2.0);
@@ -2599,7 +2599,7 @@ mod countdown_tests {
             })
             .collect();
         for (i, a) in names.iter().enumerate() {
-            assert!(names[i + 1..].iter().all(|b| b != a), "tipografías repetidas: {names:?}");
+            assert!(names[i + 1..].iter().all(|b| b != a), "tipografÃ­as repetidas: {names:?}");
         }
     }
 
@@ -2618,8 +2618,8 @@ mod countdown_tests {
 }
 
 
-/// Los textos se rasterizan con CoreGraphics: deben dar los mismos tamaños y
-/// (salvo redondeos) los mismos píxeles que la composición con CoreImage.
+/// Los textos se rasterizan con CoreGraphics: deben dar los mismos tamaÃ±os y
+/// (salvo redondeos) los mismos pÃ­xeles que la composiciÃ³n con CoreImage.
 #[cfg(test)]
 mod core_image_parity {
     use super::*;
@@ -2639,7 +2639,7 @@ mod core_image_parity {
         image.translated(tx, ty)
     }
 
-    /// Referencia: la cuenta atrás compuesta con CoreImage.
+    /// Referencia: la cuenta atrÃ¡s compuesta con CoreImage.
     fn ci_countdown(text: &str, style: &CountdownStyle) -> Option<Retained<CIImage>> {
         let text_image = ci_text(text, &countdown_font(style), style.rgb)?;
         if !style.background {
@@ -2684,17 +2684,17 @@ mod core_image_parity {
         out
     }
 
-    /// Mismo tamaño y, por canal, diferencia máxima y media acotadas.
+    /// Mismo tamaÃ±o y, por canal, diferencia mÃ¡xima y media acotadas.
     fn assert_same(label: &str, reference: Retained<CIImage>, card: Card, comp: &mut Compositor, max_allowed: u8) {
         let expected = rasterize_on(&comp.metal.device, reference).expect("referencia de CoreImage");
         let actual = rasterize_card(&card).expect("tarjeta");
         let size = (expected.width(), expected.height());
-        assert_eq!(size, (actual.width(), actual.height()), "{label}: tamaño");
-        assert_eq!(card.pixel_size(), (size.0 as f32, size.1 as f32), "{label}: tamaño medido");
+        assert_eq!(size, (actual.width(), actual.height()), "{label}: tamaÃ±o");
+        assert_eq!(card.pixel_size(), (size.0 as f32, size.1 as f32), "{label}: tamaÃ±o medido");
         let (a, b) = (pixels(&expected), pixels(&actual));
         let max = a.iter().zip(&b).map(|(x, y)| x.abs_diff(*y)).max().unwrap_or(0);
         let mean = a.iter().zip(&b).map(|(x, y)| x.abs_diff(*y) as f64).sum::<f64>() / a.len() as f64;
-        assert!(max <= max_allowed && mean < 0.3, "{label}: diferencia máxima {max}, media {mean:.3}");
+        assert!(max <= max_allowed && mean < 0.3, "{label}: diferencia mÃ¡xima {max}, media {mean:.3}");
     }
 
     #[test]
@@ -2705,8 +2705,8 @@ mod core_image_parity {
             for (text, size, rgb) in [
                 ("Midulive en directo", 120.0, 0xFFFFFF),
                 ("Hola", 13.0, 0xFF8800),
-                ("Línea uno\nlínea dos más larga", 48.0, 0x22CC88),
-                ("emoji 🚀 ñ", 40.0, 0xFFFFFF),
+                ("LÃ­nea uno\nlÃ­nea dos mÃ¡s larga", 48.0, 0x22CC88),
+                ("emoji ðŸš€ Ã±", 40.0, 0xFFFFFF),
             ] {
                 let font = NSFont::boldSystemFontOfSize(size as f64);
                 assert_same(text, ci_text(text, &font, rgb).unwrap(), text_card(text, size, rgb).unwrap(), &mut comp, 8);
@@ -2718,7 +2718,7 @@ mod core_image_parity {
                 CountdownStyle { font: CountdownFont::Serif, weight: CountdownWeight::Black, size: 64.0, ..CountdownStyle::default() },
             ];
             for style in &styles {
-                for text in ["04:59", "Empezamos en 00:07", "¡Empezamos!"] {
+                for text in ["04:59", "Empezamos en 00:07", "Â¡Empezamos!"] {
                     let label = format!("{text} {style:?}");
                     assert_same(&label, ci_countdown(text, style).unwrap(), countdown_card(text, style).unwrap(), &mut comp, 16);
                 }
@@ -2726,11 +2726,11 @@ mod core_image_parity {
             let chat = ChatHighlight {
                 name: "midudev".into(),
                 color: 0x9146FF,
-                text: "¿Alguien ha probado ya el nuevo modo para enseñar mensajes del chat en el directo? 🚀".into(),
+                text: "Â¿Alguien ha probado ya el nuevo modo para enseÃ±ar mensajes del chat en el directo? ðŸš€".into(),
                 ..Default::default()
             };
             let style = ChatOverlayStyle::default();
-            // Las esquinas y el círculo difieren en algún píxel del borde (antialias).
+            // Las esquinas y el cÃ­rculo difieren en algÃºn pÃ­xel del borde (antialias).
             let card = chat_card(&chat, &style, 640.0).unwrap();
             assert_same("chat", ci_card(&card).unwrap(), card, &mut comp, 24);
         });
@@ -2761,7 +2761,7 @@ mod preview_tests {
         objc2::rc::autoreleasepool(|_| {
             let mut comp = Compositor::new(MetalResources::prepare().unwrap());
             comp.set_canvas(128, 32);
-            let mut scene = Scene::new("Patrón");
+            let mut scene = Scene::new("PatrÃ³n");
             let colors = [0, 0xffffff, 0xff0000, 0x00ff00, 0x0000ff, 0x166534, 0x808080];
             for x in 0..128 {
                 let rgb = colors.get(x / 16).copied().unwrap_or(if x % 2 == 0 { 0 } else { 0xffffff });
@@ -2852,8 +2852,8 @@ mod preview_tests {
         });
     }
 
-    /// Líneas de 1 px reducidas 2×, 3×, 4× y 6× (una pantalla 4K en un recuadro
-    /// o en el lienzo vertical): deben dar un gris uniforme, sin bandas de moiré.
+    /// LÃ­neas de 1 px reducidas 2Ã—, 3Ã—, 4Ã— y 6Ã— (una pantalla 4K en un recuadro
+    /// o en el lienzo vertical): deben dar un gris uniforme, sin bandas de moirÃ©.
     #[test]
     fn strong_downscales_do_not_alias_fine_lines() {
         use super::super::sys::{BufferPool, ColorMatrix};
@@ -2876,7 +2876,7 @@ mod preview_tests {
                 let (w, h) = (sw / factor, 16);
                 let mut comp = Compositor::new(MetalResources::prepare().expect("Metal"));
                 comp.set_canvas(w as u32, h as u32);
-                let mut scene = Scene::new("Líneas");
+                let mut scene = Scene::new("LÃ­neas");
                 let mut source = Source::new("Pantalla", SourceKind::Display { display_id: 1, show_cursor: false, uuid: None }, (w as u32, h as u32));
                 source.set_rect((0.0, 0.0, w as f32, sh as f32 / factor as f32));
                 scene.sources.push(source);
@@ -2887,7 +2887,7 @@ mod preview_tests {
                 // Lejos de los bordes (el recorte repite el texel del borde).
                 let inner = &row[8..w - 8];
                 let (lo, hi) = (*inner.iter().min().unwrap(), *inner.iter().max().unwrap());
-                assert!(hi - lo <= 6, "{factor}×: luma entre {lo} y {hi}");
+                assert!(hi - lo <= 6, "{factor}Ã—: luma entre {lo} y {hi}");
             }
         });
     }
@@ -2962,7 +2962,7 @@ mod preview_tests {
             for size in [(192, 108), (98, 62), (227, 151), (1, 1)] {
                 let (program, preview) = comp.render_frame(&layers, Target::Program, Some(size)).unwrap();
                 assert_eq!(nv12_pixels(&program), nv12_pixels(&reference));
-                let preview = preview.expect("preview en el mismo envío a Metal");
+                let preview = preview.expect("preview en el mismo envÃ­o a Metal");
                 assert_eq!(preview == program, matches!(size, (192, 108) | (227, 151)));
                 let expected = comp.render_preview_from_output(&reference, size.0, size.1).unwrap();
                 assert_eq!((preview.width(), preview.height()), (expected.width(), expected.height()));
@@ -3046,8 +3046,8 @@ mod image_cache_tests {
         });
     }
 
-    /// Los dos lienzos comparten las imágenes rasterizadas; al cambiar la fuente
-    /// se rehace y la versión anterior se suelta.
+    /// Los dos lienzos comparten las imÃ¡genes rasterizadas; al cambiar la fuente
+    /// se rehace y la versiÃ³n anterior se suelta.
     #[test]
     fn canvases_share_rasterized_images() {
         objc2::rc::autoreleasepool(|_| {
@@ -3061,7 +3061,7 @@ mod image_cache_tests {
             assert_eq!(frame_of(&mut vertical, &scene), first, "el vertical reutiliza la imagen");
             assert_eq!(frame_of(&mut main, &scene), first);
 
-            scene.sources[0].kind = SourceKind::Text { text: "Adiós".into(), size: 48.0, rgb: 0xFFFFFF };
+            scene.sources[0].kind = SourceKind::Text { text: "AdiÃ³s".into(), size: 48.0, rgb: 0xFFFFFF };
             let second = frame_of(&mut vertical, &scene);
             assert_ne!(second, first);
             assert_eq!(frame_of(&mut main, &scene), second);
@@ -3110,17 +3110,17 @@ mod image_cache_tests {
             let (first, second) = (scene.sources[0].id, scene.sources[1].id);
             let raster = |comp: &Compositor, id| comp.cache.borrow()[&id][0].raster.clone().unwrap();
             let before = raster(&comp, first);
-            // Se cambia a una escena sin ellas: siguen rasterizadas…
+            // Se cambia a una escena sin ellas: siguen rasterizadasâ€¦
             comp.retain_sources(&HashMap::from([(first, false)]), None);
             std::thread::sleep(std::time::Duration::from_millis(2));
             comp.retain_sources(&HashMap::new(), None);
             assert_eq!(comp.cache.borrow().len(), 2);
-            // …y al volver se usa la misma imagen, sin rasterizarla otra vez.
+            // â€¦y al volver se usa la misma imagen, sin rasterizarla otra vez.
             comp.retain_sources(&HashMap::from([(first, true), (second, true)]), None);
             frame_of(&mut comp, &scene);
             assert!(std::rc::Rc::ptr_eq(&before, &raster(&comp, first)));
             assert!(comp.cache.borrow()[&first][0].hidden_since.is_none());
-            // Sin sitio para las dos ocultas, se suelta la que lleva más tiempo oculta.
+            // Sin sitio para las dos ocultas, se suelta la que lleva mÃ¡s tiempo oculta.
             comp.retain_sources(&HashMap::from([(second, true)]), None);
             std::thread::sleep(std::time::Duration::from_millis(2));
             comp.retain_sources(&HashMap::new(), None);
@@ -3165,17 +3165,17 @@ mod image_cache_tests {
             scene.sources[0].opacity = 1.;
             assert_eq!(comp.compose(&scene, |_| None).len(), 1);
             assert!(!comp.waiting_for_images());
-            // Un archivo que no existe no deja la composición esperando.
+            // Un archivo que no existe no deja la composiciÃ³n esperando.
             scene.sources[0].kind = SourceKind::Image { path: dir.path().join("no.png").to_string_lossy().into() };
             assert!(wait(&mut comp, &scene).is_empty());
             assert!(!comp.waiting_for_images());
         });
     }
 
-    /// Lo que cuesta en el hilo de composición la primera aparición de una
+    /// Lo que cuesta en el hilo de composiciÃ³n la primera apariciÃ³n de una
     /// imagen y las siguientes. `MIDULIVE_BENCH_IMAGES=a.png,b.png`.
     #[test]
-    #[ignore = "medición de rendimiento"]
+    #[ignore = "mediciÃ³n de rendimiento"]
     fn image_first_appearance_cost() {
         let paths = std::env::var("MIDULIVE_BENCH_IMAGES").unwrap_or_default();
         objc2::rc::autoreleasepool(|_| {
@@ -3193,7 +3193,7 @@ mod image_cache_tests {
                 let start = std::time::Instant::now();
                 frame_of(&mut comp, &scene);
                 println!(
-                    "{path}: lista en {:.1} ms (en otro hilo), primera composición {:.3} ms, siguientes {:.3} ms",
+                    "{path}: lista en {:.1} ms (en otro hilo), primera composiciÃ³n {:.3} ms, siguientes {:.3} ms",
                     ready.as_secs_f64() * 1e3, composing.as_secs_f64() * 1e3, start.elapsed().as_secs_f64() * 1e3,
                 );
             }

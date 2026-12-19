@@ -1,4 +1,5 @@
-//! Lienzo vertical, transiciones, efectos, fuente de navegador y comprobaciones previas.
+﻿//! Lienzo vertical, transiciones, efectos, fuente de navegador y comprobaciones previas.
+#[cfg(target_os = "macos")]
 
 use super::{frame, open, open_shell, test_config};
 use crate::config::{BrowserSource, Canvas, Mask, Platform, SourceKind, TransitionKind};
@@ -15,13 +16,13 @@ fn vertical_canvas_has_its_own_positions(cx: &mut TestAppContext) {
         main.update(cx, |m, cx| {
             let id = m.add_source("Color".into(), SourceKind::Color { rgb: 0x112233 }, cx);
             let main_rect = m.source(id).unwrap().rect();
-            // Al activar el vertical, la fuente recibe una posición encajada en él.
+            // Al activar el vertical, la fuente recibe una posiciÃ³n encajada en Ã©l.
             m.config.vertical.enabled = true;
             m.vertical_changed(cx);
             m.set_editing(Canvas::Vertical, cx);
             assert_eq!(m.canvas(), (1080, 1920));
             let vertical = m.source(id).unwrap();
-            assert_eq!(vertical.rect(), (0., 656., 1080., 608.), "1920×1080 encajado en 1080×1920");
+            assert_eq!(vertical.rect(), (0., 656., 1080., 608.), "1920Ã—1080 encajado en 1080Ã—1920");
 
             // Mover y ocultar en el vertical no toca el principal.
             m.test_drag((500., 900.), (500., 1000.), true, cx);
@@ -138,7 +139,7 @@ fn transitions_follow_the_settings(cx: &mut TestAppContext) {
             let first = m.config.scenes[0].id;
             m.config.active_scene = first;
             m.scene_changed(cx);
-            assert!(!m.engine.in_transition(), "el corte es instantáneo");
+            assert!(!m.engine.in_transition(), "el corte es instantÃ¡neo");
             assert_eq!(m.config.transition.kind, TransitionKind::Cut);
         });
     })
@@ -153,23 +154,23 @@ fn preflight_lists_what_to_fix() {
 
     config.audio.mic_enabled = true;
     let problems = preflight_problems(&config, false, &[]);
-    assert!(problems[0].contains("no recibe señal"), "{problems:?}");
+    assert!(problems[0].contains("no recibe seÃ±al"), "{problems:?}");
     config.audio.mic_muted = true;
     assert!(preflight_problems(&config, true, &[])[0].contains("silenciado"));
     config.audio.mic_enabled = false;
 
-    let source = config.new_source("Cámara", SourceKind::Camera { device_id: String::new() });
+    let source = config.new_source("CÃ¡mara", SourceKind::Camera { device_id: String::new() });
     let id = source.id;
     config.scenes[0].sources.push(source);
     let problems = preflight_problems(&config, true, &[(id, FrameHealth::Black)]);
-    assert_eq!(problems, ["«Cámara» se ve en negro."]);
+    assert_eq!(problems, ["Â«CÃ¡maraÂ» se ve en negro."]);
     assert!(preflight_problems(&config, true, &[(id, FrameHealth::Missing)])[0].contains("no muestra imagen"));
     assert!(preflight_problems(&config, true, &[(id, FrameHealth::Ok)]).is_empty());
 
     let kick = config.destinations.iter_mut().find(|d| d.platform == Platform::Kick).unwrap();
     kick.enabled = true;
     let problems = preflight_problems(&config, true, &[]);
-    assert_eq!(problems, ["Kick: falta la clave de emisión."]);
+    assert_eq!(problems, ["Kick: falta la clave de emisiÃ³n."]);
 }
 
 #[test]
@@ -196,15 +197,15 @@ fn youtube_vertical_signal_toggles_with_one_switch(cx: &mut TestAppContext) {
 
                 m.config.destinations.iter_mut().find(|d| d.id == id).unwrap().key = "clave-vertical".into();
                 m.set_destination_enabled(id, true, window, cx);
-                assert!(enabled(m) && m.config.vertical.enabled, "encender la señal enciende el lienzo vertical");
+                assert!(enabled(m) && m.config.vertical.enabled, "encender la seÃ±al enciende el lienzo vertical");
                 let dest = m.config.destinations.iter().find(|d| d.id == id).unwrap().clone();
                 assert_eq!(m.config.dest_canvas(&dest), Canvas::Vertical);
 
-                // Sin emitir, apagarla no pide confirmación y el lienzo se queda.
+                // Sin emitir, apagarla no pide confirmaciÃ³n y el lienzo se queda.
                 m.set_destination_enabled(id, false, window, cx);
                 assert!(!enabled(m) && !window.has_active_dialog(cx) && m.config.vertical.enabled);
 
-                // Apagar el lienzo vertical apaga la señal; el YouTube principal no se toca.
+                // Apagar el lienzo vertical apaga la seÃ±al; el YouTube principal no se toca.
                 m.set_destination_enabled(id, true, window, cx);
                 let primary = m.config.primary_destination(Platform::YouTube).unwrap().id;
                 m.config.destinations.iter_mut().find(|d| d.id == primary).unwrap().enabled = false;
@@ -236,7 +237,7 @@ fn preview_shows_one_or_both_canvases(cx: &mut TestAppContext) {
 
             m.toggle_canvas_shown(Canvas::Main, cx);
             assert_eq!(m.shown_canvases(), [Canvas::Vertical]);
-            assert_eq!(m.editing_canvas(), Canvas::Vertical, "se edita el único que se ve");
+            assert_eq!(m.editing_canvas(), Canvas::Vertical, "se edita el Ãºnico que se ve");
             assert_eq!(m.config.ui.hidden_canvases, [Canvas::Main], "se recuerda entre sesiones");
             m.set_editing(Canvas::Main, cx);
             assert_eq!(m.editing_canvas(), Canvas::Vertical, "no se edita un lienzo oculto");

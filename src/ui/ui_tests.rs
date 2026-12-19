@@ -1,4 +1,5 @@
-//! Pruebas de integración de la UI en ventana headless.
+﻿//! Pruebas de integraciÃ³n de la UI en ventana headless.
+#[cfg(target_os = "macos")]
 
 use super::main_view::{BOTTOM, LEFT, MainView, RIGHT, Shell, TOP, drag_crop};
 use super::test_support::{self, drawer, frame};
@@ -75,14 +76,14 @@ fn quit_while_idle_closes_without_prompting(cx: &mut TestAppContext) {
 }
 
 /// El panel inferior y la barra de estado son vistas cacheadas: ni los frames
-/// del preview ni los vúmetros (~60 Hz) las reconstruyen, el tick de cada
-/// segundo en reposo sólo repinta la barra de estado y un cambio del estado de
+/// del preview ni los vÃºmetros (~60 Hz) las reconstruyen, el tick de cada
+/// segundo en reposo sÃ³lo repinta la barra de estado y un cambio del estado de
 /// la app repinta las dos.
 #[gpui_kit::test]
 fn dock_repaints_only_what_changes(cx: &mut TestAppContext) {
     let (handle, shell) = open_shell(cx, test_config());
     let main = shell.read_with(cx, |shell, _| shell.main().clone());
-    // Sin `refresh`: un frame normal reutiliza lo que no está sucio.
+    // Sin `refresh`: un frame normal reutiliza lo que no estÃ¡ sucio.
     let draw = drawer(handle);
     let renders = |cx: &mut TestAppContext| shell.read_with(cx, |shell, cx| shell.dock_renders(cx));
     draw(cx);
@@ -97,12 +98,12 @@ fn dock_repaints_only_what_changes(cx: &mut TestAppContext) {
         shell.update(cx, |s, cx| s.notify_preview(cx));
         draw(cx);
     }
-    assert_eq!(renders(cx), start, "ni los vúmetros ni el preview reconstruyen el panel");
+    assert_eq!(renders(cx), start, "ni los vÃºmetros ni el preview reconstruyen el panel");
     let panels = shell.read_with(cx, |shell, cx| shell.dock_panel_renders(cx));
 
     main.update(cx, |m, cx| m.tick(cx));
     draw(cx);
-    assert_eq!(renders(cx), (start.0, start.1 + 1), "en reposo, el tick sólo repinta la barra de estado");
+    assert_eq!(renders(cx), (start.0, start.1 + 1), "en reposo, el tick sÃ³lo repinta la barra de estado");
 
     assert_eq!(shell.read_with(cx, |shell, cx| shell.dock_panel_renders(cx)), panels, "ni sus columnas");
     main.update(cx, |_, cx| cx.notify());
@@ -114,8 +115,8 @@ fn dock_repaints_only_what_changes(cx: &mut TestAppContext) {
 
 /// En directo, el tick de cada segundo rehace lo que muestra el reloj, los kbps
 /// y el estado de los destinos (barras superior y de estado, columnas de
-/// destinos y controles), no escenas, fuentes, mezclador ni lo que sólo sigue a
-/// la app (Ajustes, editor de fuente…).
+/// destinos y controles), no escenas, fuentes, mezclador ni lo que sÃ³lo sigue a
+/// la app (Ajustes, editor de fuenteâ€¦).
 #[gpui_kit::test]
 fn live_tick_only_rebuilds_the_live_stats(cx: &mut TestAppContext) {
     let mut config = test_config();
@@ -143,7 +144,7 @@ fn live_tick_only_rebuilds_the_live_stats(cx: &mut TestAppContext) {
     assert_eq!(
         shell.read_with(cx, |shell, cx| shell.dock_panel_renders(cx)),
         [scenes, sources, mixer, dests + 1, controls + 1],
-        "del panel, sólo destinos y controles",
+        "del panel, sÃ³lo destinos y controles",
     );
     assert_eq!(app_changes.get(), 0, "sin avisar a toda la ventana");
     main.update(cx, |m, _| {
@@ -152,8 +153,8 @@ fn live_tick_only_rebuilds_the_live_stats(cx: &mut TestAppContext) {
     });
 }
 
-/// Arrastrar una fuente en el preview sólo repinta el preview hasta soltarla;
-/// entonces se repinta el resto (deshacer, panel de fuentes…).
+/// Arrastrar una fuente en el preview sÃ³lo repinta el preview hasta soltarla;
+/// entonces se repinta el resto (deshacer, panel de fuentesâ€¦).
 #[gpui_kit::test]
 fn dragging_in_the_preview_only_rebuilds_the_preview(cx: &mut TestAppContext) {
     let (handle, shell) = open_shell(cx, test_config());
@@ -175,7 +176,7 @@ fn dragging_in_the_preview_only_rebuilds_the_preview(cx: &mut TestAppContext) {
         draw(cx);
         let (now, previewed) = renders(cx);
         assert_eq!(now, dock, "paso {step}: ni el panel ni la barra de estado");
-        assert!(previewed > preview, "paso {step}: el preview sí");
+        assert!(previewed > preview, "paso {step}: el preview sÃ­");
         preview = previewed;
     }
     main.update(cx, |m, cx| m.test_drag_step(None, false, cx));
@@ -188,7 +189,7 @@ fn dragging_in_the_preview_only_rebuilds_the_preview(cx: &mut TestAppContext) {
     });
 }
 
-/// La capa de diálogos se reconstruye con cada frame de la ventana: el cuerpo
+/// La capa de diÃ¡logos se reconstruye con cada frame de la ventana: el cuerpo
 /// de Ajustes va cacheado y no se rehace con los frames del preview.
 #[gpui_kit::test]
 fn settings_body_is_not_rebuilt_by_preview_frames(cx: &mut TestAppContext) {
@@ -208,13 +209,13 @@ fn settings_body_is_not_rebuilt_by_preview_frames(cx: &mut TestAppContext) {
     assert_eq!(settings::renders(), start, "los frames del preview no lo reconstruyen");
     main.update(cx, |_, cx| cx.notify());
     draw(cx);
-    assert_eq!(settings::renders(), start + 1, "un cambio de la app sí");
+    assert_eq!(settings::renders(), start + 1, "un cambio de la app sÃ­");
     main.update(cx, |m, _| m.engine.shutdown());
 }
 
 /// El editor de una fuente y el panel de GPU tienen alto variable: van medidos
-/// y cacheados, así que los frames del preview no los rehacen; un cambio de la
-/// app, sí. El hueco que reservan es el alto natural de su contenido.
+/// y cacheados, asÃ­ que los frames del preview no los rehacen; un cambio de la
+/// app, sÃ­. El hueco que reservan es el alto natural de su contenido.
 #[gpui_kit::test]
 fn variable_height_dialogs_are_not_rebuilt_by_preview_frames(cx: &mut TestAppContext) {
     use super::measured;
@@ -228,7 +229,7 @@ fn variable_height_dialogs_are_not_rebuilt_by_preview_frames(cx: &mut TestAppCon
     let open_gpu = |cx: &mut TestAppContext| cx.update_window(handle, |_, window, cx| gpu::open(main.clone(), window, cx)).unwrap();
     for open in [&open_editor as &dyn Fn(&mut TestAppContext), &open_gpu] {
         open(cx);
-        // El primer frame lo mide sin caché; el segundo lo reserva con su alto.
+        // El primer frame lo mide sin cachÃ©; el segundo lo reserva con su alto.
         draw(cx);
         draw(cx);
         let start = measured::renders();
@@ -239,7 +240,7 @@ fn variable_height_dialogs_are_not_rebuilt_by_preview_frames(cx: &mut TestAppCon
         assert_eq!(measured::renders(), start, "los frames del preview no lo reconstruyen");
         main.update(cx, |_, cx| cx.notify());
         draw(cx);
-        assert_eq!(measured::renders(), start + 1, "un cambio de la app sí");
+        assert_eq!(measured::renders(), start + 1, "un cambio de la app sÃ­");
         cx.update_window(handle, |_, window, cx| window.close_dialog(cx)).unwrap();
         draw(cx);
     }
@@ -261,20 +262,20 @@ fn variable_height_dialogs_are_not_rebuilt_by_preview_frames(cx: &mut TestAppCon
     let start = measured::renders();
     shell.update(cx, |s, cx| s.notify_preview(cx));
     draw(cx);
-    assert_eq!(measured::renders(), start, "con el alto nuevo vuelve a la caché");
+    assert_eq!(measured::renders(), start, "con el alto nuevo vuelve a la cachÃ©");
     assert_eq!(measured::last_height(), Some(grown));
     main.update(cx, |m, _| m.engine.shutdown());
 }
 
-/// El nivel de los vúmetros se pinta encima de sus pistas: el panel anota dónde
-/// quedan (micro, sistema y máster; L y R) y siguen ahí aunque el panel se
-/// reutilice de la caché.
+/// El nivel de los vÃºmetros se pinta encima de sus pistas: el panel anota dÃ³nde
+/// quedan (micro, sistema y mÃ¡ster; L y R) y siguen ahÃ­ aunque el panel se
+/// reutilice de la cachÃ©.
 #[gpui_kit::test]
 fn meter_levels_are_painted_over_their_tracks(cx: &mut TestAppContext) {
     let (handle, shell) = open_shell(cx, test_config());
     let main = shell.read_with(cx, |shell, _| shell.main().clone());
     let slots = shell.read_with(cx, |shell, _| shell.meter_slots());
-    let tracks: Vec<_> = slots.iter().map(|slot| slot.expect("cada barra anota su posición").0).collect();
+    let tracks: Vec<_> = slots.iter().map(|slot| slot.expect("cada barra anota su posiciÃ³n").0).collect();
     for track in &tracks {
         assert_eq!(f32::from(track.size.height), 4., "{track:?}");
         assert!(f32::from(track.size.width) > 100., "{track:?}");
@@ -313,7 +314,7 @@ fn renders_main_window_and_every_settings_tab(cx: &mut TestAppContext) {
         cx.update_window(handle, |_, window, cx| {
             main.update(cx, |m, cx| settings::open_tab(m, tab, window, cx));
             frame(window, cx);
-            assert!(window.has_active_dialog(cx), "ajustes, pestaña {tab}");
+            assert!(window.has_active_dialog(cx), "ajustes, pestaÃ±a {tab}");
             window.close_dialog(cx);
         })
         .unwrap();
@@ -335,7 +336,7 @@ fn renders_main_window_and_every_settings_tab(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn source_editing_flow(cx: &mut TestAppContext) {
     let (handle, main) = open(cx);
-    // Añadir texto abre el editor de propiedades.
+    // AÃ±adir texto abre el editor de propiedades.
     cx.update_window(handle, |_, window, cx| {
         main.update(cx, |m, cx| dialogs::add_source(m, dialogs::NewSource::Text, window, cx));
     })
@@ -376,7 +377,7 @@ fn source_editing_flow(cx: &mut TestAppContext) {
         let s = m.source(color_id).unwrap();
         assert_eq!((s.x, s.y), (0., 0.));
 
-        // Redimensionar desde la esquina inferior derecha mantiene la proporción 16:9.
+        // Redimensionar desde la esquina inferior derecha mantiene la proporciÃ³n 16:9.
         m.test_drag((1920., 1080.), (960., 800.), false, cx);
         let s = m.source(color_id).unwrap();
         assert_eq!((s.x, s.y, s.w, s.h), (0., 0., 960., 540.));
@@ -417,13 +418,13 @@ fn side_handles_resize_one_axis_of_color_sources(cx: &mut TestAppContext) {
     let (_handle, main) = open(cx);
     main.update(cx, |m, cx| {
         let id = m.add_source("Color".into(), SourceKind::Color { rgb: 0xFF0000 }, cx);
-        // Lateral derecho: sólo cambia el ancho.
+        // Lateral derecho: sÃ³lo cambia el ancho.
         m.test_drag((1920., 540.), (1500., 700.), false, cx);
         assert_eq!(m.source(id).unwrap().rect(), (0., 0., 1500., 1080.));
         // Lateral superior: baja el borde de arriba sin tocar el de abajo.
         m.test_drag((750., 0.), (750., 100.), false, cx);
         assert_eq!(m.source(id).unwrap().rect(), (0., 100., 1500., 980.));
-        // Un color sólido no se recorta.
+        // Un color sÃ³lido no se recorta.
         m.set_crop(id, Crop { left: 10., ..Crop::default() }, cx);
         assert!(m.source(id).unwrap().crop.is_empty());
     });
@@ -439,12 +440,12 @@ fn dragging_crop_handles() {
     assert_eq!(crop, Crop { left: 100., ..Crop::default() });
     assert_eq!(moved, (150., 100., 910., 540.));
 
-    // Esquina inferior derecha con ⌥: recorta los dos lados a la vez.
+    // Esquina inferior derecha con âŒ¥: recorta los dos lados a la vez.
     let (moved, crop) = drag_crop(RIGHT | BOTTOM, (-80., -40.), native, rect, Crop::default());
     assert_eq!(crop, Crop { right: 160., bottom: 80., ..Crop::default() });
     assert_eq!(moved, (100., 100., 880., 500.));
 
-    // Volver hacia fuera deshace el recorte, pero nunca más allá de la imagen.
+    // Volver hacia fuera deshace el recorte, pero nunca mÃ¡s allÃ¡ de la imagen.
     let (moved, crop) = drag_crop(TOP, (0., -500.), native, (100., 150., 960., 490.), Crop { top: 100., ..Crop::default() });
     assert!(crop.is_empty());
     assert_eq!(moved, (100., 100., 960., 540.));
@@ -466,7 +467,7 @@ mod countdown {
     #[gpui_kit::test]
     fn add_control_and_restyle_a_countdown(cx: &mut TestAppContext) {
         let (handle, main) = open(cx);
-        // Añadirla abre el editor; se pinta un frame completo con el diálogo.
+        // AÃ±adirla abre el editor; se pinta un frame completo con el diÃ¡logo.
         cx.update_window(handle, |_, window, cx| {
             main.update(cx, |m, cx| dialogs::add_source(m, dialogs::NewSource::Countdown, window, cx));
         })
@@ -480,7 +481,7 @@ mod countdown {
 
         let id = main.update(cx, |m, cx| {
             let source = m.config.active_scene().sources.last().unwrap().clone();
-            let SourceKind::Countdown(c) = &source.kind else { panic!("no es una cuenta atrás") };
+            let SourceKind::Countdown(c) = &source.kind else { panic!("no es una cuenta atrÃ¡s") };
             assert_eq!(c.state, CountdownState::Stopped);
             // La caja mide lo mismo que el texto rasterizado y queda centrada.
             let (w, h) = countdown_size(c).unwrap();
@@ -502,7 +503,7 @@ mod countdown {
             source.id
         });
 
-        // Editor abierto con la cuenta atrás en marcha (rama «En marcha» del render).
+        // Editor abierto con la cuenta atrÃ¡s en marcha (rama Â«En marchaÂ» del render).
         cx.update_window(handle, |_, window, cx| {
             main.update(cx, |m, cx| dialogs::edit_source(m, id, window, cx));
         })
@@ -516,13 +517,13 @@ mod countdown {
         main.update(cx, |m, cx| {
             m.edit_countdown(id, crate::config::Countdown::reset, cx);
             let before = m.source(id).unwrap().rect();
-            // Sólo el color: la caja no cambia.
+            // SÃ³lo el color: la caja no cambia.
             assert!(!m.edit_countdown(id, |c| c.style.rgb = 0xFF0000, cx));
             assert_eq!(m.source(id).unwrap().rect(), before);
             // Letra al doble: la caja crece alrededor de su centro.
             assert!(m.edit_countdown(id, |c| c.style.size *= 2., cx));
             let after = m.source(id).unwrap().rect();
-            assert!(after.2 > before.2 * 1.6 && after.3 > before.3 * 1.6, "{before:?} → {after:?}");
+            assert!(after.2 > before.2 * 1.6 && after.3 > before.3 * 1.6, "{before:?} â†’ {after:?}");
             let center = |r: (f32, f32, f32, f32)| (r.0 + r.2 / 2., r.1 + r.3 / 2.);
             let (a, b) = (center(before), center(after));
             assert!((a.0 - b.0).abs() <= 1. && (a.1 - b.1).abs() <= 1.);
@@ -533,7 +534,7 @@ mod countdown {
             let SourceKind::Countdown(c) = &m.source(id).unwrap().kind else { unreachable!() };
             let (w, _) = countdown_size(c).unwrap();
             let scaled = m.source(id).unwrap().w;
-            assert!((scaled - w / 2.).abs() <= 1., "{scaled} ≈ {}", w / 2.);
+            assert!((scaled - w / 2.).abs() <= 1., "{scaled} â‰ˆ {}", w / 2.);
         });
         main.update(cx, |m, _| m.engine.shutdown());
     }
@@ -558,15 +559,15 @@ mod countdown {
             };
             assert_eq!(state(m), CountdownState::Stopped, "crearla no es mostrarla");
 
-            // Ocultar y mostrar: vuelve a empezar desde la duración completa.
+            // Ocultar y mostrar: vuelve a empezar desde la duraciÃ³n completa.
             pause(m, cx);
             set_visible(m, cx, false);
             assert_eq!(state(m), paused, "ocultarla no la toca");
             set_visible(m, cx, true);
-            let CountdownState::Running { ends_at_ms } = state(m) else { panic!("debería estar en marcha") };
+            let CountdownState::Running { ends_at_ms } = state(m) else { panic!("deberÃ­a estar en marcha") };
             assert!(ends_at_ms >= crate::config::now_ms() + 55_000);
 
-            // Cambiar a otra escena y volver también cuenta como mostrarla.
+            // Cambiar a otra escena y volver tambiÃ©n cuenta como mostrarla.
             pause(m, cx);
             let home = m.config.active_scene;
             m.add_scene(cx);
@@ -575,7 +576,7 @@ mod countdown {
             m.scene_changed(cx);
             assert!(matches!(state(m), CountdownState::Running { .. }));
 
-            // Sólo reiniciar: queda parada con la duración completa.
+            // SÃ³lo reiniciar: queda parada con la duraciÃ³n completa.
             m.edit_countdown(id, |c| c.auto_start = false, cx);
             pause(m, cx);
             set_visible(m, cx, false);
@@ -593,10 +594,10 @@ mod countdown {
     }
 }
 
-/// Las columnas cacheadas se maquetan como raíz: deben ocupar su columna (ni
-/// más ni menos) y la barra de estado todo el ancho de la ventana.
+/// Las columnas cacheadas se maquetan como raÃ­z: deben ocupar su columna (ni
+/// mÃ¡s ni menos) y la barra de estado todo el ancho de la ventana.
 #[gpui_kit::test]
-#[cfg_attr(not(debug_assertions), ignore = "los selectores de depuración sólo existen en debug")]
+#[cfg_attr(not(debug_assertions), ignore = "los selectores de depuraciÃ³n sÃ³lo existen en debug")]
 fn cached_dock_panels_fill_their_columns(cx: &mut TestAppContext) {
     let (handle, shell) = open_shell(cx, test_config());
     cx.update_window(handle, |_, window, cx| frame(window, cx)).unwrap();
@@ -607,12 +608,12 @@ fn cached_dock_panels_fill_their_columns(cx: &mut TestAppContext) {
     let width = |cx: &mut gpui_kit::VisualTestContext, selector: &'static str| {
         f32::from(cx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector}")).size.width)
     };
-    // Cada panel ocupa su columna menos 4 + 4 px de separación.
+    // Cada panel ocupa su columna menos 4 + 4 px de separaciÃ³n.
     for (ix, title) in ["Escenas", "Fuentes", "Mezclador de audio", "Destinos", "Controles"].into_iter().enumerate() {
         let selector: &'static str = Box::leak(format!("panel-{title}").into_boxed_str());
         assert_eq!(width(&mut cx, selector), sizes[ix] - 8., "{title}: {sizes:?}");
     }
-    // Controles: además, 12 + 12 de margen.
+    // Controles: ademÃ¡s, 12 + 12 de margen.
     assert_eq!(width(&mut cx, "toggle-stream"), sizes[4] - 32., "{sizes:?}");
     assert!(width(&mut cx, "mixer-mic-device") <= sizes[2] - 32., "{sizes:?}");
     let window_width = cx.update(|window, _| f32::from(window.viewport_size().width));
@@ -623,7 +624,7 @@ fn cached_dock_panels_fill_their_columns(cx: &mut TestAppContext) {
 /// El indicador de GPU abre su panel; los avisos se pintan y sus botones
 /// arreglan lo que dicen.
 #[gpui_kit::test]
-#[cfg_attr(not(debug_assertions), ignore = "los selectores de depuración sólo existen en debug")]
+#[cfg_attr(not(debug_assertions), ignore = "los selectores de depuraciÃ³n sÃ³lo existen en debug")]
 fn gpu_panel_explains_and_fixes(cx: &mut TestAppContext) {
     use crate::config::{Canvas, EncoderKind};
     use crate::engine::gpu::{EncoderStatus, Fix, Renderer};
@@ -648,7 +649,7 @@ fn gpu_panel_explains_and_fixes(cx: &mut TestAppContext) {
         frame(window, cx);
         gpu::apply(Fix::OpenVideoSettings, &main, window, cx);
         frame(window, cx);
-        assert!(window.has_active_dialog(cx), "cierra el panel y abre Ajustes → Vídeo");
+        assert!(window.has_active_dialog(cx), "cierra el panel y abre Ajustes â†’ VÃ­deo");
         window.close_all_dialogs(cx);
     })
     .unwrap();
@@ -658,10 +659,10 @@ fn gpu_panel_explains_and_fixes(cx: &mut TestAppContext) {
     });
 }
 
-/// Los fps de la barra de estado son un botón con menú: cambian los del
+/// Los fps de la barra de estado son un botÃ³n con menÃº: cambian los del
 /// lienzo, salvo mientras se graba, y el modo ahorro del preview.
 #[gpui_kit::test]
-#[cfg_attr(not(debug_assertions), ignore = "los selectores de depuración sólo existen en debug")]
+#[cfg_attr(not(debug_assertions), ignore = "los selectores de depuraciÃ³n sÃ³lo existen en debug")]
 fn status_bar_fps_menu_changes_the_frame_rate(cx: &mut TestAppContext) {
     let mut config = test_config();
     config.output.record_dir = Config::path().parent().unwrap().to_string_lossy().into_owned();
@@ -698,7 +699,7 @@ fn status_bar_fps_menu_changes_the_frame_rate(cx: &mut TestAppContext) {
 /// Las cifras de la barra de estado tienen ancho reservado: al cambiar CPU,
 /// memoria, GPU o fps, nada de lo que hay a su izquierda se mueve.
 #[gpui_kit::test]
-#[cfg_attr(not(debug_assertions), ignore = "los selectores de depuración sólo existen en debug")]
+#[cfg_attr(not(debug_assertions), ignore = "los selectores de depuraciÃ³n sÃ³lo existen en debug")]
 fn status_bar_numbers_keep_their_width(cx: &mut TestAppContext) {
     let (handle, main) = open(cx);
     let mut vcx = gpui_kit::VisualTestContext::from_window(handle, cx);
@@ -720,7 +721,7 @@ fn status_bar_numbers_keep_their_width(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-#[cfg_attr(not(debug_assertions), ignore = "usa el selector del botón")]
+#[cfg_attr(not(debug_assertions), ignore = "usa el selector del botÃ³n")]
 fn resync_button_realigns_a_running_broadcast_twice(cx: &mut TestAppContext) {
     use crate::config::Destination;
     use std::time::{Duration, Instant};
@@ -758,7 +759,7 @@ fn resync_button_realigns_a_running_broadcast_twice(cx: &mut TestAppContext) {
         let mut key = None;
         loop {
             let msg = next();
-            assert_ne!(msg.type_id, 0, "el clic conserva la conexión");
+            assert_ne!(msg.type_id, 0, "el clic conserva la conexiÃ³n");
             if msg.type_id == 9 {
                 if msg.payload[1] == 0 {
                     header = true;
@@ -787,7 +788,7 @@ fn resync_button_realigns_a_running_broadcast_twice(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("resync-stream").is_none());
 }
 
-/// Ajustes → Emisión con Twitch Enhanced Broadcasting activado, en pleno
+/// Ajustes â†’ EmisiÃ³n con Twitch Enhanced Broadcasting activado, en pleno
 /// directo y con Twitch emitiendo normal porque no estaba disponible.
 #[gpui_kit::test]
 fn renders_twitch_enhanced_settings(cx: &mut TestAppContext) {
@@ -795,7 +796,7 @@ fn renders_twitch_enhanced_settings(cx: &mut TestAppContext) {
     let (handle, main) = open(cx);
     for state in [
         EnhancedState::Preparing,
-        EnhancedState::Active { summary: "1080p H.264 · 720p H.264".into(), warning: Some("Aviso".into()) },
+        EnhancedState::Active { summary: "1080p H.264 Â· 720p H.264".into(), warning: Some("Aviso".into()) },
         EnhancedState::Fallback("GPU no soportada".into()),
     ] {
         main.update(cx, |m, _| {
@@ -829,7 +830,7 @@ fn youtube_client_is_set_from_settings(cx: &mut TestAppContext) {
     })
     .unwrap();
     let mut cx = gpui_kit::VisualTestContext::from_window(handle, cx);
-    // Los destinos empiezan plegados: el cliente OAuth está dentro del de YouTube.
+    // Los destinos empiezan plegados: el cliente OAuth estÃ¡ dentro del de YouTube.
     assert!(cx.debug_bounds("youtube-client-id").is_none());
     let youtube = main.read_with(&cx, |m, _| m.config.destinations.iter().position(|d| d.platform == Platform::YouTube).unwrap());
     let row = cx.debug_bounds(format!("settings-dest-{youtube}").leak()).expect("fila de YouTube");
@@ -844,7 +845,7 @@ fn youtube_client_is_set_from_settings(cx: &mut TestAppContext) {
     main.update(&mut cx, |m, _| m.engine.shutdown());
 }
 
-/// En Ajustes → Emisión cada destino es una fila: al pulsarla se despliega, su
+/// En Ajustes â†’ EmisiÃ³n cada destino es una fila: al pulsarla se despliega, su
 /// interruptor no la despliega y, sin clave, en vez de activarse se despliega.
 #[gpui_kit::test]
 fn settings_destination_rows_expand(cx: &mut TestAppContext) {
@@ -860,7 +861,7 @@ fn settings_destination_rows_expand(cx: &mut TestAppContext) {
     })
     .unwrap();
     let mut cx = gpui_kit::VisualTestContext::from_window(handle, cx);
-    // Ajustes va cacheado: un frame sin cambios no vuelve a anotar sus límites.
+    // Ajustes va cacheado: un frame sin cambios no vuelve a anotar sus lÃ­mites.
     let redraw = |cx: &mut gpui_kit::VisualTestContext| {
         main.update(cx, |_, cx| cx.notify());
         cx.update(|window, cx| frame(window, cx));
@@ -870,7 +871,7 @@ fn settings_destination_rows_expand(cx: &mut TestAppContext) {
         let bounds = cx.debug_bounds(selector.clone().leak()).unwrap_or_else(|| panic!("{selector}"));
         cx.simulate_click(bounds.center(), gpui_kit::Modifiers::default());
     };
-    // Alto del destino: sólo la fila plegado; la fila y sus campos, desplegado.
+    // Alto del destino: sÃ³lo la fila plegado; la fila y sus campos, desplegado.
     let height = |cx: &mut gpui_kit::VisualTestContext, ix: usize| {
         redraw(cx);
         cx.debug_bounds(format!("settings-dest-block-{ix}").leak()).unwrap_or_else(|| panic!("destino {ix}")).size.height
@@ -883,12 +884,12 @@ fn settings_destination_rows_expand(cx: &mut TestAppContext) {
     main.read_with(&cx, |m, _| assert!(m.config.destinations[kick].enabled));
     assert_eq!(height(&mut cx, kick), collapsed, "Kick sigue plegado");
 
-    // Sin clave, el interruptor no lo activa: despliega el destino para ponérsela.
+    // Sin clave, el interruptor no lo activa: despliega el destino para ponÃ©rsela.
     click(&mut cx, format!("settings-dest-on-{twitch}"));
     main.read_with(&cx, |m, _| assert!(!m.config.destinations[twitch].enabled));
     assert!(height(&mut cx, twitch) > collapsed * 3., "Twitch desplegado");
 
-    // Pulsar la fila la pliega; pulsar otra despliega sólo esa.
+    // Pulsar la fila la pliega; pulsar otra despliega sÃ³lo esa.
     click(&mut cx, format!("settings-dest-{twitch}"));
     assert_eq!(height(&mut cx, twitch), collapsed, "Twitch plegado");
     click(&mut cx, format!("settings-dest-{kick}"));
@@ -922,7 +923,7 @@ fn chat_source_styles(cx: &mut TestAppContext) {
     for (name, preset) in ChatFeed::PRESETS.into_iter().rev() {
         let selector: &'static str = Box::leak(format!("chat-preset-{name}").into_boxed_str());
         let button = cx.debug_bounds(selector).expect(selector);
-        assert!(button.right() <= row.right(), "{name} cabe en el diálogo");
+        assert!(button.right() <= row.right(), "{name} cabe en el diÃ¡logo");
         cx.simulate_click(button.center(), gpui_kit::Modifiers::default());
         cx.run_until_parked();
         cx.update(|window, cx| frame(window, cx));
@@ -933,7 +934,7 @@ fn chat_source_styles(cx: &mut TestAppContext) {
     main.update(&mut cx, |m, _| m.engine.shutdown());
 }
 
-/// El botón «Actualizar» sólo sale con una versión nueva, y se pinta en cada fase.
+/// El botÃ³n Â«ActualizarÂ» sÃ³lo sale con una versiÃ³n nueva, y se pinta en cada fase.
 #[gpui_kit::test]
 fn update_button_follows_the_updater(cx: &mut TestAppContext) {
     use super::update::Phase;
@@ -943,13 +944,13 @@ fn update_button_follows_the_updater(cx: &mut TestAppContext) {
         cx.update_window(handle, |_, window, cx| frame(window, cx)).unwrap();
         gpui_kit::VisualTestContext::from_window(handle, cx).debug_bounds("update-button").is_some()
     };
-    assert!(!shown(cx), "sin versión nueva no hay botón");
+    assert!(!shown(cx), "sin versiÃ³n nueva no hay botÃ³n");
     updater.update(cx, |u, cx| {
         u.release = Some(crate::update::Release::sample("99.0.0", "## New\n\n- something\n"));
         u.phase = Phase::Available;
         cx.notify();
     });
-    assert!(shown(cx), "con versión nueva");
+    assert!(shown(cx), "con versiÃ³n nueva");
     for phase in [
         Phase::Downloading(0.42),
         Phase::Ready(std::path::PathBuf::from("/tmp/Midulive.app")),
@@ -966,11 +967,11 @@ fn update_button_follows_the_updater(cx: &mut TestAppContext) {
         u.phase = Phase::Idle;
         cx.notify();
     });
-    assert!(!shown(cx), "Idle oculta el botón");
+    assert!(!shown(cx), "Idle oculta el botÃ³n");
     main.update(cx, |m, _| m.engine.shutdown());
 }
 
-/// El diálogo de novedades pinta cada versión con sus apartados.
+/// El diÃ¡logo de novedades pinta cada versiÃ³n con sus apartados.
 #[gpui_kit::test]
 fn whats_new_lists_every_version(cx: &mut TestAppContext) {
     use crate::update::{Changes, Version};
@@ -993,14 +994,14 @@ fn whats_new_lists_every_version(cx: &mut TestAppContext) {
     cx.update_window(handle, |_, window, cx| {
         super::update::open_whats_new(changes, Version::parse("0.3.0").unwrap(), window, cx);
         frame(window, cx);
-        assert!(window.has_active_dialog(cx), "se abre el diálogo");
+        assert!(window.has_active_dialog(cx), "se abre el diÃ¡logo");
     })
     .unwrap();
     assert!(gpui_kit::VisualTestContext::from_window(handle, cx).debug_bounds("whats-new").is_some());
     main.update(cx, |m, _| m.engine.shutdown());
 }
 
-/// Un perfil abierto antes con una versión posterior anota esta sin enseñar nada.
+/// Un perfil abierto antes con una versiÃ³n posterior anota esta sin enseÃ±ar nada.
 #[gpui_kit::test]
 fn records_the_version_that_opened_the_profile(cx: &mut TestAppContext) {
     let mut config = test_config();

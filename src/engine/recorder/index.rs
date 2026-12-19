@@ -1,5 +1,6 @@
-//! Tablas MP4 en su representación final, con un bloque en RAM por tabla.
-//! Los bloques completos se vuelcan a un archivo anónimo que se libera al cerrar.
+﻿//! Tablas MP4 en su representaciÃ³n final, con un bloque en RAM por tabla.
+//! Los bloques completos se vuelcan a un archivo anÃ³nimo que se libera al cerrar.
+#[cfg(target_os = "macos")]
 use crate::i18n::tr;
 use std::fs::File;
 use std::io::{self, Seek, Write};
@@ -36,7 +37,7 @@ impl Table {
     }
 }
 
-/// Agrupa valores iguales (stts y ctts), incluido el último tramo aún abierto.
+/// Agrupa valores iguales (stts y ctts), incluido el Ãºltimo tramo aÃºn abierto.
 #[derive(Default)]
 pub(super) struct Runs {
     completed: Table,
@@ -60,8 +61,8 @@ impl Runs {
         self.write_with(b, None);
     }
 
-    /// Como `write`, como si antes se hubiera añadido `extra` (sin añadirlo):
-    /// un índice intermedio necesita la duración de la última muestra.
+    /// Como `write`, como si antes se hubiera aÃ±adido `extra` (sin aÃ±adirlo):
+    /// un Ã­ndice intermedio necesita la duraciÃ³n de la Ãºltima muestra.
     pub fn write_with<'a>(&'a self, b: &mut Boxes<'a>, extra: Option<u32>) {
         let open = (self.count > 0).then_some((self.count, self.value));
         let (open, tail) = match extra {
@@ -79,8 +80,8 @@ impl Runs {
     }
 }
 
-/// Sólo las cabeceras y los campos pequeños viven aquí. Las tablas se intercalan
-/// al escribir; los tamaños de las cajas incluyen esos bytes desde el principio.
+/// SÃ³lo las cabeceras y los campos pequeÃ±os viven aquÃ­. Las tablas se intercalan
+/// al escribir; los tamaÃ±os de las cajas incluyen esos bytes desde el principio.
 #[derive(Default)]
 pub(super) struct Boxes<'a> {
     pub bytes: Vec<u8>,
@@ -103,7 +104,7 @@ impl<'a> Boxes<'a> {
         if self.len() > u64::from(u32::MAX) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                tr("Índice MP4 demasiado grande", "MP4 index too large"),
+                tr("Ãndice MP4 demasiado grande", "MP4 index too large"),
             ));
         }
         let mut start = 0;

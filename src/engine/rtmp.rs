@@ -1,4 +1,4 @@
-//! Cliente RTMP/RTMPS mínimo, sólo publicación. Sin dependencias de ffmpeg.
+﻿#[cfg(target_os = "macos")]\n//! Cliente RTMP/RTMPS mÃ­nimo, sÃ³lo publicaciÃ³n. Sin dependencias de ffmpeg.
 
 use super::flv::{Amf, MediaPacket, PacketKind, amf_decode_all};
 use crate::i18n::tr;
@@ -15,7 +15,7 @@ const CONTROL_READS_PER_POLL: usize = 16;
 const IO_TIMEOUT: Duration = Duration::from_secs(10);
 const WRITE_DEADLINE: Duration = Duration::from_secs(15);
 
-// Números de transacción de los comandos con los que se empieza a publicar.
+// NÃºmeros de transacciÃ³n de los comandos con los que se empieza a publicar.
 const CONNECT_TXN: f64 = 1.0;
 const RELEASE_STREAM_TXN: f64 = 2.0;
 const FC_PUBLISH_TXN: f64 = 3.0;
@@ -47,7 +47,7 @@ pub fn parse_url(server: &str) -> Result<RtmpUrl> {
     let default_port = if tls { 443 } else { 1935 };
     let (host, port) = match authority.rsplit_once(':') {
         Some((host, port)) if !host.is_empty() && port.chars().all(|c| c.is_ascii_digit()) => {
-            (host.to_string(), port.parse::<u16>().context(tr("Puerto inválido", "Invalid port"))?)
+            (host.to_string(), port.parse::<u16>().context(tr("Puerto invÃ¡lido", "Invalid port"))?)
         }
         _ => (authority.to_string(), default_port),
     };
@@ -200,7 +200,7 @@ impl ChunkReader {
         Ok(messages)
     }
 
-    /// Devuelve bytes consumidos y, si el mensaje quedó completo, el mensaje.
+    /// Devuelve bytes consumidos y, si el mensaje quedÃ³ completo, el mensaje.
     #[allow(clippy::type_complexity)]
     fn parse_chunk(&mut self, data: &[u8]) -> io::Result<Option<(usize, Option<Message>)>> {
         let Some(&first) = data.first() else { return Ok(None) };
@@ -306,7 +306,7 @@ fn message_header(out: &mut Vec<u8>, csid: u8, type_id: u8, stream_id: u32, time
     }
 }
 
-/// Cabecera de chunk tipo 3 (continuación del mismo mensaje).
+/// Cabecera de chunk tipo 3 (continuaciÃ³n del mismo mensaje).
 fn continuation_header(out: &mut Vec<u8>, csid: u8, timestamp: u32) {
     out.push(0xC0 | (csid & 0x3F));
     if timestamp >= 0xFF_FFFF {
@@ -315,7 +315,7 @@ fn continuation_header(out: &mut Vec<u8>, csid: u8, timestamp: u32) {
 }
 
 /// Serializa un mensaje RTMP en chunks (siempre cabecera tipo 0). El cliente
-/// envía con `Outgoing`, que produce los mismos bytes sin copiar el payload.
+/// envÃ­a con `Outgoing`, que produce los mismos bytes sin copiar el payload.
 #[cfg(test)]
 pub fn write_chunks(
     out: &mut Vec<u8>,
@@ -336,13 +336,13 @@ pub fn write_chunks(
 }
 
 /// Mensajes pendientes de enviar, ya troceados en chunks. Las cabeceras se
-/// escriben en `headers`; los payloads se envían desde los `Bytes` de cada
+/// escriben en `headers`; los payloads se envÃ­an desde los `Bytes` de cada
 /// paquete (compartidos por todos los destinos) con una escritura vectorial,
-/// sin copiarlos a un búfer intermedio.
+/// sin copiarlos a un bÃºfer intermedio.
 #[derive(Default)]
 struct Outgoing {
     headers: Vec<u8>,
-    /// Tramos en orden de envío.
+    /// Tramos en orden de envÃ­o.
     parts: Vec<Part>,
     payloads: Vec<Bytes>,
     /// Bytes en cola.
@@ -352,7 +352,7 @@ struct Outgoing {
 enum Part {
     /// Rango de `headers`.
     Header(std::ops::Range<usize>),
-    /// Rango del payload `payloads[índice]`.
+    /// Rango del payload `payloads[Ã­ndice]`.
     Payload(usize, std::ops::Range<usize>),
 }
 
@@ -369,7 +369,7 @@ impl Outgoing {
         }
     }
 
-    /// Añade un mensaje con la misma forma que `write_chunks`.
+    /// AÃ±ade un mensaje con la misma forma que `write_chunks`.
     fn push_message(&mut self, csid: u8, type_id: u8, stream_id: u32, timestamp: u32, payload: &Bytes, chunk_size: usize) {
         self.push_header(|out| message_header(out, csid, type_id, stream_id, timestamp, payload.len()));
         if payload.is_empty() {
@@ -429,7 +429,7 @@ impl RtmpClient {
         let url = parse_url(server)?;
         let key = key.trim();
         if key.is_empty() {
-            bail!("{}", tr("Falta la clave de emisión", "The stream key is missing"));
+            bail!("{}", tr("Falta la clave de emisiÃ³n", "The stream key is missing"));
         }
         let addrs: Vec<_> = (url.host.as_str(), url.port)
             .to_socket_addrs()
@@ -470,7 +470,7 @@ impl RtmpClient {
 
         let io = if url.tls {
             let name = rustls::pki_types::ServerName::try_from(url.host.clone())
-                .map_err(|_| anyhow!("{}", tr("Nombre de servidor inválido para TLS", "Invalid server name for TLS")))?;
+                .map_err(|_| anyhow!("{}", tr("Nombre de servidor invÃ¡lido para TLS", "Invalid server name for TLS")))?;
             let conn = rustls::ClientConnection::new(tls_config(), name)?;
             Transport::Tls(Box::new(rustls::StreamOwned::new(conn, sock)))
         } else {
@@ -501,7 +501,7 @@ impl RtmpClient {
             props.push(("fourCcList".to_string(), Amf::StrictArray(vec![Amf::str("hvc1")])));
         }
         client.send_command(0, &[Amf::str("connect"), Amf::Number(CONNECT_TXN), Amf::Object(props)])?;
-        client.wait_result(CONNECT_TXN).context(tr("El servidor rechazó la conexión", "The server rejected the connection"))?;
+        client.wait_result(CONNECT_TXN).context(tr("El servidor rechazÃ³ la conexiÃ³n", "The server rejected the connection"))?;
 
         let key_amf = Amf::str(key);
         client.send_command(0, &[Amf::str("releaseStream"), Amf::Number(RELEASE_STREAM_TXN), Amf::Null, key_amf.clone()])?;
@@ -514,7 +514,7 @@ impl RtmpClient {
         let sid = client.stream_id;
         client.send_command(sid, &[Amf::str("publish"), Amf::Number(PUBLISH_TXN), Amf::Null, key_amf, Amf::str("live")])?;
         client.wait_publish_start().context(tr(
-            "El servidor rechazó la publicación (¿clave incorrecta?)",
+            "El servidor rechazÃ³ la publicaciÃ³n (Â¿clave incorrecta?)",
             "The server rejected publishing (wrong key?)",
         ))?;
         Ok(client)
@@ -523,7 +523,7 @@ impl RtmpClient {
     fn handshake(&mut self) -> Result<()> {
         let mut c0c1 = vec![0u8; 1537];
         c0c1[0] = 3;
-        // Bytes pseudoaleatorios: no tienen valor criptográfico en RTMP simple.
+        // Bytes pseudoaleatorios: no tienen valor criptogrÃ¡fico en RTMP simple.
         let mut seed = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos() as u64)
@@ -540,14 +540,14 @@ impl RtmpClient {
         let mut s0s1s2 = vec![0u8; 1 + 1536 + 1536];
         self.io.read_exact(&mut s0s1s2)?;
         if s0s1s2[0] != 3 {
-            bail!("{}", trf!("Versión RTMP no soportada: {}", "Unsupported RTMP version: {}", s0s1s2[0]));
+            bail!("{}", trf!("VersiÃ³n RTMP no soportada: {}", "Unsupported RTMP version: {}", s0s1s2[0]));
         }
         self.io.write_all(&s0s1s2[1..1537])?;
         self.io.flush()?;
         Ok(())
     }
 
-    /// Envía un mensaje de control o un comando (detrás de lo que hubiera en cola).
+    /// EnvÃ­a un mensaje de control o un comando (detrÃ¡s de lo que hubiera en cola).
     fn send_raw(&mut self, csid: u8, type_id: u8, stream_id: u32, ts: u32, payload: &[u8]) -> io::Result<usize> {
         let payload = Bytes::copy_from_slice(payload);
         self.outgoing.push_message(csid, type_id, stream_id, ts, &payload, OUT_CHUNK_SIZE);
@@ -573,7 +573,7 @@ impl RtmpClient {
         self.send_raw(3, 20, stream_id, 0, &body).map(|_| ())
     }
 
-    /// Añade un mensaje completo. Varios mensajes listos pueden compartir una escritura TLS/TCP.
+    /// AÃ±ade un mensaje completo. Varios mensajes listos pueden compartir una escritura TLS/TCP.
     pub fn queue_media(&mut self, pkt: &MediaPacket) -> usize {
         let csid = match pkt.kind {
             PacketKind::Audio => 4,
@@ -587,14 +587,14 @@ impl RtmpClient {
     fn read_messages_blocking(&mut self) -> Result<Vec<Message>> {
         let mut buf = [0u8; 4096];
         let n = match self.io.read(&mut buf) {
-            Ok(0) => bail!("{}", tr("El servidor cerró la conexión", "The server closed the connection")),
+            Ok(0) => bail!("{}", tr("El servidor cerrÃ³ la conexiÃ³n", "The server closed the connection")),
             Ok(n) => n,
             // Mensajes claros para los dos casos habituales de clave o servidor incorrectos.
             Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => {
-                bail!("{}", tr("El servidor cerró la conexión", "The server closed the connection"))
+                bail!("{}", tr("El servidor cerrÃ³ la conexiÃ³n", "The server closed the connection"))
             }
             Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {
-                bail!("{}", tr("El servidor no respondió a tiempo", "The server did not respond in time"))
+                bail!("{}", tr("El servidor no respondiÃ³ a tiempo", "The server did not respond in time"))
             }
             Err(e) => return Err(e.into()),
         };
@@ -613,7 +613,7 @@ impl RtmpClient {
                 self.send_raw(2, 5, 0, 0, &window)?;
             }
             4 if msg.payload.len() >= 6 && msg.payload[..2] == [0, 6] => {
-                // Ping → Pong.
+                // Ping â†’ Pong.
                 let mut pong = vec![0, 7];
                 pong.extend_from_slice(&msg.payload[2..6]);
                 self.send_raw(2, 4, 0, 0, &pong)?;
@@ -626,7 +626,7 @@ impl RtmpClient {
     }
 
     // Un mensaje puede ocupar varias ventanas. El servidor puede esperar el ACK
-    // antes de completar el mensaje, incluso si sólo hemos recibido un fragmento.
+    // antes de completar el mensaje, incluso si sÃ³lo hemos recibido un fragmento.
     fn acknowledge_received(&mut self) -> io::Result<()> {
         if self.bytes_in - self.bytes_acked >= u64::from(self.window) {
             let ack = (self.bytes_in as u32).to_be_bytes();
@@ -656,7 +656,7 @@ impl RtmpClient {
         let deadline = std::time::Instant::now() + IO_TIMEOUT * 2;
         loop {
             if std::time::Instant::now() >= deadline {
-                bail!("{}", tr("El servidor no respondió a tiempo", "The server did not respond in time"));
+                bail!("{}", tr("El servidor no respondiÃ³ a tiempo", "The server did not respond in time"));
             }
             let mut found = None;
             for msg in self.read_messages_blocking()? {
@@ -673,7 +673,7 @@ impl RtmpClient {
                 }
             }
             self.acknowledge_received()?;
-            // Un ping o cambio de ventana puede venir detrás de la respuesta
+            // Un ping o cambio de ventana puede venir detrÃ¡s de la respuesta
             // esperada en la misma lectura TCP/TLS.
             if let Some(cmd) = found {
                 return Ok(cmd);
@@ -681,17 +681,17 @@ impl RtmpClient {
         }
     }
 
-    /// Drena sin bloquear lo que envíe el servidor (acks, pings, errores).
+    /// Drena sin bloquear lo que envÃ­e el servidor (acks, pings, errores).
     pub fn poll_incoming(&mut self) -> Result<()> {
         self.io.socket().set_nonblocking(true)?;
         let mut buf = [0u8; 4096];
         let mut pending = Vec::new();
         let mut result = Ok(());
-        // Cede al envío de audio y vídeo aunque sigan entrando controles.
+        // Cede al envÃ­o de audio y vÃ­deo aunque sigan entrando controles.
         for _ in 0..CONTROL_READS_PER_POLL {
             match self.io.read(&mut buf) {
                 Ok(0) => {
-                    result = Err(anyhow!("{}", tr("El servidor cerró la conexión", "The server closed the connection")));
+                    result = Err(anyhow!("{}", tr("El servidor cerrÃ³ la conexiÃ³n", "The server closed the connection")));
                     break;
                 }
                 Ok(n) => {
@@ -707,7 +707,7 @@ impl RtmpClient {
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                 Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => {
-                    result = Err(anyhow!("{}", tr("El servidor cerró la conexión", "The server closed the connection")));
+                    result = Err(anyhow!("{}", tr("El servidor cerrÃ³ la conexiÃ³n", "The server closed the connection")));
                     break;
                 }
                 Err(e) => {
@@ -717,8 +717,8 @@ impl RtmpClient {
             }
         }
         self.io.socket().set_nonblocking(false)?;
-        // Si el servidor envió un error de estado seguido de FIN, se informa del
-        // motivo real antes del cierre del socket (sin intentar responder por él).
+        // Si el servidor enviÃ³ un error de estado seguido de FIN, se informa del
+        // motivo real antes del cierre del socket (sin intentar responder por Ã©l).
         for msg in &pending {
             match msg.type_id {
                 20 => check_fatal_status(&amf_decode_all(&msg.payload))?,
@@ -757,8 +757,8 @@ impl RtmpClient {
             }
         }
         // Un cierre completo con ACKs de RTMP pendientes de lectura puede
-        // provocar un RST y truncar los últimos datos ya escritos en TCP.
-        // El FIN va detrás de los datos; drena la respuesta sin retener el hilo
+        // provocar un RST y truncar los Ãºltimos datos ya escritos en TCP.
+        // El FIN va detrÃ¡s de los datos; drena la respuesta sin retener el hilo
         // indefinidamente si el servidor mantiene abierto su lado.
         let mut socket = self.io.socket();
         if socket.shutdown(std::net::Shutdown::Write).is_ok() {
@@ -809,7 +809,7 @@ fn is_legacy_call_error(cmd: &[Amf]) -> bool {
 fn check_fatal_status(cmd: &[Amf]) -> Result<()> {
     let name = cmd.first().and_then(Amf::as_str).unwrap_or("");
     if name == "close" {
-        bail!("{}", tr("El servidor cerró el stream", "The server closed the stream"));
+        bail!("{}", tr("El servidor cerrÃ³ el stream", "The server closed the stream"));
     }
     let Some(info) = status_info(cmd) else { return Ok(()) };
     let level = info.get("level").and_then(Amf::as_str).unwrap_or("");
@@ -901,7 +901,7 @@ mod tests {
         let frame = super::super::flv::audio_frame(&[1, 2, 3], 123);
         client.queue_media(&frame);
         let close = std::thread::spawn(move || client.close());
-        // Aún puede llegar tráfico del servidor mientras recibe nuestro FIN.
+        // AÃºn puede llegar trÃ¡fico del servidor mientras recibe nuestro FIN.
         peer.write_all(&[0; 128]).unwrap();
         let mut wire = Vec::new();
         peer.read_to_end(&mut wire).unwrap();
@@ -1007,7 +1007,7 @@ mod tests {
     fn roundtrip(ts: u32, len: usize, out_chunk: usize, feed_step: usize) {
         let payload: Vec<u8> = (0..len).map(|i| (i * 7) as u8).collect();
         let mut wire = Vec::new();
-        // El emisor anuncia su tamaño de chunk y luego envía el mensaje.
+        // El emisor anuncia su tamaÃ±o de chunk y luego envÃ­a el mensaje.
         write_chunks(&mut wire, 2, 1, 0, 0, &(out_chunk as u32).to_be_bytes(), 128);
         write_chunks(&mut wire, 6, 9, 1, ts, &payload, out_chunk);
         let mut reader = ChunkReader::default();
@@ -1029,7 +1029,7 @@ mod tests {
 
     #[test]
     fn chunk_roundtrip_extended_timestamp() {
-        // > 4,6 horas de emisión: timestamps extendidos en todos los chunks.
+        // > 4,6 horas de emisiÃ³n: timestamps extendidos en todos los chunks.
         roundtrip(0x0100_0000 + 123, 9_000, 4096, 13);
         roundtrip(0xFF_FFFF, 300, 128, 3);
     }

@@ -1,6 +1,6 @@
-//! Quitar el fondo de la cámara sin croma: Vision calcula, en el Neural Engine,
-//! una máscara de la persona para cada frame nuevo, que se suaviza en el tiempo
-//! donde la imagen está quieta. Sólo hay hilo (y consumo) mientras alguna fuente
+﻿#[cfg(target_os = "macos")]\n//! Quitar el fondo de la cÃ¡mara sin croma: Vision calcula, en el Neural Engine,
+//! una mÃ¡scara de la persona para cada frame nuevo, que se suaviza en el tiempo
+//! donde la imagen estÃ¡ quieta. SÃ³lo hay hilo (y consumo) mientras alguna fuente
 //! visible lo pide.
 
 use super::capture::{FrameSlot, MaskedSlot};
@@ -13,14 +13,14 @@ use std::time::Duration;
 
 pub struct Segmenter {
     pub output: Arc<MaskedSlot>,
-    /// Calidad «rápida» (menos CPU) en vez de «equilibrada».
+    /// Calidad Â«rÃ¡pidaÂ» (menos CPU) en vez de Â«equilibradaÂ».
     pub fast: bool,
     stop: Arc<AtomicBool>,
 }
 
 impl Segmenter {
     /// `active`: si alguien usa los frames. Mientras no (ventana oculta y sin
-    /// emisión ni grabación) no se calcula la máscara, que es lo caro.
+    /// emisiÃ³n ni grabaciÃ³n) no se calcula la mÃ¡scara, que es lo caro.
     pub fn start(input: Arc<FrameSlot>, fast: bool, active: Arc<AtomicBool>) -> Self {
         let output = Arc::new(MaskedSlot::default());
         let stop = Arc::new(AtomicBool::new(false));
@@ -32,7 +32,7 @@ impl Segmenter {
                 run(input, out, flag, fast, active)
             })
         {
-            log::warn!("No se pudo iniciar la segmentación: {e}");
+            log::warn!("No se pudo iniciar la segmentaciÃ³n: {e}");
         }
         Self { output, fast, stop }
     }
@@ -45,8 +45,8 @@ impl Drop for Segmenter {
 }
 
 fn run(input: Arc<FrameSlot>, output: Arc<MaskedSlot>, stop: Arc<AtomicBool>, fast: bool, active: Arc<AtomicBool>) {
-    // «Balanced» va sobrado a 30-60 fps en Apple Silicon con bordes limpios;
-    // «Fast» gasta la mitad. Se crea y se usa sólo en este hilo.
+    // Â«BalancedÂ» va sobrado a 30-60 fps en Apple Silicon con bordes limpios;
+    // Â«FastÂ» gasta la mitad. Se crea y se usa sÃ³lo en este hilo.
     let segmenter = PersonSegmenter::new(fast);
     let mut matte = Matte::default();
     let mut generation = 0u64;
@@ -75,24 +75,24 @@ fn run(input: Arc<FrameSlot>, output: Arc<MaskedSlot>, stop: Arc<AtomicBool>, fa
     }
 }
 
-/// Peso de la máscara nueva donde la imagen está quieta: Vision duda frame a
+/// Peso de la mÃ¡scara nueva donde la imagen estÃ¡ quieta: Vision duda frame a
 /// frame en lo ambiguo (el micro, un objeto con cara) y eso se ve como parpadeo.
 const STILL_WEIGHT: f32 = 0.2;
-/// Diferencia de luma (0-255) que se considera ruido del sensor…
+/// Diferencia de luma (0-255) que se considera ruido del sensorâ€¦
 const LUMA_NOISE: f32 = 6.0;
-/// …y a partir de la que es movimiento real: ahí manda la máscara nueva, sin estela.
+/// â€¦y a partir de la que es movimiento real: ahÃ­ manda la mÃ¡scara nueva, sin estela.
 const LUMA_MOTION: f32 = 30.0;
 
-/// Suavizado temporal de la máscara, a su resolución (unos cientos de KB).
+/// Suavizado temporal de la mÃ¡scara, a su resoluciÃ³n (unos cientos de KB).
 #[derive(Default)]
 struct Matte {
     width: usize,
     height: usize,
-    /// Máscara suavizada (0..1).
+    /// MÃ¡scara suavizada (0..1).
     value: Vec<f32>,
-    /// Luma del frame anterior, muestreada en la rejilla de la máscara.
+    /// Luma del frame anterior, muestreada en la rejilla de la mÃ¡scara.
     luma: Vec<u8>,
-    /// Máscara y luma del frame actual, contiguas.
+    /// MÃ¡scara y luma del frame actual, contiguas.
     mask_now: Vec<u8>,
     luma_now: Vec<u8>,
     columns: LumaColumns,
@@ -148,7 +148,7 @@ impl Matte {
     }
 }
 
-/// Mezcla la máscara nueva con la acumulada: mucho donde la imagen está quieta
+/// Mezcla la mÃ¡scara nueva con la acumulada: mucho donde la imagen estÃ¡ quieta
 /// (quita el parpadeo) y nada donde se mueve (sin estela). Sin luma (formato
 /// desconocido) se mezcla a medias.
 fn smooth(value: &mut [f32], prev_luma: &mut [u8], mask: &[u8], luma: Option<&[u8]>) {
@@ -183,7 +183,7 @@ impl LumaColumns {
     }
 }
 
-/// Luma del frame en una rejilla de `w`×`h` (media de 2×2 píxeles, que reduce el
+/// Luma del frame en una rejilla de `w`Ã—`h` (media de 2Ã—2 pÃ­xeles, que reduce el
 /// ruido del sensor). Lee el plano Y de NV12 o los colores de BGRA.
 fn sample_luma(frame: &PixelBuffer, w: usize, h: usize, out: &mut Vec<u8>, columns: &mut LumaColumns) -> bool {
     let (fw, fh) = (frame.width(), frame.height());
@@ -228,7 +228,7 @@ mod tests {
     use super::*;
 
     #[test]
-    #[ignore = "segmentación real con Vision"]
+    #[ignore = "segmentaciÃ³n real con Vision"]
     fn vision_pauses_and_resumes_with_mask_demand() {
         let input = Arc::new(FrameSlot::default());
         let pool = BufferPool::new(640, 360, kCVPixelFormatType_32BGRA, ColorMatrix::Bt709).unwrap();
@@ -281,7 +281,7 @@ mod tests {
         assert_eq!(luma[0], 160);
     }
 
-    /// La rejilla de luma da exactamente lo mismo que muestrear píxel a píxel.
+    /// La rejilla de luma da exactamente lo mismo que muestrear pÃ­xel a pÃ­xel.
     #[test]
     fn luma_grid_matches_per_pixel_sampling() {
         use objc2_core_video::kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
@@ -319,7 +319,7 @@ mod tests {
                     for x in 0..w {
                         let fx = ((2 * x + 1) * fw / (2 * w)).min(fw - 2);
                         let sum = at(fx, fy) + at(fx + 1, fy) + at(fx, fy + 1) + at(fx + 1, fy + 1);
-                        assert_eq!(out[y * w + x], (sum / 4) as u8, "{format:#x} {w}×{h} en ({x}, {y})");
+                        assert_eq!(out[y * w + x], (sum / 4) as u8, "{format:#x} {w}Ã—{h} en ({x}, {y})");
                     }
                 }
             }

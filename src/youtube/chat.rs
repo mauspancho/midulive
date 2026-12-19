@@ -1,10 +1,11 @@
-//! Chat de YouTube. La API sólo ofrece sondeo por HTTP (`liveChatMessages.list`,
-//! 5 unidades de cuota por llamada), así que el intervalo se adapta: rápido con
-//! el chat activo y más lento cuando está en calma, para no agotar la cuota diaria.
+﻿//! Chat de YouTube. La API sÃ³lo ofrece sondeo por HTTP (`liveChatMessages.list`,
+//! 5 unidades de cuota por llamada), asÃ­ que el intervalo se adapta: rÃ¡pido con
+//! el chat activo y mÃ¡s lento cuando estÃ¡ en calma, para no agotar la cuota diaria.
 //!
 //! Puede haber varios directos a la vez (horizontal y vertical, con claves
 //! distintas): se siguen todos sus chats en el mismo panel y los espectadores
 //! se suman.
+#[cfg(target_os = "macos")]
 
 use super::api::{self, Client};
 use crate::i18n::tr;
@@ -15,43 +16,43 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-/// Cada cuánto se busca un directo activo (1 unidad de cuota)…
+/// Cada cuÃ¡nto se busca un directo activo (1 unidad de cuota)â€¦
 const FIND_EVERY: Duration = Duration::from_secs(20);
-/// …tras un rato esperando, más despacio: la app puede pasar horas abierta
-/// antes de emitir y la cuota es la misma del día.
+/// â€¦tras un rato esperando, mÃ¡s despacio: la app puede pasar horas abierta
+/// antes de emitir y la cuota es la misma del dÃ­a.
 const FIND_IDLE_AFTER: Duration = Duration::from_secs(10 * 60);
 const FIND_IDLE: Duration = Duration::from_secs(60);
 const FAST: Duration = Duration::from_secs(4);
 const SLOW: Duration = Duration::from_secs(12);
 /// Mensajes antiguos que se muestran al entrar en un chat.
 const HISTORY: usize = 20;
-/// Cada cuánto se leen los espectadores del directo (1 unidad de cuota).
+/// Cada cuÃ¡nto se leen los espectadores del directo (1 unidad de cuota).
 const VIEWERS_EVERY: Duration = Duration::from_secs(60);
-/// Mientras se sigue un directo, cada cuánto se buscan otros (el vertical suele
-/// arrancar unos segundos después que el horizontal; 1 unidad de cuota)…
+/// Mientras se sigue un directo, cada cuÃ¡nto se buscan otros (el vertical suele
+/// arrancar unos segundos despuÃ©s que el horizontal; 1 unidad de cuota)â€¦
 const REFIND_EVERY: Duration = Duration::from_secs(30);
-/// …durante los primeros minutos; después, de vez en cuando.
+/// â€¦durante los primeros minutos; despuÃ©s, de vez en cuando.
 const REFIND_WINDOW: Duration = Duration::from_secs(5 * 60);
 const REFIND_LATER: Duration = Duration::from_secs(5 * 60);
 
 /// Cuota diaria por defecto de un proyecto de la API de YouTube (unidades).
-/// Leer el chat cuesta 5; sondear cada 4 s la agotaría en unas 2 horas y el
-/// chat dejaría de funcionar el resto del día.
+/// Leer el chat cuesta 5; sondear cada 4 s la agotarÃ­a en unas 2 horas y el
+/// chat dejarÃ­a de funcionar el resto del dÃ­a.
 const DAILY_QUOTA: f64 = 10_000.0;
-/// Horas de directo con conversación seguida que debe cubrir esa cuota.
+/// Horas de directo con conversaciÃ³n seguida que debe cubrir esa cuota.
 const COVER_HOURS: f64 = 6.0;
-/// Saldo para ráfagas (unos 8 minutos sondeando rápido un chat animado).
+/// Saldo para rÃ¡fagas (unos 8 minutos sondeando rÃ¡pido un chat animado).
 const BURST_UNITS: f64 = 600.0;
 const READ_COST: f64 = 5.0;
 /// Enviar un mensaje (`liveChatMessages.insert`).
 const SEND_COST: f64 = 50.0;
 /// Lo que gastan por hora, aparte de leer, los espectadores (60) y las
-/// búsquedas de otros directos (12), con margen.
+/// bÃºsquedas de otros directos (12), con margen.
 const OVERHEAD_PER_HOUR: f64 = 100.0;
 
 /// Presupuesto de cuota: un saldo que se repone al ritmo que permite cubrir
 /// `COVER_HOURS` con `DAILY_QUOTA`. Mientras hay saldo se sondea al ritmo de la
-/// conversación; sin él, al que se repone.
+/// conversaciÃ³n; sin Ã©l, al que se repone.
 struct Quota {
     units: f64,
     at: Instant,
@@ -76,7 +77,7 @@ impl Quota {
         self.units -= units;
     }
 
-    /// Cuándo habrá saldo para gastar `units`.
+    /// CuÃ¡ndo habrÃ¡ saldo para gastar `units`.
     fn ready_at(&mut self, units: f64, now: Instant) -> Instant {
         self.refill(now);
         let missing = units - self.units;
@@ -87,8 +88,8 @@ impl Quota {
         }
     }
 }
-/// Los chats que se suman después (el del directo vertical) se sondean, como
-/// mínimo, a este ritmo: suelen tener menos conversación y cuestan cuota igual.
+/// Los chats que se suman despuÃ©s (el del directo vertical) se sondean, como
+/// mÃ­nimo, a este ritmo: suelen tener menos conversaciÃ³n y cuestan cuota igual.
 const SECONDARY_FAST: Duration = Duration::from_secs(8);
 
 #[derive(Clone, Debug, PartialEq)]
@@ -105,7 +106,7 @@ pub struct Message {
     pub channel_id: String,
     pub name: String,
     pub text: String,
-    /// Super Chat / Super Sticker: importe ya formateado («5,00 €»).
+    /// Super Chat / Super Sticker: importe ya formateado (Â«5,00 â‚¬Â»).
     pub amount: Option<String>,
     /// Nivel del importe (de 1 a 11): decide su color.
     pub tier: u64,
@@ -142,7 +143,7 @@ impl ChatHandle {
         self.outgoing.try_send(text).is_ok()
     }
 
-    /// Acaba de empezar una emisión: se busca el directo ya, sin esperar al
+    /// Acaba de empezar una emisiÃ³n: se busca el directo ya, sin esperar al
     /// ritmo lento de cuando lleva mucho rato sin haber ninguno.
     pub fn look_now(&self) {
         self.look_now.store(true, Ordering::Relaxed);
@@ -174,7 +175,7 @@ pub fn connect(client: Arc<Client>, events: async_channel::Sender<Event>) -> Cha
     handle
 }
 
-/// Ids ya mostrados (los propios llegan también en el siguiente sondeo).
+/// Ids ya mostrados (los propios llegan tambiÃ©n en el siguiente sondeo).
 #[derive(Default)]
 struct Seen {
     set: HashSet<String>,
@@ -202,8 +203,8 @@ struct Poller {
     outgoing: Receiver<String>,
     stop: Arc<AtomicBool>,
     seen: Seen,
-    /// Se informó de un error: el siguiente sondeo que funcione vuelve a
-    /// anunciar el directo (si no, la interfaz seguiría sin dejar escribir).
+    /// Se informÃ³ de un error: el siguiente sondeo que funcione vuelve a
+    /// anunciar el directo (si no, la interfaz seguirÃ­a sin dejar escribir).
     errored: bool,
     quota: Quota,
     look_now: Arc<AtomicBool>,
@@ -211,17 +212,17 @@ struct Poller {
 
 enum Wait {
     Elapsed,
-    /// Se pidió buscar el directo ya (empezó una emisión).
+    /// Se pidiÃ³ buscar el directo ya (empezÃ³ una emisiÃ³n).
     Nudged,
     Stop,
 }
 
-/// Un chat que se está siguiendo.
+/// Un chat que se estÃ¡ siguiendo.
 struct Followed {
     broadcast: api::Broadcast,
     page_token: Option<String>,
     first: bool,
-    /// Ritmo mínimo de sondeo con conversación.
+    /// Ritmo mÃ­nimo de sondeo con conversaciÃ³n.
     fast: Duration,
     interval: Duration,
     next: Instant,
@@ -229,11 +230,11 @@ struct Followed {
 
 enum Poll {
     Continue,
-    /// Funcionó tras un error: hay que volver a anunciar el directo.
+    /// FuncionÃ³ tras un error: hay que volver a anunciar el directo.
     Recovered,
-    /// El chat terminó: se deja de seguir.
+    /// El chat terminÃ³: se deja de seguir.
     Ended,
-    /// Hay que salir del todo (sesión caducada o poller detenido).
+    /// Hay que salir del todo (sesiÃ³n caducada o poller detenido).
     Stop,
 }
 
@@ -246,7 +247,7 @@ impl Poller {
         self.stop.load(Ordering::Relaxed) || self.events.is_closed()
     }
 
-    /// Espera `duration` atendiendo los envíos (a todos los chats de `live_chat_ids`).
+    /// Espera `duration` atendiendo los envÃ­os (a todos los chats de `live_chat_ids`).
     fn wait(&mut self, duration: Duration, live_chat_ids: &[String]) -> Wait {
         self.wait_inner(duration, live_chat_ids, true)
     }
@@ -267,8 +268,8 @@ impl Poller {
             if left.is_zero() {
                 return Wait::Elapsed;
             }
-            // Duerme hasta el siguiente envío (o hasta que se suelte el ChatHandle);
-            // como mucho un segundo, para notar también que la UI cerró los eventos.
+            // Duerme hasta el siguiente envÃ­o (o hasta que se suelte el ChatHandle);
+            // como mucho un segundo, para notar tambiÃ©n que la UI cerrÃ³ los eventos.
             match self.outgoing.recv_timeout(left.min(Duration::from_secs(1))) {
                 Ok(text) => self.send(live_chat_ids, &text),
                 Err(crossbeam_channel::RecvTimeoutError::Timeout) => {}
@@ -277,10 +278,10 @@ impl Poller {
         }
     }
 
-    /// Envía a todos los chats; el mensaje propio se muestra una sola vez.
+    /// EnvÃ­a a todos los chats; el mensaje propio se muestra una sola vez.
     fn send(&mut self, live_chat_ids: &[String], text: &str) {
         if live_chat_ids.is_empty() {
-            self.emit(Event::SendFailed(tr("No hay ningún directo activo en YouTube", "There is no active stream on YouTube").into()));
+            self.emit(Event::SendFailed(tr("No hay ningÃºn directo activo en YouTube", "There is no active stream on YouTube").into()));
             return;
         }
         let mut shown = false;
@@ -288,7 +289,7 @@ impl Poller {
             self.quota.spend(SEND_COST, Instant::now());
             match self.client.send_message(live_chat_id, text) {
                 Ok(item) => {
-                    // Se marca como visto aunque no se muestre: así no vuelve en el siguiente sondeo.
+                    // Se marca como visto aunque no se muestre: asÃ­ no vuelve en el siguiente sondeo.
                     let fresh = self.seen.insert(item["id"].as_str().unwrap_or_default());
                     if fresh
                         && !shown
@@ -333,7 +334,7 @@ impl Poller {
                     if !self.handle_error(&e) {
                         return;
                     }
-                    // Tras el error, «esperando un directo» se vuelve a anunciar.
+                    // Tras el error, Â«esperando un directoÂ» se vuelve a anunciar.
                     waiting_reported = false;
                     continue;
                 }
@@ -400,7 +401,7 @@ impl Poller {
                         self.emit(Event::Expired);
                         return false;
                     }
-                    Err(e) => log::warn!("YouTube: no se pudieron buscar más directos: {e:#}"),
+                    Err(e) => log::warn!("YouTube: no se pudieron buscar mÃ¡s directos: {e:#}"),
                 }
             }
             let mut ix = 0;
@@ -432,7 +433,7 @@ impl Poller {
                     Poll::Stop => return false,
                 }
             }
-            // Cambió la lista de chats o se recuperó de un error: estado de nuevo.
+            // CambiÃ³ la lista de chats o se recuperÃ³ de un error: estado de nuevo.
             if ended && !chats.is_empty() {
                 self.emit_status(&chats);
                 viewers_at = None;
@@ -445,12 +446,12 @@ impl Poller {
         }
     }
 
-    /// Lee la página siguiente de un chat y programa el próximo sondeo.
+    /// Lee la pÃ¡gina siguiente de un chat y programa el prÃ³ximo sondeo.
     fn poll(&mut self, chat: &mut Followed) -> Poll {
         let page = match self.client.chat_messages(&chat.broadcast.live_chat_id, chat.page_token.as_deref()) {
             Ok(page) => page,
             Err(e) => {
-                // El chat terminó o desapareció.
+                // El chat terminÃ³ o desapareciÃ³.
                 if matches!(api::api_reason(&e), Some("liveChatEnded" | "liveChatNotFound" | "liveChatDisabled")) {
                     return Poll::Ended;
                 }
@@ -478,7 +479,7 @@ impl Poller {
             return Poll::Ended;
         }
         chat.page_token = page.next_page_token.or(chat.page_token.take());
-        // Rápido si hay conversación; si no, cada vez más despacio hasta SLOW.
+        // RÃ¡pido si hay conversaciÃ³n; si no, cada vez mÃ¡s despacio hasta SLOW.
         chat.interval = if fresh > 0 { chat.fast } else { (chat.interval * 3 / 2).min(SLOW) };
         chat.next = Instant::now() + chat.interval.max(page.polling_interval);
         if std::mem::take(&mut self.errored) { Poll::Recovered } else { Poll::Continue }
@@ -495,7 +496,7 @@ impl Poller {
     }
 }
 
-/// Añade los directos que aún no se siguen. `true` si hay alguno nuevo.
+/// AÃ±ade los directos que aÃºn no se siguen. `true` si hay alguno nuevo.
 fn add_chats(chats: &mut Vec<Followed>, broadcasts: Vec<api::Broadcast>) -> bool {
     let mut added = false;
     for broadcast in broadcasts {
@@ -583,8 +584,8 @@ mod tests {
             reads += 1;
             now += FAST;
         }
-        assert!(reads >= 100, "{reads} lecturas rápidas");
-        // Después, al ritmo que la cuota diaria aguanta COVER_HOURS seguidas.
+        assert!(reads >= 100, "{reads} lecturas rÃ¡pidas");
+        // DespuÃ©s, al ritmo que la cuota diaria aguanta COVER_HOURS seguidas.
         let mut spent = 0.0;
         let end = now + Duration::from_secs_f64(COVER_HOURS * 3600.0);
         while now < end {
@@ -611,9 +612,9 @@ mod tests {
         assert_eq!((m.id.as_str(), m.text.as_str(), m.owner, m.member), ("m1", "hola", true, true));
 
         let item = json!({ "id": "m2", "snippet": { "type": "superChatEvent", "displayMessage": "",
-            "superChatDetails": { "amountDisplayString": "5,00 €", "userComment": "¡Gracias!", "tier": 3 } }, "authorDetails": author(false) });
+            "superChatDetails": { "amountDisplayString": "5,00 â‚¬", "userComment": "Â¡Gracias!", "tier": 3 } }, "authorDetails": author(false) });
         let Some(Event::Message(m)) = parse_item(&item) else { panic!() };
-        assert_eq!((m.amount.as_deref(), m.tier, m.text.as_str()), (Some("5,00 €"), 3, "¡Gracias!"));
+        assert_eq!((m.amount.as_deref(), m.tier, m.text.as_str()), (Some("5,00 â‚¬"), 3, "Â¡Gracias!"));
 
         let item = json!({ "snippet": { "type": "userBannedEvent", "userBannedDetails": { "bannedUserDetails": { "channelId": "UCtroll" } } },
             "authorDetails": author(true) });
@@ -626,7 +627,7 @@ mod tests {
         let broadcast = |id: &str| api::Broadcast { id: id.into(), title: id.into(), live_chat_id: format!("chat-{id}") };
         let mut chats = Vec::new();
         assert!(add_chats(&mut chats, vec![broadcast("h")]));
-        // El vertical aparece más tarde; el horizontal ya se seguía.
+        // El vertical aparece mÃ¡s tarde; el horizontal ya se seguÃ­a.
         assert!(add_chats(&mut chats, vec![broadcast("h"), broadcast("v")]));
         assert!(!add_chats(&mut chats, vec![broadcast("v")]));
         let followed: Vec<_> = chats.iter().map(|c| (c.broadcast.id.as_str(), c.fast)).collect();

@@ -1,8 +1,9 @@
-//! Coste de CPU de cada repintado de la ventana (layout, prepaint y paint, sin
-//! GPU) en los casos frecuentes: frames del preview, vúmetros y el tick de cada
-//! segundo en directo, con y sin diálogos abiertos.
+﻿//! Coste de CPU de cada repintado de la ventana (layout, prepaint y paint, sin
+//! GPU) en los casos frecuentes: frames del preview, vÃºmetros y el tick de cada
+//! segundo en directo, con y sin diÃ¡logos abiertos.
 //!
 //! `cargo test --release ui_frame_costs -- --ignored --nocapture`
+#[cfg(target_os = "macos")]
 
 use super::open_shell;
 use crate::config::{Platform, Scene, Source, SourceKind};
@@ -12,7 +13,7 @@ use gpui_kit::{AppContext as _, TestAppContext};
 use std::time::Instant;
 
 #[gpui_kit::test]
-#[ignore = "medición de rendimiento"]
+#[ignore = "mediciÃ³n de rendimiento"]
 fn ui_frame_costs(cx: &mut TestAppContext) {
     let mut config = super::test_config();
     let canvas = (config.video.width, config.video.height);
@@ -64,11 +65,11 @@ fn ui_frame_costs(cx: &mut TestAppContext) {
             draw(cx);
         }
         let us = start.elapsed().as_secs_f64() * 1e6 / f64::from(n);
-        println!("{label:<40} {us:>8.1} µs/frame");
+        println!("{label:<40} {us:>8.1} Âµs/frame");
     };
     let preview = |cx: &mut TestAppContext| shell.update(cx, |s, cx| s.notify_preview(cx));
     measure("frame del preview", cx, &preview);
-    measure("vúmetros", cx, &|cx| meters.update(cx, |_, cx| cx.notify()));
+    measure("vÃºmetros", cx, &|cx| meters.update(cx, |_, cx| cx.notify()));
     measure("cambio de la app (tick en directo)", cx, &|cx| main.update(cx, |_, cx| cx.notify()));
     measure("tick de 1 s (reposo)", cx, &|cx| main.update(cx, |m, cx| m.tick(cx)));
 
@@ -79,12 +80,12 @@ fn ui_frame_costs(cx: &mut TestAppContext) {
     cx.update_window(handle, |_, window, cx| window.close_dialog(cx)).unwrap();
 
     cx.update_window(handle, |_, window, cx| gpu::open(main.clone(), window, cx)).unwrap();
-    measure("preview + diálogo de GPU abierto", cx, &preview);
+    measure("preview + diÃ¡logo de GPU abierto", cx, &preview);
     cx.update_window(handle, |_, window, cx| window.close_dialog(cx)).unwrap();
 
     cx.update_window(handle, |_, window, cx| main.update(cx, |m, cx| settings::open_tab(m, 1, window, cx)))
         .unwrap();
-    measure("preview + ajustes (emisión) abiertos", cx, &preview);
+    measure("preview + ajustes (emisiÃ³n) abiertos", cx, &preview);
     cx.update_window(handle, |_, window, cx| window.close_dialog(cx)).unwrap();
 
     // En directo (a un servidor que no responde: el destino reintenta).

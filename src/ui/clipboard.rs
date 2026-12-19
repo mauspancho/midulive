@@ -1,7 +1,8 @@
-//! Portapapeles interno de escenas y fuentes.
+﻿//! Portapapeles interno de escenas y fuentes.
 //!
 //! Vive dentro de la app: copiar una fuente no pisa el texto
 //! que el usuario tenga en el portapapeles del sistema.
+#[cfg(target_os = "macos")]
 
 use crate::config::{Scene, Source, new_id};
 
@@ -14,16 +15,16 @@ pub enum Clip {
 impl Clip {
     pub fn label(&self) -> String {
         match self {
-            Clip::Scene(scene) => trf!("Escena «{}»", "Scene “{}”", scene.name),
-            Clip::Source(source) => trf!("Fuente «{}»", "Source “{}”", source.name),
+            Clip::Scene(scene) => trf!("Escena Â«{}Â»", "Scene â€œ{}â€", scene.name),
+            Clip::Source(source) => trf!("Fuente Â«{}Â»", "Source â€œ{}â€", source.name),
         }
     }
 }
 
-/// Desplazamiento de cada pegado sobre una posición ya ocupada, para que la copia se vea.
+/// Desplazamiento de cada pegado sobre una posiciÃ³n ya ocupada, para que la copia se vea.
 const PASTE_OFFSET: f32 = 24.;
 
-/// `name` si está libre; si no, «name (copia)», «name (copia 2)»…
+/// `name` si estÃ¡ libre; si no, Â«name (copia)Â», Â«name (copia 2)Â»â€¦
 pub fn unique_name(name: &str, taken: impl Fn(&str) -> bool) -> String {
     if !taken(name) {
         return name.to_string();
@@ -49,7 +50,7 @@ fn strip_copy_suffix(name: &str) -> &str {
 }
 
 /// Copia de `source` lista para `scene`: id nuevo, nombre libre y, si su
-/// posición ya está ocupada, desplazada para que no quede tapando a otra.
+/// posiciÃ³n ya estÃ¡ ocupada, desplazada para que no quede tapando a otra.
 pub fn source_for(scene: &Scene, source: &Source) -> Source {
     let mut copy = source.clone();
     copy.id = new_id();
@@ -94,11 +95,11 @@ mod tests {
 
     #[core::prelude::v1::test]
     fn names() {
-        let taken = ["Cámara", "Cámara (copia)", "Fondo (copia 2)"];
+        let taken = ["CÃ¡mara", "CÃ¡mara (copia)", "Fondo (copia 2)"];
         let is_taken = |n: &str| taken.contains(&n);
         assert_eq!(unique_name("Texto", is_taken), "Texto");
-        assert_eq!(unique_name("Cámara", is_taken), "Cámara (copia 2)");
-        assert_eq!(unique_name("Cámara (copia)", is_taken), "Cámara (copia 2)");
+        assert_eq!(unique_name("CÃ¡mara", is_taken), "CÃ¡mara (copia 2)");
+        assert_eq!(unique_name("CÃ¡mara (copia)", is_taken), "CÃ¡mara (copia 2)");
         assert_eq!(unique_name("Fondo (copia 2)", is_taken), "Fondo (copia)");
         assert_eq!(strip_copy_suffix("Plan (copiar)"), "Plan (copiar)");
     }

@@ -1,5 +1,6 @@
-//! Integración con YouTube: inicio de sesión (OAuth de Google con PKCE), clave
-//! de emisión y chat del directo.
+﻿//! IntegraciÃ³n con YouTube: inicio de sesiÃ³n (OAuth de Google con PKCE), clave
+//! de emisiÃ³n y chat del directo.
+#[cfg(target_os = "macos")]
 
 pub mod api;
 pub mod chat;
@@ -9,9 +10,9 @@ pub mod pkce;
 use crate::config::YouTubeClient;
 
 /// Client ID (y, si Google lo exige, secreto) de un cliente OAuth de tipo
-/// «App de escritorio» de Google Cloud con la YouTube Data API v3 activada.
+/// Â«App de escritorioÂ» de Google Cloud con la YouTube Data API v3 activada.
 /// En las apps de escritorio el secreto no es confidencial (lo dice Google).
-/// Lo normal es pegarlos en Ajustes → Emisión; también se pueden fijar al
+/// Lo normal es pegarlos en Ajustes â†’ EmisiÃ³n; tambiÃ©n se pueden fijar al
 /// compilar (en el entorno o en `.env.local`, ver `build.rs`) o al ejecutar con
 /// `MIDULIVE_YOUTUBE_CLIENT_ID` y `MIDULIVE_YOUTUBE_CLIENT_SECRET`.
 const CLIENT_ID: &str = "";
@@ -29,7 +30,7 @@ fn setting(var: &str, built: Option<&str>, fallback: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-/// Cliente OAuth con el que se inicia sesión.
+/// Cliente OAuth con el que se inicia sesiÃ³n.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Credentials {
     pub id: String,

@@ -1,14 +1,15 @@
-//! Integración con Twitch: inicio de sesión, clave de emisión, información del
+﻿//! IntegraciÃ³n con Twitch: inicio de sesiÃ³n, clave de emisiÃ³n, informaciÃ³n del
 //! canal (Helix) y chat (IRC).
+#[cfg(target_os = "macos")]
 
 pub mod api;
 pub mod chat;
 pub mod commands;
 pub mod http;
 
-/// Client ID de la aplicación registrada en <https://dev.twitch.tv/console/apps>
-/// (tipo de cliente «Público», categoría «Broadcasting Suite»). No es secreto,
-/// pero no va en el código: así una copia compilada por otros no se presenta en
+/// Client ID de la aplicaciÃ³n registrada en <https://dev.twitch.tv/console/apps>
+/// (tipo de cliente Â«PÃºblicoÂ», categorÃ­a Â«Broadcasting SuiteÂ»). No es secreto,
+/// pero no va en el cÃ³digo: asÃ­ una copia compilada por otros no se presenta en
 /// Twitch como esta app. Se fija al compilar (`MIDULIVE_TWITCH_CLIENT_ID` en el
 /// entorno o en `.env.local`, ver `build.rs`) o al ejecutar con esa variable.
 pub fn client_id() -> Option<String> {

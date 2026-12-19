@@ -1,4 +1,4 @@
-//! Empaquetado FLV / AMF0 para RTMP y metadatos de la grabación.
+﻿#[cfg(target_os = "macos")]\n//! Empaquetado FLV / AMF0 para RTMP y metadatos de la grabaciÃ³n.
 
 use bytes::Bytes;
 
@@ -24,12 +24,12 @@ impl PacketKind {
 pub struct MediaPacket {
     pub kind: PacketKind,
     pub ts_ms: u32,
-    /// Cuerpo del tag FLV (idéntico al payload del mensaje RTMP).
+    /// Cuerpo del tag FLV (idÃ©ntico al payload del mensaje RTMP).
     pub data: Bytes,
     pub keyframe: bool,
     /// Cabecera de secuencia (SPS/PPS, AudioSpecificConfig) o metadatos.
     pub header: bool,
-    /// Pista de vídeo (Enhanced RTMP multipista). La 0 es la de siempre.
+    /// Pista de vÃ­deo (Enhanced RTMP multipista). La 0 es la de siempre.
     /// En el audio, su frecuencia (ver `audio_track`).
     pub track: u8,
 }
@@ -127,7 +127,7 @@ fn encode_props(props: &[(String, Amf)], out: &mut Vec<u8>) {
     out.extend_from_slice(&[0, 0, 9]);
 }
 
-/// Decodifica una secuencia de valores AMF0. Tolerante: se detiene ante datos inválidos.
+/// Decodifica una secuencia de valores AMF0. Tolerante: se detiene ante datos invÃ¡lidos.
 pub fn amf_decode_all(mut data: &[u8]) -> Vec<Amf> {
     let mut values = Vec::new();
     while !data.is_empty() {
@@ -238,7 +238,7 @@ pub fn metadata_body(info: &StreamInfo) -> Vec<u8> {
     let mut body = Vec::with_capacity(512);
     Amf::str("onMetaData").encode(&mut body);
     let video_codec = if info.hevc {
-        // FourCC 'hvc1' como número (Enhanced RTMP).
+        // FourCC 'hvc1' como nÃºmero (Enhanced RTMP).
         Amf::Number(u32::from_be_bytes(*b"hvc1") as f64)
     } else {
         Amf::Number(7.0)
@@ -261,7 +261,7 @@ pub fn metadata_body(info: &StreamInfo) -> Vec<u8> {
     body
 }
 
-/// Cabecera de secuencia de vídeo. `config` es un AVCDecoderConfigurationRecord
+/// Cabecera de secuencia de vÃ­deo. `config` es un AVCDecoderConfigurationRecord
 /// o un HEVCDecoderConfigurationRecord.
 pub fn video_sequence_header_track(config: &[u8], hevc: bool, track: u8) -> MediaPacket {
     let mut body = Vec::with_capacity(config.len() + 8);
@@ -280,13 +280,13 @@ pub fn video_sequence_header_track(config: &[u8], hevc: bool, track: u8) -> Medi
     MediaPacket { kind: PacketKind::Video, ts_ms: 0, data: body.into(), keyframe: true, header: true, track }
 }
 
-// Enhanced RTMP: cabecera extendida de vídeo.
+// Enhanced RTMP: cabecera extendida de vÃ­deo.
 const EX_HEADER: u8 = 0x80;
 const KEYFRAME: u8 = 1 << 4;
 const INTER_FRAME: u8 = 2 << 4;
 const PACKET_SEQUENCE_START: u8 = 0;
 const PACKET_CODED_FRAMES: u8 = 1;
-/// Frames sin desfase de composición (sin los 3 bytes de CTS).
+/// Frames sin desfase de composiciÃ³n (sin los 3 bytes de CTS).
 const PACKET_CODED_FRAMES_X: u8 = 3;
 const PACKET_MULTITRACK: u8 = 6;
 const ONE_TRACK: u8 = 0x00;
@@ -295,7 +295,7 @@ fn fourcc(hevc: bool) -> &'static [u8; 4] {
     if hevc { b"hvc1" } else { b"avc1" }
 }
 
-/// Frame de vídeo. `nalus` va en formato AVCC/HVCC (prefijos de longitud de 4 bytes).
+/// Frame de vÃ­deo. `nalus` va en formato AVCC/HVCC (prefijos de longitud de 4 bytes).
 #[cfg(test)]
 pub fn video_frame(nalus: &[u8], keyframe: bool, ts_ms: u32, cts_ms: i32, hevc: bool) -> MediaPacket {
     video_frame_track(nalus.len(), keyframe, ts_ms, cts_ms, hevc, 0, |dst| {
@@ -305,8 +305,8 @@ pub fn video_frame(nalus: &[u8], keyframe: bool, ts_ms: u32, cts_ms: i32, hevc: 
     .expect("fill never fails")
 }
 
-/// Rellena el payload directamente en el paquete que compartirán todos los destinos.
-/// `fill` debe añadir exactamente `len` bytes al final del cuerpo (sin rellenarlo
+/// Rellena el payload directamente en el paquete que compartirÃ¡n todos los destinos.
+/// `fill` debe aÃ±adir exactamente `len` bytes al final del cuerpo (sin rellenarlo
 /// antes con ceros: se copia una sola vez desde VideoToolbox).
 pub fn video_frame_track(
     len: usize,
@@ -325,7 +325,7 @@ pub fn video_frame_track(
     let frame_type = if keyframe { KEYFRAME } else { INTER_FRAME };
     let cts = cts_ms.clamp(-0x80_0000, 0x7F_FFFF).to_be_bytes();
     if track > 0 {
-        // Sin desfase de composición, «frames X» (Enhanced RTMP): sin los 3 bytes de CTS.
+        // Sin desfase de composiciÃ³n, Â«frames XÂ» (Enhanced RTMP): sin los 3 bytes de CTS.
         let packet = if cts_ms == 0 { PACKET_CODED_FRAMES_X } else { PACKET_CODED_FRAMES };
         body.push(EX_HEADER | frame_type | PACKET_MULTITRACK);
         body.push(ONE_TRACK | packet);
@@ -350,7 +350,7 @@ pub fn video_frame_track(
     Some(MediaPacket { kind: PacketKind::Video, ts_ms, data: body.into(), keyframe, header: false, track })
 }
 
-/// AudioSpecificConfig para AAC-LC 48 kHz estéreo.
+/// AudioSpecificConfig para AAC-LC 48 kHz estÃ©reo.
 pub const AAC_LC_48K_STEREO_ASC: [u8; 2] = [0x11, 0x90];
 
 const AAC_LC_44K_STEREO_ASC: [u8; 2] = [0x12, 0x10];
@@ -361,7 +361,7 @@ pub fn audio_sequence_header() -> MediaPacket {
 }
 
 /// Marca (en `MediaPacket::track`) de los paquetes de audio a `rate` Hz: 0 a
-/// 48 kHz, que es lo que reciben casi todos los destinos y la grabación.
+/// 48 kHz, que es lo que reciben casi todos los destinos y la grabaciÃ³n.
 pub fn audio_track(rate: u32) -> u8 {
     u8::from(rate == 44_100)
 }
@@ -447,25 +447,25 @@ mod tests {
         assert_eq!(&pkt.data[..5], &[0x27, 1, 0, 0, 33]);
     }
 
-    /// Formato multipista de la especificación Enhanced RTMP v2 (github.com/veovera/enhanced-rtmp).
+    /// Formato multipista de la especificaciÃ³n Enhanced RTMP v2 (github.com/veovera/enhanced-rtmp).
     #[test]
     fn multitrack_layout() {
         let config = [1, 2, 3];
-        // Pista 0: sin cambios (H.264 clásico y HEVC con cabecera extendida).
+        // Pista 0: sin cambios (H.264 clÃ¡sico y HEVC con cabecera extendida).
         assert_eq!(&video_sequence_header_track(&config, false, 0).data[..5], &[0x17, 0, 0, 0, 0]);
         assert_eq!(&video_sequence_header_track(&config, true, 0).data[..5], &[0x90, b'h', b'v', b'c', b'1']);
         // Pista 2, HEVC: ex-header | keyframe | multitrack, una pista | SequenceStart, FourCC, id.
         let pkt = video_sequence_header_track(&config, true, 2);
         assert_eq!(&pkt.data[..], &[0x96, 0x00, b'h', b'v', b'c', b'1', 2, 1, 2, 3]);
         assert_eq!(pkt.track, 2);
-        // Frame sin CTS: «frames X», sin los 3 bytes de desfase.
+        // Frame sin CTS: Â«frames XÂ», sin los 3 bytes de desfase.
         let pkt = video_frame_track(2, false, 40, 0, false, 1, |d| {
             d.extend_from_slice(&[9, 9]);
             true
         })
         .unwrap();
         assert_eq!(&pkt.data[..], &[0xA6, 0x03, b'a', b'v', b'c', b'1', 1, 9, 9]);
-        // Con CTS: «coded frames» y desfase de 24 bits.
+        // Con CTS: Â«coded framesÂ» y desfase de 24 bits.
         let pkt = video_frame_track(1, true, 40, 33, true, 3, |d| {
             d.push(7);
             true

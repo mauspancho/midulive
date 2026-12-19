@@ -1,5 +1,5 @@
-//! Captura nativa: ScreenCaptureKit (pantalla, ventanas, audio del sistema)
-//! y AVFoundation (cámaras y micrófonos).
+﻿#[cfg(target_os = "macos")]\n//! Captura nativa: ScreenCaptureKit (pantalla, ventanas, audio del sistema)
+//! y AVFoundation (cÃ¡maras y micrÃ³fonos).
 
 use super::audio::{AudioInput, SAMPLE_RATE};
 use super::capture::FrameSlot;
@@ -20,7 +20,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-// ---------- Receptor de muestras (vídeo y audio) ----------
+// ---------- Receptor de muestras (vÃ­deo y audio) ----------
 
 /// `MIDULIVE_DEBUG_CAPTURE`: traza cada muestra. Se lee una vez (consultar el
 /// entorno en cada frame toma un cerrojo global y reserva memoria).
@@ -30,7 +30,7 @@ fn debug_capture() -> bool {
     *ON
 }
 
-/// Fallos simulados para probar la recuperación en vivo (`MIDULIVE_FAULTS`,
+/// Fallos simulados para probar la recuperaciÃ³n en vivo (`MIDULIVE_FAULTS`,
 /// p. ej. `screen-stop=15,camera-stall=20,mic-stall=25`: segundos desde que
 /// arranca cada captura). Cada fallo ocurre una sola vez por proceso.
 fn fault_after(name: &str) -> Option<Duration> {
@@ -42,7 +42,7 @@ fn fault_after(name: &str) -> Option<Duration> {
     FAULTS.iter().find(|(k, _)| k == name).map(|(_, secs)| Duration::from_secs(*secs))
 }
 
-/// La primera vez que se pregunta por el fallo `name` (si está configurado).
+/// La primera vez que se pregunta por el fallo `name` (si estÃ¡ configurado).
 fn take_fault(name: &str, once: &AtomicBool) -> Option<Duration> {
     fault_after(name).filter(|_| !once.swap(true, Ordering::Relaxed))
 }
@@ -70,34 +70,34 @@ fn capture_deadline(received: Instant, age_secs: f64, earliest: Instant) -> Inst
     (captured + CAPTURE_PLAYOUT).max(earliest)
 }
 
-/// Huecos de silencio que se repiten al compás del búfer del dispositivo de salida.
+/// Huecos de silencio que se repiten al compÃ¡s del bÃºfer del dispositivo de salida.
 ///
-/// Con la captura abierta un rato, si una app cambia el búfer de la salida (Helium
+/// Con la captura abierta un rato, si una app cambia el bÃºfer de la salida (Helium
 /// lo hace al reproducir), macOS entrega el sonido del ordenador con 1-2 ms de
 /// ceros en cada ciclo (512 o 1024 muestras) y suena como una interferencia.
-/// Reproducido a los 19 minutos; una captura recién abierta sale limpia.
+/// Reproducido a los 19 minutos; una captura reciÃ©n abierta sale limpia.
 #[derive(Default)]
 struct PeriodicGaps {
     /// Muestras recibidas y ceros seguidos justo antes de la actual.
     position: u64,
     silence: u64,
-    /// Nivel de la última muestra con sonido.
+    /// Nivel de la Ãºltima muestra con sonido.
     level: f32,
-    /// Inicio del primer hueco de la serie y del último, y cuántos van.
+    /// Inicio del primer hueco de la serie y del Ãºltimo, y cuÃ¡ntos van.
     first: u64,
     last: u64,
     count: u32,
 }
 
 impl PeriodicGaps {
-    /// Todos los tamaños de búfer habituales son múltiplos de éste.
+    /// Todos los tamaÃ±os de bÃºfer habituales son mÃºltiplos de Ã©ste.
     const CYCLE: u64 = 256;
-    /// Los huecos de una serie están como mucho a esta distancia.
+    /// Los huecos de una serie estÃ¡n como mucho a esta distancia.
     const MAX_DISTANCE: u64 = 8192;
     /// Huecos que confirman el fallo: menos de medio segundo de sonido.
     const CONFIRMED: u32 = 20;
 
-    /// Devuelve true cuando el patrón está confirmado.
+    /// Devuelve true cuando el patrÃ³n estÃ¡ confirmado.
     fn push(&mut self, samples: &[f32]) -> bool {
         for sample in samples {
             let level = sample.abs();
@@ -109,7 +109,7 @@ impl PeriodicGaps {
             }
             let silence = std::mem::take(&mut self.silence);
             let before = std::mem::replace(&mut self.level, level);
-            // Sólo cortes bruscos: el silencio de un vídeo entra y sale suavemente.
+            // SÃ³lo cortes bruscos: el silencio de un vÃ­deo entra y sale suavemente.
             if !(8..=512).contains(&silence) || before.max(level) < 5e-4 {
                 continue;
             }
@@ -130,10 +130,10 @@ impl PeriodicGaps {
 /// Lo que el hilo que vigila una captura de ScreenCaptureKit sabe de ella.
 #[derive(Default)]
 struct ScreenHealth {
-    /// Última llamada (`sys::now_ns`), traiga imagen o no: con la pantalla
+    /// Ãšltima llamada (`sys::now_ns`), traiga imagen o no: con la pantalla
     /// quieta sigue llamando a cada intervalo sin imagen.
     alive: AtomicU64,
-    /// Último paquete con sonido (`sys::now_ns`).
+    /// Ãšltimo paquete con sonido (`sys::now_ns`).
     heard: AtomicU64,
     /// El sonido llega roto (ver `PeriodicGaps`).
     torn: AtomicBool,
@@ -158,14 +158,14 @@ impl ScreenHealth {
 struct Sink {
     slot: Option<Arc<FrameSlot>>,
     audio: Option<Arc<AudioInput>>,
-    /// Cuándo llegó la última muestra (`sys::now_ns`) en capturas AVFoundation.
+    /// CuÃ¡ndo llegÃ³ la Ãºltima muestra (`sys::now_ns`) en capturas AVFoundation.
     seen: Option<Arc<AtomicU64>>,
     /// La captura se ha cerrado: lo que entregue mientras se detiene ya no
-    /// cuenta (si no, se mezclaría con la que la sustituye).
+    /// cuenta (si no, se mezclarÃ­a con la que la sustituye).
     cancelled: Arc<AtomicBool>,
-    /// Fallo simulado: desde este instante el dispositivo «deja de entregar».
+    /// Fallo simulado: desde este instante el dispositivo Â«deja de entregarÂ».
     stall_at: Option<Instant>,
-    /// Sólo en capturas de ScreenCaptureKit.
+    /// SÃ³lo en capturas de ScreenCaptureKit.
     health: Option<Arc<ScreenHealth>>,
 }
 
@@ -198,7 +198,7 @@ impl SampleHandler for Sink {
         // Los frames "idle" de ScreenCaptureKit no traen imagen: se ignoran.
         let image = sample.image();
         if debug_capture() {
-            eprintln!("[captura] muestra de vídeo, con imagen: {}", image.is_some());
+            eprintln!("[captura] muestra de vÃ­deo, con imagen: {}", image.is_some());
         }
         if let Some(image) = image {
             if let Some(seen) = &self.seen {
@@ -228,8 +228,8 @@ impl SampleHandler for Sink {
     }
 }
 
-/// Avisa una sola vez si no se puede leer el audio (si no, el fallo pasaría
-/// desapercibido: llegan muestras pero el vúmetro sigue a cero).
+/// Avisa una sola vez si no se puede leer el audio (si no, el fallo pasarÃ­a
+/// desapercibido: llegan muestras pero el vÃºmetro sigue a cero).
 fn warn_audio_once(status: i32, needed: usize) {
     static WARNED: AtomicBool = AtomicBool::new(false);
     if !WARNED.swap(true, Ordering::Relaxed) {
@@ -238,7 +238,7 @@ fn warn_audio_once(status: i32, needed: usize) {
 }
 
 /// Convierte un CMSampleBuffer PCM (float32 o int16, intercalado o planar) y lo
-/// envía al mezclador.
+/// envÃ­a al mezclador.
 fn push_audio_sample(sample: &CMSampleBuffer, input: &AudioInput, at: Instant) {
     let pushed = sample.audio_pcm(|AudioPcm { frames, rate, data }| {
         let same_rate = rate == SAMPLE_RATE || rate == 0;
@@ -281,19 +281,19 @@ pub fn screen_permission() -> bool {
     CGPreflightScreenCaptureAccess()
 }
 
-/// Muestra el diálogo del sistema (sólo la primera vez).
+/// Muestra el diÃ¡logo del sistema (sÃ³lo la primera vez).
 pub fn request_screen_permission() -> bool {
     CGRequestScreenCaptureAccess()
 }
 
-/// Ejecuta `then(true)` cuando hay permiso de cámara/micrófono (pidiéndolo si hace falta).
+/// Ejecuta `then(true)` cuando hay permiso de cÃ¡mara/micrÃ³fono (pidiÃ©ndolo si hace falta).
 fn with_av_permission(video: bool, then: impl Fn(bool) + Send + 'static) {
     match platform::capture::permission(video) {
         Permission::Authorized => then(true),
         Permission::NotDetermined => {
             log::info!(
-                "Solicitando permiso de {} (responde al diálogo de macOS)",
-                if video { "cámara" } else { "micrófono" }
+                "Solicitando permiso de {} (responde al diÃ¡logo de macOS)",
+                if video { "cÃ¡mara" } else { "micrÃ³fono" }
             );
             platform::capture::request_permission(video, then);
         }
@@ -301,12 +301,12 @@ fn with_av_permission(video: bool, then: impl Fn(bool) + Send + 'static) {
     }
 }
 
-// ---------- Enumeración ----------
+// ---------- EnumeraciÃ³n ----------
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct DisplayInfo {
     pub id: u32,
-    /// Vacío si macOS no lo da.
+    /// VacÃ­o si macOS no lo da.
     pub uuid: String,
     pub width: u32,
     pub height: u32,
@@ -350,7 +350,7 @@ pub fn list_shareable() -> ShareableContent {
             let own_pid = std::process::id() as i32;
             for window in content.windows() {
                 let Some((app, pid)) = window.app else { continue };
-                // Sin filtrar por título: hay ventanas normales sin él (el cliente de
+                // Sin filtrar por tÃ­tulo: hay ventanas normales sin Ã©l (el cliente de
                 // League of Legends, otras apps CEF); el selector usa el nombre de la app.
                 if window.layer != 0
                     || window.width < 120.0
@@ -373,8 +373,8 @@ pub fn list_shareable() -> ShareableContent {
     rx.recv_timeout(Duration::from_secs(3)).unwrap_or_default()
 }
 
-/// Nombre que macOS da a cada pantalla («Pantalla integrada», «DELL U2723QE»…) por
-/// `CGDirectDisplayID`. AppKit sólo se consulta en el hilo principal; fuera de él, vacío.
+/// Nombre que macOS da a cada pantalla (Â«Pantalla integradaÂ», Â«DELL U2723QEÂ»â€¦) por
+/// `CGDirectDisplayID`. AppKit sÃ³lo se consulta en el hilo principal; fuera de Ã©l, vacÃ­o.
 pub fn display_names() -> HashMap<u32, String> {
     let Some(mtm) = MainThreadMarker::new() else { return HashMap::new() };
     objc2::rc::autoreleasepool(|_| {
@@ -389,7 +389,7 @@ pub fn display_names() -> HashMap<u32, String> {
     })
 }
 
-/// Pantalla principal (la de la barra de menús).
+/// Pantalla principal (la de la barra de menÃºs).
 pub fn main_display_id() -> u32 {
     CGMainDisplayID()
 }
@@ -406,13 +406,13 @@ pub fn list_microphones() -> Vec<DeviceInfo> {
     platform::capture::list_devices(false).into_iter().map(to_info).collect()
 }
 
-/// Micrófono que usa el sistema por defecto (el de Ajustes del Sistema → Sonido).
+/// MicrÃ³fono que usa el sistema por defecto (el de Ajustes del Sistema â†’ Sonido).
 pub fn default_microphone() -> Option<DeviceInfo> {
     platform::capture::default_device(false).map(to_info)
 }
 
-/// Nombre aproximado de un dispositivo que no está conectado, sacado de su uniqueID
-/// (los USB de CoreAudio son «AppleUSBAudioEngine:Fabricante:Producto:Serie:Canales»).
+/// Nombre aproximado de un dispositivo que no estÃ¡ conectado, sacado de su uniqueID
+/// (los USB de CoreAudio son Â«AppleUSBAudioEngine:Fabricante:Producto:Serie:CanalesÂ»).
 pub fn name_from_unique_id(id: &str) -> Option<String> {
     let mut parts = id.split(':');
     if parts.next()? != "AppleUSBAudioEngine" {
@@ -424,17 +424,17 @@ pub fn name_from_unique_id(id: &str) -> Option<String> {
 
 // ---------- Captura de pantalla / ventana / audio del sistema ----------
 
-/// Ajustes → General → «Ocultar las notificaciones». Es de todo el proceso
-/// (sólo hay un motor) y las capturas en marcha lo siguen al momento.
+/// Ajustes â†’ General â†’ Â«Ocultar las notificacionesÂ». Es de todo el proceso
+/// (sÃ³lo hay un motor) y las capturas en marcha lo siguen al momento.
 static HIDE_NOTIFICATIONS: AtomicBool = AtomicBool::new(true);
 
 /// Oculta (o deja de ocultar) los avisos de macOS en las capturas de pantalla y
-/// del audio del sistema, también en las que ya están en marcha.
+/// del audio del sistema, tambiÃ©n en las que ya estÃ¡n en marcha.
 pub fn set_hide_notifications(on: bool) {
     HIDE_NOTIFICATIONS.store(on, Ordering::Relaxed);
 }
 
-/// Cada cuántas vueltas de la vigilancia (de 100 ms) se mira si el Centro de
+/// Cada cuÃ¡ntas vueltas de la vigilancia (de 100 ms) se mira si el Centro de
 /// notificaciones se ha reiniciado.
 const NOTIFICATION_CENTER_CHECK: u32 = 20;
 
@@ -442,12 +442,12 @@ const NOTIFICATION_CENTER_CHECK: u32 = 20;
 pub enum ScreenTarget {
     Display { display: super::capture::DisplayRef, cursor: bool },
     Window(u32),
-    /// Sólo audio del sistema (vídeo mínimo descartado).
+    /// SÃ³lo audio del sistema (vÃ­deo mÃ­nimo descartado).
     SystemAudio,
 }
 
 impl ScreenTarget {
-    /// `None` si la pantalla no está conectada.
+    /// `None` si la pantalla no estÃ¡ conectada.
     fn stream_target(&self, content: &Shareable) -> Option<StreamTarget> {
         Some(match self {
             ScreenTarget::Display { display, cursor } => {
@@ -477,7 +477,7 @@ fn build_stream(
         canvas,
         interval,
         max_fps,
-        // BGRA 4:4:4 evita un doble submuestreo 4:2:0 (pantalla → NV12 → compositor → NV12)
+        // BGRA 4:4:4 evita un doble submuestreo 4:2:0 (pantalla â†’ NV12 â†’ compositor â†’ NV12)
         // que difumina el texto y los bordes de color de las ventanas.
         pixel_format: if audio_only {
             kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
@@ -485,8 +485,8 @@ fn build_stream(
             kCVPixelFormatType_32BGRA
         },
         audio_rate: audio.is_some().then_some(SAMPLE_RATE),
-        // Nunca otra pantalla en lugar de la elegida: podría enseñar en directo
-        // lo que no se quiere enseñar. Si no está, se espera a que vuelva.
+        // Nunca otra pantalla en lugar de la elegida: podrÃ­a enseÃ±ar en directo
+        // lo que no se quiere enseÃ±ar. Si no estÃ¡, se espera a que vuelva.
         exact_display: true,
         hide_notifications,
     };
@@ -513,7 +513,7 @@ fn frame_interval(fps: u32) -> CMTime {
 }
 
 /// Sin ninguna llamada de ScreenCaptureKit (ni siquiera sin imagen) durante
-/// este tiempo, mientras se usan sus frames, la captura está colgada.
+/// este tiempo, mientras se usan sus frames, la captura estÃ¡ colgada.
 const SCREEN_SILENCE: Duration = Duration::from_secs(3);
 
 /// Como mucho una reapertura por sonido roto cada minuto, por si no lo arregla.
@@ -530,7 +530,7 @@ pub struct ScreenCapture {
 }
 
 impl ScreenCapture {
-    /// `active`: si alguien usa los frames; sin él (sólo audio) no se regula.
+    /// `active`: si alguien usa los frames; sin Ã©l (sÃ³lo audio) no se regula.
     pub fn start(
         target: ScreenTarget,
         slot: Option<Arc<FrameSlot>>,
@@ -542,10 +542,10 @@ impl ScreenCapture {
         let cancelled = Arc::new(AtomicBool::new(false));
         let (running2, cancelled2) = (running.clone(), cancelled.clone());
         let (canvas_w, canvas_h, fps) = (video.width as f64, video.height as f64, video.fps.max(1));
-        // Si el origen aún no existe (pantallas dormidas, ventana cerrada…) se reintenta
+        // Si el origen aÃºn no existe (pantallas dormidas, ventana cerradaâ€¦) se reintenta
         // cada pocos segundos hasta que aparezca o se cancele la captura. Si el
         // sistema la detiene en marcha (monitor desconectado, reposo, `replayd`
-        // reiniciado), se vuelve a abrir igual: si no, la imagen se quedaría
+        // reiniciado), se vuelve a abrir igual: si no, la imagen se quedarÃ­a
         // congelada y el audio del sistema mudo el resto del directo.
         let spawned = std::thread::Builder::new()
             .name("midulive-capture".into())
@@ -553,7 +553,7 @@ impl ScreenCapture {
                 let mut warned = false;
                 let mut asked = false;
                 let mut reopening = false;
-                // Reaperturas seguidas sin que la captura aguante: cada vez se espera más.
+                // Reaperturas seguidas sin que la captura aguante: cada vez se espera mÃ¡s.
                 let mut failed_reopens = 0u32;
                 while !cancelled2.load(Ordering::Relaxed) {
                     if !screen_permission() {
@@ -561,7 +561,7 @@ impl ScreenCapture {
                         if !asked {
                             asked = true;
                             request_screen_permission();
-                            log::warn!("Falta el permiso de grabación de pantalla para {target:?}");
+                            log::warn!("Falta el permiso de grabaciÃ³n de pantalla para {target:?}");
                         }
                         std::thread::sleep(Duration::from_millis(500));
                         continue;
@@ -580,7 +580,7 @@ impl ScreenCapture {
                     static SCREEN_STALL: AtomicBool = AtomicBool::new(false);
                     let stall_at = active.is_some().then(|| take_fault("screen-stall", &SCREEN_STALL)).flatten()
                         .map(|after| Instant::now() + after);
-                    // Una ventana sola no enseña los avisos: sólo se ocultan al capturar
+                    // Una ventana sola no enseÃ±a los avisos: sÃ³lo se ocultan al capturar
                     // la pantalla entera o el audio del sistema. Los procesos se miran
                     // antes de pedir el contenido: si se reinicia entre medias, se nota.
                     let hide = !matches!(target, ScreenTarget::Window(_)) && HIDE_NOTIFICATIONS.load(Ordering::Relaxed);
@@ -639,8 +639,8 @@ impl ScreenCapture {
                                 break;
                             }
                             // Colgada sin avisar (p. ej. `replayd` atascado): la imagen se
-                            // quedaría congelada en el directo. Sólo mientras se usan los
-                            // frames; parada a propósito por el usuario, no cuenta.
+                            // quedarÃ­a congelada en el directo. SÃ³lo mientras se usan los
+                            // frames; parada a propÃ³sito por el usuario, no cuenta.
                             let silent_ns = super::sys::now_ns().saturating_sub(health.alive.load(Ordering::Relaxed));
                             if current_fps > 1 && !user_stopped && silent_ns > SCREEN_SILENCE.as_nanos() as u64 {
                                 if failed_reopens == 0 || failed_reopens.is_power_of_two() {
@@ -655,7 +655,7 @@ impl ScreenCapture {
                                 break;
                             }
                             // Reabrirla la vuelve a acompasar con el dispositivo: un
-                            // segundo sin ese sonido en vez de oírse mal el resto del directo.
+                            // segundo sin ese sonido en vez de oÃ­rse mal el resto del directo.
                             if !user_stopped && health.torn.load(Ordering::Relaxed) && started_at.elapsed() > TORN_REOPEN_INTERVAL {
                                 log::warn!("El sonido del ordenador llega con cortes; se vuelve a abrir {target:?}");
                                 if let Some(stream) = running2.lock().take() {
@@ -672,7 +672,7 @@ impl ScreenCapture {
                                     break;
                                 }
                             }
-                            // Se ha cambiado la opción de ocultar los avisos o se ha reiniciado
+                            // Se ha cambiado la opciÃ³n de ocultar los avisos o se ha reiniciado
                             // el Centro de notificaciones (el filtro va por proceso).
                             if !user_stopped && !matches!(target, ScreenTarget::Window(_)) {
                                 let wanted = HIDE_NOTIFICATIONS.load(Ordering::Relaxed);
@@ -716,7 +716,7 @@ impl ScreenCapture {
                     }
                     if !warned {
                         warned = true;
-                        log::warn!("Origen de captura no disponible todavía ({target:?}); se reintentará");
+                        log::warn!("Origen de captura no disponible todavÃ­a ({target:?}); se reintentarÃ¡");
                     }
                     if !super::sys::sleep_unless(&cancelled2, Duration::from_secs(3)) {
                         return;
@@ -739,18 +739,18 @@ impl Drop for ScreenCapture {
     }
 }
 
-// ---------- Cámara y micrófono ----------
+// ---------- CÃ¡mara y micrÃ³fono ----------
 
 pub struct AvCapture {
     running: Arc<Mutex<Option<Arc<CaptureSession>>>>,
     cancelled: Arc<AtomicBool>,
-    /// Última muestra recibida (`sys::now_ns`).
+    /// Ãšltima muestra recibida (`sys::now_ns`).
     seen: Arc<AtomicU64>,
-    /// Cuándo terminó el intento de abrirla, saliera bien o no (0: aún no).
+    /// CuÃ¡ndo terminÃ³ el intento de abrirla, saliera bien o no (0: aÃºn no).
     settled: Arc<AtomicU64>,
-    /// Cámara parada a propósito porque nadie usa sus frames.
+    /// CÃ¡mara parada a propÃ³sito porque nadie usa sus frames.
     paused: Arc<AtomicBool>,
-    /// Serializa los arranques y paradas de la sesión (ver `CAMERA_IDLE_STOP`).
+    /// Serializa los arranques y paradas de la sesiÃ³n (ver `CAMERA_IDLE_STOP`).
     switching: Arc<Mutex<()>>,
     /// uniqueID pedido; None = predeterminado del sistema.
     wanted: Option<String>,
@@ -788,7 +788,7 @@ impl AvCapture {
         let wanted = device_id.clone();
         with_av_permission(video, move |granted| {
             if !granted {
-                log::warn!("Permiso de {} denegado", if video { "cámara" } else { "micrófono" });
+                log::warn!("Permiso de {} denegado", if video { "cÃ¡mara" } else { "micrÃ³fono" });
                 return;
             }
             let (running, cancelled, switching) = (running2.clone(), cancelled2.clone(), switching2.clone());
@@ -800,7 +800,7 @@ impl AvCapture {
                     return;
                 }
                 // Este hilo vive lo que la captura: sin pool, lo que AVFoundation
-                // autolibera al configurar, arrancar o parar no se liberaría hasta el final.
+                // autolibera al configurar, arrancar o parar no se liberarÃ­a hasta el final.
                 static CAMERA_STALL: AtomicBool = AtomicBool::new(false);
                 static MIC_STALL: AtomicBool = AtomicBool::new(false);
                 let stall = if video { take_fault("camera-stall", &CAMERA_STALL) } else { take_fault("mic-stall", &MIC_STALL) };
@@ -818,17 +818,17 @@ impl AvCapture {
                     )
                 });
                 let Some(session) = session.map(Arc::new) else {
-                    log::warn!("No se pudo preparar la captura de {}", if video { "cámara" } else { "micrófono" });
+                    log::warn!("No se pudo preparar la captura de {}", if video { "cÃ¡mara" } else { "micrÃ³fono" });
                     settled.store(super::sys::now_ns(), Ordering::Relaxed);
                     return;
                 };
                 session.start();
-                // Margen para la primera muestra desde aquí.
+                // Margen para la primera muestra desde aquÃ­.
                 seen.store(super::sys::now_ns(), Ordering::Relaxed);
                 settled.store(super::sys::now_ns(), Ordering::Relaxed);
                 log::info!(
                     "Captura de {} iniciada (running={})",
-                    if video { "cámara" } else { "micrófono" },
+                    if video { "cÃ¡mara" } else { "micrÃ³fono" },
                     session.is_running()
                 );
                 {
@@ -840,7 +840,7 @@ impl AvCapture {
                     *guard = Some(session);
                 }
                 // Sigue a los consumidores: tras `CAMERA_IDLE_STOP` sin ellos se para
-                // la sesión y, en cuanto vuelven, se reanuda.
+                // la sesiÃ³n y, en cuanto vuelven, se reanuda.
                 let Some(active) = active else { return };
                 let (mut idle_since, mut stopped) = (None::<std::time::Instant>, false);
                 while !cancelled.load(Ordering::Relaxed) {
@@ -869,7 +869,7 @@ impl AvCapture {
                         paused.store(false, Ordering::Relaxed);
                     }
                     stopped = stop;
-                    log::info!("Cámara {}", if stop { "detenida: nadie usa sus frames" } else { "reanudada" });
+                    log::info!("CÃ¡mara {}", if stop { "detenida: nadie usa sus frames" } else { "reanudada" });
                 }
             });
         });
@@ -877,20 +877,20 @@ impl AvCapture {
     }
 
     /// Hay que reabrir la captura: no se pudo abrir y ya hay un dispositivo,
-    /// el abierto se desconectó, se paró o dejó de entregar muestras, el pedido
-    /// no estaba al arrancar (se usó el predeterminado) y ya está conectado, o
-    /// cambió el predeterminado del sistema. Con `follow_default` a `false` (en
+    /// el abierto se desconectÃ³, se parÃ³ o dejÃ³ de entregar muestras, el pedido
+    /// no estaba al arrancar (se usÃ³ el predeterminado) y ya estÃ¡ conectado, o
+    /// cambiÃ³ el predeterminado del sistema. Con `follow_default` a `false` (en
     /// directo) no se cambia al nuevo predeterminado mientras el abierto
     /// funcione: unos AirPods que se conectan no se quedan con el micro.
     pub fn needs_restart(&self, follow_default: bool) -> bool {
         let now = super::sys::now_ns();
         let guard = self.running.lock();
         let Some(running) = guard.as_ref() else {
-            // Aún arrancando o sin permiso: nada que reabrir. Si falló, se reintenta
-            // (cada pocos segundos) cuando haya algún dispositivo que abrir.
+            // AÃºn arrancando o sin permiso: nada que reabrir. Si fallÃ³, se reintenta
+            // (cada pocos segundos) cuando haya algÃºn dispositivo que abrir.
             let settled = self.settled.load(Ordering::Relaxed);
             let wanted = platform::capture::connected_device_id(self.video, self.wanted.as_deref()).is_some();
-            // Sin la cámara elegida no se abre otra: sólo cuenta que vuelva la suya.
+            // Sin la cÃ¡mara elegida no se abre otra: sÃ³lo cuenta que vuelva la suya.
             let fallback = !(self.video && self.wanted.is_some())
                 && platform::capture::connected_device_id(self.video, None).is_some();
             return settled != 0 && now.saturating_sub(settled) >= REOPEN_AFTER.as_nanos() as u64 && (wanted || fallback);
@@ -914,7 +914,7 @@ impl AvCapture {
     }
 }
 
-/// Tras un intento fallido de abrir la cámara o el micro, cuándo se reintenta.
+/// Tras un intento fallido de abrir la cÃ¡mara o el micro, cuÃ¡ndo se reintenta.
 const REOPEN_AFTER: Duration = Duration::from_secs(3);
 /// Sin muestras durante este tiempo, la captura se da por colgada y se reabre.
 const STALLED_AFTER: Duration = Duration::from_secs(3);
@@ -924,7 +924,7 @@ impl Drop for AvCapture {
         self.cancelled.store(true, Ordering::Relaxed);
         if let Some(running) = self.running.lock().take() {
             // stopRunning bloquea; se hace en segundo plano (tras una posible
-            // reanudación en curso, para que no quede encendida).
+            // reanudaciÃ³n en curso, para que no quede encendida).
             let switching = self.switching.clone();
             platform::process::spawn_detached("midulive-av-stop", move || {
                 let _switching = switching.lock();
@@ -934,8 +934,8 @@ impl Drop for AvCapture {
     }
 }
 
-/// Tiempo seguido sin nadie que use los frames (ventana oculta y sin emisión
-/// ni grabación) tras el que se detiene la cámara. Cambiar de app un momento no
+/// Tiempo seguido sin nadie que use los frames (ventana oculta y sin emisiÃ³n
+/// ni grabaciÃ³n) tras el que se detiene la cÃ¡mara. Cambiar de app un momento no
 /// la toca; con la app mucho rato en segundo plano deja de consumir (y se apaga
 /// su piloto). Al volver a usarse se reanuda sola.
 const CAMERA_IDLE_STOP: Duration = Duration::from_secs(30);
@@ -944,7 +944,7 @@ const CAMERA_IDLE_STOP: Duration = Duration::from_secs(30);
 mod tests {
     use super::*;
 
-    /// Voz sintética con `gap` muestras a cero cada `cycle`.
+    /// Voz sintÃ©tica con `gap` muestras a cero cada `cycle`.
     fn torn_audio(cycle: usize, gap: usize, seconds: f32) -> Vec<f32> {
         (0..(SAMPLE_RATE as f32 * seconds) as usize)
             .map(|i| if i % cycle < gap { 0.0 } else { (i as f32 * 0.031).sin() * 0.04 + 0.001 })
@@ -953,7 +953,7 @@ mod tests {
 
     #[test]
     fn periodic_gaps_in_the_computer_audio_are_detected() {
-        // Lo medido en directo: ≈52 muestras de silencio cada 512 o cada 1024.
+        // Lo medido en directo: â‰ˆ52 muestras de silencio cada 512 o cada 1024.
         for cycle in [512, 1024] {
             let mut gaps = PeriodicGaps::default();
             let found = torn_audio(cycle, 52, 1.0).chunks(960).any(|packet| gaps.push(packet));
@@ -964,7 +964,7 @@ mod tests {
     #[test]
     fn normal_audio_is_not_mistaken_for_periodic_gaps() {
         let clean = torn_audio(512, 0, 5.0);
-        // Pausas largas y una onda de pulsos (185 Hz) que no sigue ningún búfer.
+        // Pausas largas y una onda de pulsos (185 Hz) que no sigue ningÃºn bÃºfer.
         let pauses = torn_audio(24_000, 9_600, 5.0);
         let pulses = torn_audio(259, 120, 5.0);
         let silence = vec![0.0; 48_000];

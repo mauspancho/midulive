@@ -1,21 +1,21 @@
-//! Procesado de la voz y protección de la salida.
+﻿#[cfg(target_os = "macos")]\n//! Procesado de la voz y protecciÃ³n de la salida.
 //!
-//! - Micrófono: filtro paso alto (golpes de aire, retumbe y efecto de
+//! - MicrÃ³fono: filtro paso alto (golpes de aire, retumbe y efecto de
 //!   proximidad) y compresor suave (subidas de voz), antes del volumen.
-//! - Máster: limitador con anticipación, siempre activo; nada sale por encima
-//!   de −1 dBFS y la onda no se deforma como con un recorte.
-//! - Detección de saturación en la entrada: lo que ya llega recortado del micro
-//!   o de la interfaz no se puede reparar, sólo avisar.
+//! - MÃ¡ster: limitador con anticipaciÃ³n, siempre activo; nada sale por encima
+//!   de âˆ’1 dBFS y la onda no se deforma como con un recorte.
+//! - DetecciÃ³n de saturaciÃ³n en la entrada: lo que ya llega recortado del micro
+//!   o de la interfaz no se puede reparar, sÃ³lo avisar.
 
 use super::audio::SAMPLE_RATE;
 use std::collections::VecDeque;
 
 const CHANNELS: usize = 2;
 
-/// Corte del paso alto: por debajo no hay voz útil, sólo golpes de aire y retumbe.
+/// Corte del paso alto: por debajo no hay voz Ãºtil, sÃ³lo golpes de aire y retumbe.
 const HIGH_PASS_HZ: f64 = 80.0;
 
-/// Compresor: umbral, relación, rodilla, tiempos y ganancia de compensación.
+/// Compresor: umbral, relaciÃ³n, rodilla, tiempos y ganancia de compensaciÃ³n.
 const COMP_THRESHOLD_DB: f32 = -18.0;
 const COMP_RATIO: f32 = 3.0;
 const COMP_KNEE_DB: f32 = 6.0;
@@ -25,15 +25,15 @@ const COMP_RELEASE_MS: f32 = 150.0;
 /// apenas cambia y las subidas quedan contenidas.
 const COMP_MAKEUP_DB: f32 = 3.0;
 
-/// Techo del limitador: −1 dBFS deja margen para los picos entre muestras que
-/// añade el codificador AAC al reconstruir la onda.
+/// Techo del limitador: âˆ’1 dBFS deja margen para los picos entre muestras que
+/// aÃ±ade el codificador AAC al reconstruir la onda.
 pub const LIMITER_CEILING: f32 = 0.891_250_9;
-/// Anticipación del limitador (5 ms): el audio sale con este retraso, que se
-/// descuenta de las marcas de tiempo del AAC para no desincronizar el vídeo.
+/// AnticipaciÃ³n del limitador (5 ms): el audio sale con este retraso, que se
+/// descuenta de las marcas de tiempo del AAC para no desincronizar el vÃ­deo.
 pub const LIMITER_LOOKAHEAD: usize = SAMPLE_RATE as usize / 200;
 const LIMITER_RELEASE_MS: f32 = 80.0;
 
-/// Una muestra a 0 dBFS (o más): el convertidor del micro o de la interfaz ya
+/// Una muestra a 0 dBFS (o mÃ¡s): el convertidor del micro o de la interfaz ya
 /// no tiene margen. Un recorte aplana la onda durante varias muestras seguidas.
 const CLIP_LEVEL: f32 = 0.999;
 const CLIP_RUN: u8 = 3;
@@ -48,7 +48,7 @@ fn db_to_gain(db: f32) -> f32 {
 }
 
 /// Paso alto de segundo orden (Butterworth, 12 dB/octava). En f64: a 80 Hz con
-/// 48 kHz los polos están muy cerca de 1 y en f32 el filtro añadiría ruido.
+/// 48 kHz los polos estÃ¡n muy cerca de 1 y en f32 el filtro aÃ±adirÃ­a ruido.
 #[derive(Clone, Copy)]
 struct HighPass {
     b: [f64; 3],
@@ -84,16 +84,16 @@ impl HighPass {
     }
 }
 
-/// Compresor estéreo enlazado con detector de picos y suavizado en dB.
+/// Compresor estÃ©reo enlazado con detector de picos y suavizado en dB.
 #[derive(Clone, Copy)]
 struct Compressor {
-    /// Reducción de ganancia actual (dB, ≥ 0).
+    /// ReducciÃ³n de ganancia actual (dB, â‰¥ 0).
     reduction: f32,
     attack: f32,
     release: f32,
     makeup: f32,
     makeup_gain: f32,
-    /// Por debajo de este nivel no hay reducción: se evitan logaritmos en
+    /// Por debajo de este nivel no hay reducciÃ³n: se evitan logaritmos en
     /// silencio y en la voz tranquila.
     knee_start: f32,
 }
@@ -114,7 +114,7 @@ impl Compressor {
         self.reduction = 0.0;
     }
 
-    /// Reducción estática (dB) para un nivel de entrada (dB), con rodilla suave.
+    /// ReducciÃ³n estÃ¡tica (dB) para un nivel de entrada (dB), con rodilla suave.
     fn static_reduction(level_db: f32) -> f32 {
         let over = level_db - COMP_THRESHOLD_DB;
         let slope = 1.0 - 1.0 / COMP_RATIO;
@@ -171,7 +171,7 @@ impl VoiceChain {
     }
 }
 
-/// Cuenta los recortes de la señal tal como llega del dispositivo.
+/// Cuenta los recortes de la seÃ±al tal como llega del dispositivo.
 #[derive(Clone, Copy, Default)]
 pub struct ClipDetector {
     /// Muestras seguidas a 0 dBFS por canal.
@@ -183,7 +183,7 @@ impl ClipDetector {
         self.run = [0; CHANNELS];
     }
 
-    /// Número de recortes nuevos (cada tramo aplanado cuenta una vez).
+    /// NÃºmero de recortes nuevos (cada tramo aplanado cuenta una vez).
     pub fn scan(&mut self, frames: &[[f32; CHANNELS]]) -> u32 {
         let mut clips = 0;
         for frame in frames {
@@ -200,20 +200,20 @@ impl ClipDetector {
     }
 }
 
-/// Limitador con anticipación, estéreo enlazado.
+/// Limitador con anticipaciÃ³n, estÃ©reo enlazado.
 ///
 /// La ganancia necesaria de cada muestra (techo / pico) pasa por una
-/// recuperación exponencial, un mínimo deslizante y una media móvil, ambos de
-/// `LIMITER_LOOKAHEAD + 1` muestras, y se aplica a la señal retrasada
-/// `LIMITER_LOOKAHEAD` muestras. Así la ganancia ya ha bajado del todo, en
+/// recuperaciÃ³n exponencial, un mÃ­nimo deslizante y una media mÃ³vil, ambos de
+/// `LIMITER_LOOKAHEAD + 1` muestras, y se aplica a la seÃ±al retrasada
+/// `LIMITER_LOOKAHEAD` muestras. AsÃ­ la ganancia ya ha bajado del todo, en
 /// rampa, cuando el pico sale: la salida nunca pasa del techo y no se recorta.
 pub struct Limiter {
     delay: Box<[[f32; CHANNELS]]>,
     delay_pos: usize,
-    /// Ganancia con recuperación lenta (baja al instante, sube en `LIMITER_RELEASE_MS`).
+    /// Ganancia con recuperaciÃ³n lenta (baja al instante, sube en `LIMITER_RELEASE_MS`).
     envelope: f32,
     release: f32,
-    /// Mínimo deslizante: (índice de muestra, ganancia), crecientes.
+    /// MÃ­nimo deslizante: (Ã­ndice de muestra, ganancia), crecientes.
     window: VecDeque<(u64, f32)>,
     index: u64,
     average: Box<[f32]>,
@@ -319,7 +319,7 @@ mod tests {
 
     #[test]
     fn compressor_tames_shouts_and_leaves_quiet_voice() {
-        // Voz tranquila (−30 dBFS): sólo la compensación de +3 dB.
+        // Voz tranquila (âˆ’30 dBFS): sÃ³lo la compensaciÃ³n de +3 dB.
         let mut chain = VoiceChain::default();
         let mut quiet = sine(300.0, 0.0316, SAMPLE_RATE as usize);
         chain.process(&mut quiet);
@@ -345,7 +345,7 @@ mod tests {
         for i in 1..=4000 {
             let db = -40.0 + i as f32 * 0.01;
             let r = Compressor::static_reduction(db);
-            assert!(r >= prev && r - prev < 0.01, "salto en {db} dB: {prev} → {r}");
+            assert!(r >= prev && r - prev < 0.01, "salto en {db} dB: {prev} â†’ {r}");
             prev = r;
         }
         assert_eq!(Compressor::static_reduction(-30.0), 0.0);
@@ -355,7 +355,7 @@ mod tests {
     #[test]
     fn limiter_never_exceeds_the_ceiling() {
         let mut limiter = Limiter::default();
-        // Ráfagas de +12 dB sobre el techo, golpes de una sola muestra y silencio.
+        // RÃ¡fagas de +12 dB sobre el techo, golpes de una sola muestra y silencio.
         let mut signal = sine(150.0, 4.0, 4800);
         signal.extend(sine(3000.0, 0.5, 48_000));
         signal.extend((0..4800).map(|i| if i % 997 == 0 { [8.0, -8.0] } else { [0.1, 0.1] }));
@@ -367,11 +367,11 @@ mod tests {
         }
         assert!(peak(&signal) <= LIMITER_CEILING + 1e-5, "pico {}", peak(&signal));
         // Lo que no pasa del techo sale igual, retrasado `LIMITER_LOOKAHEAD`,
-        // una vez recuperada la ganancia tras la ráfaga (unos 8 τ de 80 ms).
+        // una vez recuperada la ganancia tras la rÃ¡faga (unos 8 Ï„ de 80 ms).
         let (start, end) = (4800 + 30_000, 4800 + 48_000 - LIMITER_LOOKAHEAD - 1);
         for i in start..end {
             let out = signal[i + LIMITER_LOOKAHEAD][0];
-            assert!((out - input[i][0]).abs() < 1e-3, "muestra {i}: {out} ≠ {}", input[i][0]);
+            assert!((out - input[i][0]).abs() < 1e-3, "muestra {i}: {out} â‰  {}", input[i][0]);
         }
     }
 

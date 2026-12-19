@@ -1,5 +1,6 @@
-//! OAuth de Google para apps de escritorio (redirección a 127.0.0.1 + PKCE) y
+﻿//! OAuth de Google para apps de escritorio (redirecciÃ³n a 127.0.0.1 + PKCE) y
 //! la parte de la API de YouTube que usa Midulive. Todo es bloqueante.
+#[cfg(target_os = "macos")]
 
 use super::pkce::{Pkce, random_state};
 use crate::i18n::tr;
@@ -26,7 +27,7 @@ pub struct NeedsLogin;
 impl std::fmt::Display for NeedsLogin {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(tr(
-            "La sesión de YouTube ha caducado: vuelve a conectar tu cuenta",
+            "La sesiÃ³n de YouTube ha caducado: vuelve a conectar tu cuenta",
             "Your YouTube session has expired: reconnect your account",
         ))
     }
@@ -38,7 +39,7 @@ pub fn needs_login(error: &anyhow::Error) -> bool {
     error.downcast_ref::<NeedsLogin>().is_some()
 }
 
-/// Error de la API de Google con su motivo (`liveChatEnded`, `quotaExceeded`…).
+/// Error de la API de Google con su motivo (`liveChatEnded`, `quotaExceeded`â€¦).
 #[derive(Debug)]
 pub struct ApiError {
     pub status: u16,
@@ -50,7 +51,7 @@ impl std::fmt::Display for ApiError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.reason.as_str() {
             "quotaExceeded" | "dailyLimitExceeded" => f.write_str(tr(
-                "Se ha agotado la cuota diaria de la API de YouTube (se renueva a medianoche, hora del Pacífico)",
+                "Se ha agotado la cuota diaria de la API de YouTube (se renueva a medianoche, hora del PacÃ­fico)",
                 "The daily YouTube API quota has run out (it resets at midnight Pacific Time)",
             )),
             "liveStreamingNotEnabled" => f.write_str(tr(
@@ -119,9 +120,9 @@ fn token_request(fields: &[(&str, &str)]) -> Result<Tokens> {
         Ok(e) if e.error == "invalid_grant" => Err(NeedsLogin.into()),
         Ok(e) => bail!(
             "{}",
-            trf!("Google rechazó el inicio de sesión: {} {}", "Google rejected the sign-in: {} {}", e.error, e.error_description)
+            trf!("Google rechazÃ³ el inicio de sesiÃ³n: {} {}", "Google rejected the sign-in: {} {}", e.error, e.error_description)
         ),
-        Err(_) => bail!("{}", trf!("Google rechazó el inicio de sesión ({})", "Google rejected the sign-in ({})", resp.status)),
+        Err(_) => bail!("{}", trf!("Google rechazÃ³ el inicio de sesiÃ³n ({})", "Google rejected the sign-in ({})", resp.status)),
     }
 }
 
@@ -132,7 +133,7 @@ fn with_secret<'a>(mut fields: Vec<(&'a str, &'a str)>, client_secret: Option<&'
     fields
 }
 
-/// Inicio de sesión en curso: el navegador vuelve a `http://127.0.0.1:<puerto>`.
+/// Inicio de sesiÃ³n en curso: el navegador vuelve a `http://127.0.0.1:<puerto>`.
 pub struct Authorization {
     listener: TcpListener,
     pkce: Pkce,
@@ -144,7 +145,7 @@ pub struct Authorization {
 impl Authorization {
     pub fn start(client_id: &str) -> Result<Self> {
         let listener = TcpListener::bind(("127.0.0.1", 0)).context(tr(
-            "No se pudo abrir el puerto local para el inicio de sesión",
+            "No se pudo abrir el puerto local para el inicio de sesiÃ³n",
             "Could not open the local port for sign-in",
         ))?;
         listener.set_nonblocking(true)?;
@@ -162,7 +163,7 @@ impl Authorization {
         Ok(Self { listener, pkce, state, redirect_uri, url })
     }
 
-    /// Espera la vuelta del navegador (o `cancel`) y canjea el código por tokens.
+    /// Espera la vuelta del navegador (o `cancel`) y canjea el cÃ³digo por tokens.
     pub fn finish(self, client_id: &str, client_secret: Option<&str>, cancel: &AtomicBool) -> Result<Tokens> {
         let code = self.wait_code(cancel)?;
         let fields = vec![
@@ -182,7 +183,7 @@ impl Authorization {
                 bail!("{}", tr("Cancelado", "Canceled"));
             }
             if Instant::now() > deadline {
-                bail!("{}", tr("No se completó el inicio de sesión a tiempo. Vuelve a intentarlo.", "Sign-in was not completed in time. Try again."));
+                bail!("{}", tr("No se completÃ³ el inicio de sesiÃ³n a tiempo. Vuelve a intentarlo.", "Sign-in was not completed in time. Try again."));
             }
             match self.listener.accept() {
                 Ok((stream, _)) => {
@@ -201,7 +202,7 @@ const PAGE: &str = "<!doctype html><meta charset=utf-8><title>Midulive</title>\
 <body style=\"font:16px -apple-system,sans-serif;background:#0e0f13;color:#e6e8ee;display:grid;place-items:center;height:90vh\">\
 <div style=\"text-align:center\"><h2>{title}</h2><p style=\"color:#8b93a7\">{detail}</p></div>";
 
-/// Atiende una petición al puerto local. `Ok(Some(código))` si es la vuelta de Google.
+/// Atiende una peticiÃ³n al puerto local. `Ok(Some(cÃ³digo))` si es la vuelta de Google.
 fn handle_redirect(mut stream: TcpStream, state: &str) -> Result<Option<String>> {
     stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
@@ -244,12 +245,12 @@ fn handle_redirect(mut stream: TcpStream, state: &str) -> Result<Option<String>>
         return Ok(None);
     }
     if param("state").as_deref() != Some(state) {
-        // Una pestaña antigua o petición ajena al puerto local no debe abortar el login activo.
+        // Una pestaÃ±a antigua o peticiÃ³n ajena al puerto local no debe abortar el login activo.
         respond(
             &mut stream,
             "400 Bad Request",
-            tr("Petición no válida", "Invalid request"),
-            tr("Vuelve a Midulive e inténtalo de nuevo.", "Go back to Midulive and try again."),
+            tr("PeticiÃ³n no vÃ¡lida", "Invalid request"),
+            tr("Vuelve a Midulive e intÃ©ntalo de nuevo.", "Go back to Midulive and try again."),
         );
         return Ok(None);
     }
@@ -258,18 +259,18 @@ fn handle_redirect(mut stream: TcpStream, state: &str) -> Result<Option<String>>
             &mut stream,
             "200 OK",
             tr("No se ha conectado YouTube", "YouTube was not connected"),
-            tr("Puedes cerrar esta pestaña.", "You can close this tab."),
+            tr("Puedes cerrar esta pestaÃ±a.", "You can close this tab."),
         );
         if error == "access_denied" {
             bail!("{}", tr("Has rechazado el acceso en Google.", "You denied access on Google."));
         }
-        bail!("{}", trf!("Google devolvió un error: {error}", "Google returned an error: {error}"));
+        bail!("{}", trf!("Google devolviÃ³ un error: {error}", "Google returned an error: {error}"));
     }
     respond(
         &mut stream,
         "200 OK",
         tr("YouTube conectado", "YouTube connected"),
-        tr("Ya puedes cerrar esta pestaña y volver a Midulive.", "You can now close this tab and go back to Midulive."),
+        tr("Ya puedes cerrar esta pestaÃ±a y volver a Midulive.", "You can now close this tab and go back to Midulive."),
     );
     Ok(code)
 }
@@ -282,8 +283,8 @@ pub fn revoke(token: &str) {
 
 // ---------- Cliente ----------
 
-/// Suma de `concurrentViewers` de los vídeos pedidos. Llega como texto y falta
-/// si el directo no ha empezado: `None` si no hay ningún dato.
+/// Suma de `concurrentViewers` de los vÃ­deos pedidos. Llega como texto y falta
+/// si el directo no ha empezado: `None` si no hay ningÃºn dato.
 fn parse_viewers(data: &Value) -> Option<u64> {
     data["items"]
         .as_array()?
@@ -352,7 +353,7 @@ pub struct Ingest {
 
 #[derive(Clone, Debug)]
 pub struct Broadcast {
-    /// Id del vídeo del directo.
+    /// Id del vÃ­deo del directo.
     pub id: String,
     pub title: String,
     pub live_chat_id: String,
@@ -362,7 +363,7 @@ pub struct ChatPage {
     pub items: Vec<Value>,
     pub next_page_token: Option<String>,
     pub polling_interval: Duration,
-    /// El chat ya terminó.
+    /// El chat ya terminÃ³.
     pub offline: bool,
 }
 
@@ -393,7 +394,7 @@ impl Client {
             let fields =
                 vec![("client_id", self.client_id.as_str()), ("grant_type", "refresh_token"), ("refresh_token", refresh)];
             let tokens = token_request(&with_secret(fields, self.client_secret.as_deref()))?;
-            // Google sólo devuelve un refresh token nuevo de vez en cuando.
+            // Google sÃ³lo devuelve un refresh token nuevo de vez en cuando.
             Ok((tokens.access_token, Some(tokens.refresh_token).filter(|r| !r.is_empty())))
         })
     }
@@ -428,13 +429,13 @@ impl Client {
         })
     }
 
-    /// Servidor y clave de emisión: la emisión por defecto o, si no, la primera.
+    /// Servidor y clave de emisiÃ³n: la emisiÃ³n por defecto o, si no, la primera.
     pub fn ingest(&self) -> Result<Ingest> {
         let data = self.call("GET", "/liveStreams?part=snippet,cdn&mine=true&maxResults=50", None)?;
         pick_ingest(&data).ok_or_else(|| {
             anyhow!(tr(
-                "No hay ninguna clave de emisión: crea una en YouTube Studio → Emitir en directo",
-                "There is no stream key: create one in YouTube Studio → Go live",
+                "No hay ninguna clave de emisiÃ³n: crea una en YouTube Studio â†’ Emitir en directo",
+                "There is no stream key: create one in YouTube Studio â†’ Go live",
             ))
         })
     }
@@ -446,7 +447,7 @@ impl Client {
         Ok(parse_broadcasts(&data))
     }
 
-    /// Espectadores simultáneos sumados de uno o varios directos (1 unidad de cuota).
+    /// Espectadores simultÃ¡neos sumados de uno o varios directos (1 unidad de cuota).
     pub fn concurrent_viewers(&self, video_ids: &[&str]) -> Result<Option<u64>> {
         let ids = video_ids.iter().map(|id| encode(id)).collect::<Vec<_>>().join(",");
         let data = self.call("GET", &format!("/videos?part=liveStreamingDetails&id={ids}"), None)?;
@@ -463,7 +464,7 @@ impl Client {
         }
         let mut data = self.call("GET", &path, None)?;
         Ok(ChatPage {
-            // `data["items"]` como destino haría un pánico si la respuesta no es un objeto.
+            // `data["items"]` como destino harÃ­a un pÃ¡nico si la respuesta no es un objeto.
             items: match data.get_mut("items").map(Value::take).unwrap_or_default() {
                 Value::Array(items) => items,
                 _ => Vec::new(),
@@ -474,7 +475,7 @@ impl Client {
         })
     }
 
-    /// Envía un mensaje; devuelve el mensaje creado (para mostrarlo sin esperar al siguiente sondeo).
+    /// EnvÃ­a un mensaje; devuelve el mensaje creado (para mostrarlo sin esperar al siguiente sondeo).
     pub fn send_message(&self, live_chat_id: &str, text: &str) -> Result<Value> {
         let truncated: String = text.chars().take(200).collect();
         let body = serde_json::json!({
@@ -514,7 +515,7 @@ mod tests {
             write!(stream, "GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").unwrap();
             stream
         };
-        // Las dos peticiones ya están en la cola de accept cuando empieza la espera.
+        // Las dos peticiones ya estÃ¡n en la cola de accept cuando empieza la espera.
         let favicon = get("/favicon.ico");
         let redirect = get(&format!("/?state={}&code=4%2Fabc&scope=x", auth.state));
         assert_eq!(auth.wait_code(&AtomicBool::new(false)).unwrap(), "4/abc");

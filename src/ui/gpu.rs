@@ -1,6 +1,7 @@
-//! Indicador de GPU de la barra de estado y su panel: uso de GPU, si la
-//! composición y la codificación van de verdad por GPU / hardware o han caído
-//! a la CPU, y qué hacer para arreglarlo.
+﻿//! Indicador de GPU de la barra de estado y su panel: uso de GPU, si la
+//! composiciÃ³n y la codificaciÃ³n van de verdad por GPU / hardware o han caÃ­do
+//! a la CPU, y quÃ© hacer para arreglarlo.
+#[cfg(target_os = "macos")]
 
 use super::main_view::MainView;
 use super::{palette, settings};
@@ -32,7 +33,7 @@ fn findings(s: &Stats, configured: EncoderKind) -> Vec<Finding> {
     gpu::diagnose(&s.gpu, &s.encoders, configured, s.frames_lagged)
 }
 
-/// «● GPU 39 %» en la barra de estado. Al hacer clic abre el panel.
+/// Â«â— GPU 39 %Â» en la barra de estado. Al hacer clic abre el panel.
 pub fn status_item(main: &Entity<MainView>, cx: &App) -> Stateful<Div> {
     let m = main.read(cx);
     let s = &m.stats;
@@ -44,9 +45,9 @@ pub fn status_item(main: &Entity<MainView>, cx: &App) -> Stateful<Div> {
         (_, None) => "GPU".to_string(),
     };
     let tooltip = match found.first() {
-        Some(f) => trf!("{}\nHaz clic para ver por qué y cómo arreglarlo.", "{}\nClick to see why and how to fix it.", f.title),
+        Some(f) => trf!("{}\nHaz clic para ver por quÃ© y cÃ³mo arreglarlo.", "{}\nClick to see why and how to fix it.", f.title),
         None => tr(
-            "Composición y codificación en la GPU.\nHaz clic para ver los detalles.",
+            "ComposiciÃ³n y codificaciÃ³n en la GPU.\nHaz clic para ver los detalles.",
             "Compositing and encoding on the GPU.\nClick for details.",
         )
         .to_string(),
@@ -67,8 +68,8 @@ pub fn status_item(main: &Entity<MainView>, cx: &App) -> Stateful<Div> {
         .on_click(move |_, window, cx| open(main.clone(), window, cx))
 }
 
-/// Cuerpo del panel. Va cacheado (la capa de diálogos se rehace con cada
-/// frame del preview) y se rehace con las estadísticas, una vez por segundo.
+/// Cuerpo del panel. Va cacheado (la capa de diÃ¡logos se rehace con cada
+/// frame del preview) y se rehace con las estadÃ­sticas, una vez por segundo.
 struct GpuPanel {
     main: Entity<MainView>,
     _subs: [Subscription; 2],
@@ -81,7 +82,7 @@ impl Render for GpuPanel {
 }
 
 /// Panel con el estado de cada etapa y los avisos; sigue los datos en vivo
-/// mientras está abierto.
+/// mientras estÃ¡ abierto.
 pub fn open(main: Entity<MainView>, window: &mut Window, cx: &mut App) {
     if window.has_active_dialog(cx) {
         return;
@@ -129,13 +130,13 @@ fn panel_body(main: &Entity<MainView>, cx: &App) -> Div {
                 .text_xs()
                 .text_color(theme.muted_foreground)
                 .child(tr(
-                    "Captura, composición, preview y codificación comparten buffers de GPU (IOSurface): el vídeo no pasa por la CPU mientras todo esté en verde.",
+                    "Captura, composiciÃ³n, preview y codificaciÃ³n comparten buffers de GPU (IOSurface): el vÃ­deo no pasa por la CPU mientras todo estÃ© en verde.",
                     "Capture, compositing, preview and encoding share GPU buffers (IOSurface): video never goes through the CPU while everything is green.",
                 )),
         )
 }
 
-/// Filas «etapa · valor · estado».
+/// Filas Â«etapa Â· valor Â· estadoÂ».
 fn stages(s: &Stats, configured: EncoderKind, cx: &App) -> Div {
     let theme = cx.theme();
     let row = |label: &'static str, value: String, level: Option<Level>| {
@@ -149,25 +150,25 @@ fn stages(s: &Stats, configured: EncoderKind, cx: &App) -> Div {
             .when_some(level, |el, level| el.child(dot(level, cx)))
     };
     let (composition, composition_level) = match &s.gpu.renderer {
-        Renderer::Metal { name, .. } => (format!("Metal · {name}"), Level::Ok),
-        Renderer::Pending => (tr("Sin componer todavía", "Not compositing yet").into(), Level::Ok),
+        Renderer::Metal { name, .. } => (format!("Metal Â· {name}"), Level::Ok),
+        Renderer::Pending => (tr("Sin componer todavÃ­a", "Not compositing yet").into(), Level::Ok),
         Renderer::Failed => (tr("Sin GPU: no se pudo crear el dispositivo Metal", "No GPU: could not create the Metal device").into(), Level::Bad),
     };
     let encoder_rows: Vec<Div> = if s.encoders.is_empty() {
         let level = if configured == EncoderKind::H264Software { Level::Warn } else { Level::Ok };
-        let value = trf!("{} · al emitir o grabar", "{} · when streaming or recording", encoder_name(configured, None));
-        vec![row(tr("Codificación", "Encoding"), value, Some(level))]
+        let value = trf!("{} Â· al emitir o grabar", "{} Â· when streaming or recording", encoder_name(configured, None));
+        vec![row(tr("CodificaciÃ³n", "Encoding"), value, Some(level))]
     } else {
         s.encoders
             .iter()
             .map(|e| {
                 let label = if s.encoders.len() > 1 && e.canvas == crate::config::Canvas::Vertical {
-                    tr("Codificación (vertical)", "Encoding (vertical)")
+                    tr("CodificaciÃ³n (vertical)", "Encoding (vertical)")
                 } else {
-                    tr("Codificación", "Encoding")
+                    tr("CodificaciÃ³n", "Encoding")
                 };
                 let value = match &e.detail {
-                    Some(detail) => format!("{detail} · {}", encoder_name(e.kind, Some(e))),
+                    Some(detail) => format!("{detail} Â· {}", encoder_name(e.kind, Some(e))),
                     None => encoder_name(e.kind, Some(e)),
                 };
                 row(label, value, Some(encoder_level(e)))
@@ -182,14 +183,14 @@ fn stages(s: &Stats, configured: EncoderKind, cx: &App) -> Div {
         Thermal::Nominal => ("Normal", Level::Ok),
         Thermal::Fair => (tr("Algo elevada", "Slightly elevated"), Level::Ok),
         Thermal::Serious => (tr("Alta: macOS reduce el rendimiento", "High: macOS reduces performance"), Level::Warn),
-        Thermal::Critical => (tr("Crítica: macOS reduce mucho el rendimiento", "Critical: macOS greatly reduces performance"), Level::Bad),
+        Thermal::Critical => (tr("CrÃ­tica: macOS reduce mucho el rendimiento", "Critical: macOS greatly reduces performance"), Level::Bad),
     };
     v_flex()
         .text_sm()
-        .child(row(tr("Composición", "Compositing"), composition, Some(composition_level)))
+        .child(row(tr("ComposiciÃ³n", "Compositing"), composition, Some(composition_level)))
         .child(row(
             "Preview",
-            tr("Reescalado en la GPU desde la composición", "Scaled on the GPU from the composite").into(),
+            tr("Reescalado en la GPU desde la composiciÃ³n", "Scaled on the GPU from the composite").into(),
             Some(composition_level),
         ))
         .children(encoder_rows)
@@ -210,9 +211,9 @@ fn encoder_name(kind: EncoderKind, status: Option<&EncoderStatus>) -> String {
     };
     match (kind, status.and_then(|s| s.hardware)) {
         (EncoderKind::H264Software, _) => base.into(),
-        (_, Some(true)) => format!("{base} · hardware (Media Engine)"),
-        (_, Some(false)) => trf!("{base} · ¡en la CPU!", "{base} · on the CPU!"),
-        (_, None) => format!("{base} · hardware"),
+        (_, Some(true)) => format!("{base} Â· hardware (Media Engine)"),
+        (_, Some(false)) => trf!("{base} Â· Â¡en la CPU!", "{base} Â· on the CPU!"),
+        (_, None) => format!("{base} Â· hardware"),
     }
 }
 
@@ -231,8 +232,8 @@ fn finding_card(ix: usize, f: Finding, main: &Entity<MainView>, cx: &App) -> Div
         let main = main.clone();
         let (label, icon) = match fix {
             Fix::UseHardwareEncoder => (tr("Usar H.264 por hardware", "Use hardware H.264"), IconName::Cpu),
-            Fix::OpenBatterySettings => (tr("Abrir ajustes de batería", "Open battery settings"), IconName::ExternalLink),
-            Fix::OpenVideoSettings => (tr("Ajustes de vídeo", "Video settings"), IconName::Settings),
+            Fix::OpenBatterySettings => (tr("Abrir ajustes de baterÃ­a", "Open battery settings"), IconName::ExternalLink),
+            Fix::OpenVideoSettings => (tr("Ajustes de vÃ­deo", "Video settings"), IconName::Settings),
         };
         Button::new(("gpu-fix", ix)).small().outline().icon(icon).label(label).on_click(move |_, window, cx| {
             apply(fix, &main, window, cx)
@@ -258,7 +259,7 @@ fn finding_card(ix: usize, f: Finding, main: &Entity<MainView>, cx: &App) -> Div
             div()
                 .text_xs()
                 .text_color(theme.muted_foreground)
-                .child(trf!("Qué hacer: {}", "What to do: {}", f.fix)),
+                .child(trf!("QuÃ© hacer: {}", "What to do: {}", f.fix)),
         )
         .when_some(action, |el, button| el.child(h_flex().pt_1().child(button)))
 }
@@ -274,7 +275,7 @@ pub(super) fn apply(fix: Fix, main: &Entity<MainView>, window: &mut Window, cx: 
         Fix::OpenBatterySettings => cx.open_url(BATTERY_SETTINGS),
         Fix::OpenVideoSettings => {
             window.close_dialog(cx);
-            // Pestañas de Ajustes: Emisión, Salida, Vídeo, Audio, Grabación.
+            // PestaÃ±as de Ajustes: EmisiÃ³n, Salida, VÃ­deo, Audio, GrabaciÃ³n.
             main.update(cx, |m, cx| settings::open_tab(m, 2, window, cx));
         }
     }

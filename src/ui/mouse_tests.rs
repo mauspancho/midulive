@@ -1,5 +1,6 @@
-//! Interacción real con el ratón: los eventos pasan por el hit-testing y el
+﻿//! InteracciÃ³n real con el ratÃ³n: los eventos pasan por el hit-testing y el
 //! despacho de GPUI, igual que en la app, sobre una ventana headless.
+#[cfg(target_os = "macos")]
 
 use super::main_view::HOLD_TO_TOGGLE;
 use super::test_support::{frame, local_dest, open_shell, test_config};
@@ -30,18 +31,18 @@ fn dragging_in_the_preview_selects_moves_and_resizes(cx: &mut TestAppContext) {
     let canvas = (config.video.width, config.video.height);
     let (handle, shell) = open_shell(cx, config, Some(size(px(1320.), px(860.))));
     let main = shell.read_with(cx, |shell, _| shell.main().clone());
-    // Dos frames: el primero registra la geometría del preview.
+    // Dos frames: el primero registra la geometrÃ­a del preview.
     for _ in 0..2 {
         cx.update_window(handle, |_, window, cx| frame(window, cx)).unwrap();
     }
     let rect = shell.read_with(cx, |shell, cx| shell.preview_video_rect(cx)).expect("preview laid out");
-    assert!(f32::from(rect.size.width) > 300., "el preview debe tener tamaño útil: {rect:?}");
+    assert!(f32::from(rect.size.width) > 300., "el preview debe tener tamaÃ±o Ãºtil: {rect:?}");
     let k = canvas.0 as f32 / f32::from(rect.size.width); // px de lienzo por px de pantalla
 
     let mut cx = VisualTestContext::from_window(handle, cx);
     let none = Modifiers::default();
 
-    // 1) Clic en vacío: nada seleccionado.
+    // 1) Clic en vacÃ­o: nada seleccionado.
     cx.simulate_click(on_screen(rect, canvas, 1500., 900.), none);
     main.read_with(&cx, |m, _| assert_eq!(m.selected, None));
 
@@ -56,10 +57,10 @@ fn dragging_in_the_preview_selects_moves_and_resizes(cx: &mut TestAppContext) {
         let s = m.source(id).unwrap();
         assert!((s.x - (200. + 80. * k)).abs() <= 2., "x = {}", s.x);
         assert!((s.y - (200. + 40. * k)).abs() <= 2., "y = {}", s.y);
-        assert_eq!((s.w, s.h), (480., 270.), "mover no cambia el tamaño");
+        assert_eq!((s.w, s.h), (480., 270.), "mover no cambia el tamaÃ±o");
     });
 
-    // 3) Tirador inferior derecho: agrandar manteniendo la proporción 16:9.
+    // 3) Tirador inferior derecho: agrandar manteniendo la proporciÃ³n 16:9.
     let (x, y, w, h) = main.read_with(&cx, |m, _| {
         let s = m.source(id).unwrap();
         (s.x, s.y, s.w, s.h)
@@ -72,7 +73,7 @@ fn dragging_in_the_preview_selects_moves_and_resizes(cx: &mut TestAppContext) {
     main.read_with(&cx, |m, _| {
         let s = m.source(id).unwrap();
         assert!((s.w - (w + 60. * k)).abs() <= 2., "ancho = {}", s.w);
-        assert!((s.w / s.h - 16. / 9.).abs() < 0.01, "proporción = {}", s.w / s.h);
+        assert!((s.w / s.h - 16. / 9.).abs() < 0.01, "proporciÃ³n = {}", s.w / s.h);
         assert_eq!((s.x, s.y), (x, y), "la esquina opuesta queda fija");
     });
 
@@ -87,7 +88,7 @@ fn stream_shortcut_starts_and_stops_the_broadcast(cx: &mut TestAppContext) {
     let (mut config, _) = config_with_box();
     config.video.width = 640;
     config.video.height = 360;
-    // Destino local sin servidor: basta para comprobar que la emisión arranca y se detiene.
+    // Destino local sin servidor: basta para comprobar que la emisiÃ³n arranca y se detiene.
     config.destinations = vec![local_dest()];
     let (handle, shell) = open_shell(cx, config, None);
     cx.update(|cx| cx.bind_keys([gpui_kit::KeyBinding::new("cmd-shift-s", super::ToggleStream, None)]));
@@ -96,14 +97,14 @@ fn stream_shortcut_starts_and_stops_the_broadcast(cx: &mut TestAppContext) {
 
     let mut cx = VisualTestContext::from_window(handle, cx);
     cx.simulate_keystrokes("cmd-shift-s");
-    main.read_with(&cx, |m, _| assert!(m.engine.is_streaming(), "⇧⌘S debe iniciar la transmisión"));
+    main.read_with(&cx, |m, _| assert!(m.engine.is_streaming(), "â‡§âŒ˜S debe iniciar la transmisiÃ³n"));
     cx.simulate_keystrokes("cmd-shift-s");
-    main.read_with(&cx, |m, _| assert!(!m.engine.is_streaming(), "⇧⌘S de nuevo la detiene"));
+    main.read_with(&cx, |m, _| assert!(!m.engine.is_streaming(), "â‡§âŒ˜S de nuevo la detiene"));
     main.update(&mut cx, |m, _| m.engine.shutdown());
 }
 
 #[gpui_kit::test]
-#[cfg_attr(not(debug_assertions), ignore = "los selectores de depuración sólo existen en debug")]
+#[cfg_attr(not(debug_assertions), ignore = "los selectores de depuraciÃ³n sÃ³lo existen en debug")]
 fn holding_the_stream_button_starts_and_stops_the_broadcast(cx: &mut TestAppContext) {
     let (mut config, _) = config_with_box();
     config.video.width = 640;
@@ -114,7 +115,7 @@ fn holding_the_stream_button_starts_and_stops_the_broadcast(cx: &mut TestAppCont
     cx.update_window(handle, |_, window, cx| frame(window, cx)).unwrap();
 
     let mut cx = VisualTestContext::from_window(handle, cx);
-    let button = cx.debug_bounds("toggle-stream").expect("el botón «Iniciar transmisión» está en pantalla");
+    let button = cx.debug_bounds("toggle-stream").expect("el botÃ³n Â«Iniciar transmisiÃ³nÂ» estÃ¡ en pantalla");
     assert!(f32::from(button.size.width) > 100. && f32::from(button.size.height) > 24., "{button:?}");
     // Mantiene pulsado `held` y suelta.
     let hold = |cx: &mut VisualTestContext, at, held| {
@@ -131,13 +132,13 @@ fn holding_the_stream_button_starts_and_stops_the_broadcast(cx: &mut TestAppCont
     main.read_with(&cx, |m, _| assert!(!m.engine.is_streaming(), "un clic no basta para emitir"));
 
     hold(&mut cx, button.center(), HOLD_TO_TOGGLE);
-    main.read_with(&cx, |m, _| assert!(m.engine.is_streaming(), "mantener pulsado inicia la transmisión"));
+    main.read_with(&cx, |m, _| assert!(m.engine.is_streaming(), "mantener pulsado inicia la transmisiÃ³n"));
 
-    // El botón pasa a «Detener transmisión» en el mismo sitio: tampoco basta un clic.
+    // El botÃ³n pasa a Â«Detener transmisiÃ³nÂ» en el mismo sitio: tampoco basta un clic.
     cx.update(|window, cx| frame(window, cx));
-    let button = cx.debug_bounds("toggle-stream").expect("el botón sigue en pantalla");
+    let button = cx.debug_bounds("toggle-stream").expect("el botÃ³n sigue en pantalla");
     cx.simulate_click(button.center(), Modifiers::default());
-    main.read_with(&cx, |m, _| assert!(m.engine.is_streaming(), "un clic no detiene la transmisión"));
+    main.read_with(&cx, |m, _| assert!(m.engine.is_streaming(), "un clic no detiene la transmisiÃ³n"));
     hold(&mut cx, button.center(), HOLD_TO_TOGGLE);
     main.read_with(&cx, |m, _| assert!(!m.engine.is_streaming(), "mantener pulsado la detiene"));
     main.update(&mut cx, |m, _| m.engine.shutdown());
@@ -147,7 +148,7 @@ fn holding_the_stream_button_starts_and_stops_the_broadcast(cx: &mut TestAppCont
 /// el mezclador cuando cambian los destinos en directo) sigue respondiendo a
 /// los clics: sus zonas activas se trasladan con ella.
 #[gpui_kit::test]
-#[cfg_attr(not(debug_assertions), ignore = "los selectores de depuración sólo existen en debug")]
+#[cfg_attr(not(debug_assertions), ignore = "los selectores de depuraciÃ³n sÃ³lo existen en debug")]
 fn a_reused_dock_column_keeps_its_clicks(cx: &mut TestAppContext) {
     let (mut config, _) = config_with_box();
     config.audio.mic_device = Some("AppleUSBAudioEngine:Acme:Micro de prueba:0000:1".into());
@@ -156,7 +157,7 @@ fn a_reused_dock_column_keeps_its_clicks(cx: &mut TestAppContext) {
     let (handle, shell) = open_shell(cx, config, Some(size(px(1320.), px(860. + menu_space))));
     let main = shell.read_with(cx, |shell, _| shell.main().clone());
     let mut cx = VisualTestContext::from_window(handle, cx);
-    // Sin `refresh`: los frames normales reutilizan lo que no está sucio.
+    // Sin `refresh`: los frames normales reutilizan lo que no estÃ¡ sucio.
     let draw = |cx: &mut VisualTestContext| {
         cx.update(|window, cx| {
             let _ = window.draw(cx);
@@ -164,7 +165,7 @@ fn a_reused_dock_column_keeps_its_clicks(cx: &mut TestAppContext) {
     };
     draw(&mut cx);
     draw(&mut cx);
-    let button = cx.debug_bounds("mixer-mic-device").expect("selector de micrófono en el mezclador");
+    let button = cx.debug_bounds("mixer-mic-device").expect("selector de micrÃ³fono en el mezclador");
     for _ in 0..3 {
         // Un frame que rehace el panel y otro que lo reutiliza entero.
         let before = shell.read_with(&cx, |shell, cx| shell.dock_panel_renders(cx));
@@ -179,18 +180,18 @@ fn a_reused_dock_column_keeps_its_clicks(cx: &mut TestAppContext) {
     draw(&mut cx);
     let first = point(button.origin.x + px(40.), button.origin.y + button.size.height + px(20.));
     cx.simulate_click(first, Modifiers::default());
-    main.read_with(&cx, |m, _| assert_eq!(m.config.audio.mic_device, None, "el clic llega al menú del mezclador"));
+    main.read_with(&cx, |m, _| assert_eq!(m.config.audio.mic_device, None, "el clic llega al menÃº del mezclador"));
     main.update(&mut cx, |m, _| m.engine.shutdown());
 }
 
 #[gpui_kit::test]
-#[cfg_attr(not(debug_assertions), ignore = "los selectores de depuración sólo existen en debug")]
+#[cfg_attr(not(debug_assertions), ignore = "los selectores de depuraciÃ³n sÃ³lo existen en debug")]
 fn choosing_the_microphone_from_the_mixer(cx: &mut TestAppContext) {
-    // Micro desactivado (no se abre ningún dispositivo) y elegido uno que no está conectado.
+    // Micro desactivado (no se abre ningÃºn dispositivo) y elegido uno que no estÃ¡ conectado.
     let (mut config, _) = config_with_box();
     config.audio.mic_device = Some("AppleUSBAudioEngine:Acme:Micro de prueba:0000:1".into());
-    // El menú se desplaza para caber en la ventana. Deja sitio bajo el botón
-    // también en equipos con varios micrófonos físicos o virtuales.
+    // El menÃº se desplaza para caber en la ventana. Deja sitio bajo el botÃ³n
+    // tambiÃ©n en equipos con varios micrÃ³fonos fÃ­sicos o virtuales.
     let menu_space = 32. * (crate::engine::devices::list_microphones().len() + 2) as f32;
     config.ui.dock_height = 268. + menu_space;
     let (handle, shell) = open_shell(cx, config, Some(size(px(1320.), px(860. + menu_space))));
@@ -199,11 +200,11 @@ fn choosing_the_microphone_from_the_mixer(cx: &mut TestAppContext) {
     let draw = |cx: &mut VisualTestContext| cx.update(|window, cx| frame(window, cx));
     draw(&mut cx);
     draw(&mut cx);
-    let button = cx.debug_bounds("mixer-mic-device").expect("selector de micrófono en el mezclador");
+    let button = cx.debug_bounds("mixer-mic-device").expect("selector de micrÃ³fono en el mezclador");
     cx.simulate_click(button.center(), Modifiers::default());
     draw(&mut cx);
     draw(&mut cx);
-    // La primera opción del menú (justo debajo del botón) es siempre «Predeterminado del sistema».
+    // La primera opciÃ³n del menÃº (justo debajo del botÃ³n) es siempre Â«Predeterminado del sistemaÂ».
     let first = point(button.origin.x + px(40.), button.origin.y + button.size.height + px(20.));
     cx.simulate_click(first, Modifiers::default());
     main.read_with(&cx, |m, _| assert_eq!(m.config.audio.mic_device, None, "el clic elige el predeterminado"));
@@ -236,7 +237,7 @@ fn dragging_the_dock_edge_changes_its_height(cx: &mut TestAppContext) {
     drag(&mut cx, edge, edge - 100.);
     assert_eq!(height(&mut cx), 368.);
 
-    // No baja del mínimo.
+    // No baja del mÃ­nimo.
     drag(&mut cx, edge - 100., window_h - 10.);
     assert_eq!(height(&mut cx), 160.);
 

@@ -1,0 +1,13 @@
+﻿[package]
+name = "objc2-foundation"
+version = "0.3.0"
+edition = "2021"
+description = "Stub de objc2-foundation para compilación en Windows"
+
+[lib]
+name = "objc2_foundation"
+path = "src/lib.rs"
+
+[features]
+default = ["std"]
+std = []

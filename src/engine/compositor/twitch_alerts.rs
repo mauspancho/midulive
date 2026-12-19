@@ -1,8 +1,9 @@
-//! Fuente «Alertas de Twitch»: suscripciones y regalos.
+﻿//! Fuente Â«Alertas de TwitchÂ»: suscripciones y regalos.
 //!
-//! Sus capas no entran en la salida común del lienzo: `compose_at` las aparta y
-//! el bucle de render las pone encima de una copia del frame que sólo reciben
+//! Sus capas no entran en la salida comÃºn del lienzo: `compose_at` las aparta y
+//! el bucle de render las pone encima de una copia del frame que sÃ³lo reciben
 //! los codificadores de Twitch (y el preview, donde la interfaz las marca).
+#[cfg(target_os = "macos")]
 
 use super::*;
 use crate::config::{TwitchAlert, TwitchAlertEvent, TwitchAlertStyle};
@@ -31,13 +32,13 @@ impl ChatPose {
     }
 }
 
-/// La alerta que se ve y su animación.
+/// La alerta que se ve y su animaciÃ³n.
 #[derive(Default)]
 pub(super) struct Shown {
     current: Option<Arc<TwitchAlert>>,
-    /// Cuándo empieza a entrar (al acabar de irse la anterior).
+    /// CuÃ¡ndo empieza a entrar (al acabar de irse la anterior).
     since: Option<Instant>,
-    /// La que se está yendo, desde cuándo y dónde estaba.
+    /// La que se estÃ¡ yendo, desde cuÃ¡ndo y dÃ³nde estaba.
     leaving: Option<(Arc<TwitchAlert>, Instant, ChatPose)>,
     /// Queda por componer el estado final reposado (ya dentro o ya fuera).
     pub(super) settling: bool,
@@ -48,7 +49,7 @@ impl Shown {
         self.since.map_or(ChatPose::RESTED, |since| ChatPose::alert_entrance(clock.saturating_duration_since(since)))
     }
 
-    /// La que toca pintar y dónde: la que se va o, en cuanto deja el sitio, la actual.
+    /// La que toca pintar y dÃ³nde: la que se va o, en cuanto deja el sitio, la actual.
     fn shown(&self, clock: Instant) -> Option<(Arc<TwitchAlert>, ChatPose)> {
         if let Some((alert, since, from)) = &self.leaving
             && let Some(pose) = from.leaving(clock.saturating_duration_since(*since))
@@ -84,20 +85,20 @@ impl Shown {
     }
 }
 
-/// Capas que sólo van a Twitch, para ponerlas encima del frame común.
+/// Capas que sÃ³lo van a Twitch, para ponerlas encima del frame comÃºn.
 pub struct TwitchLayers {
     pub layers: Vec<Layer>,
-    /// Es una prueba del editor: sólo para el preview.
+    /// Es una prueba del editor: sÃ³lo para el preview.
     pub preview_only: bool,
 }
 
 impl Compositor {
-    /// Muestra (o quita) una alerta en las fuentes «Alertas de Twitch».
+    /// Muestra (o quita) una alerta en las fuentes Â«Alertas de TwitchÂ».
     pub fn set_twitch_alert(&mut self, alert: Option<Arc<TwitchAlert>>) {
         self.alert.set(alert, self.clock);
     }
 
-    /// Las capas de Twitch del último `compose` (y las olvida).
+    /// Las capas de Twitch del Ãºltimo `compose` (y las olvida).
     pub fn take_twitch_layers(&mut self) -> Option<TwitchLayers> {
         let layers = std::mem::take(&mut self.twitch_layers);
         let preview_only = std::mem::take(&mut self.twitch_preview_only);
@@ -109,7 +110,7 @@ impl Compositor {
         self.twitch_layers = layers;
     }
 
-    /// Sólo para un programa que alimenta exclusivamente a Twitch. Las
+    /// SÃ³lo para un programa que alimenta exclusivamente a Twitch. Las
     /// pruebas se siguen dibujando en una copia privada para el preview.
     pub fn append_live_alert(&mut self, layers: &mut Vec<Layer>) {
         if !self.twitch_preview_only {
@@ -117,7 +118,7 @@ impl Compositor {
         }
     }
 
-    /// Hay una alerta que pintar (o que se está yendo).
+    /// Hay una alerta que pintar (o que se estÃ¡ yendo).
     pub fn needs_alert_variant(&self, twitch_only: bool) -> bool {
         self.alert.shown(self.clock).is_some_and(|(alert, _)| !twitch_only || alert.test)
     }
@@ -125,7 +126,7 @@ impl Compositor {
     pub(super) fn compose_twitch_alerts(&mut self, source: &Source, style: &TwitchAlertStyle) {
         let shown = self.alert.shown(self.clock).filter(|(alert, _)| alert.test || style.shows(alert.event));
         let Some((alert, pose)) = shown else {
-            // Ya se ha ido (o no había): sobra su tarjeta.
+            // Ya se ha ido (o no habÃ­a): sobra su tarjeta.
             self.cache.borrow_mut().remove(&source.id);
             return;
         };
@@ -146,7 +147,7 @@ impl Compositor {
             return;
         }
         self.note_size(source.id, (iw, ih));
-        // Centrada en su rectángulo; si no cabe, se reduce.
+        // Centrada en su rectÃ¡ngulo; si no cabe, se reduce.
         let fit = (source.w / iw).min(source.h / ih).min(1.0);
         let (w, h) = (iw * fit, ih * fit);
         let x = source.x + (source.w - w) / 2.0;
@@ -171,9 +172,9 @@ fn alert_font(font: CountdownFont, size: f64, weight: f64) -> Retained<NSFont> {
     NSFont::fontWithDescriptor_size(&descriptor, size).unwrap_or(base)
 }
 
-/// Tarjeta de la alerta: la foto del autor (o un círculo de su color con su
-/// inicial), su nombre y qué ha hecho, y debajo su mensaje partido en líneas de
-/// como mucho `max_width` píxeles.
+/// Tarjeta de la alerta: la foto del autor (o un cÃ­rculo de su color con su
+/// inicial), su nombre y quÃ© ha hecho, y debajo su mensaje partido en lÃ­neas de
+/// como mucho `max_width` pÃ­xeles.
 fn alert_card(alert: &TwitchAlert, style: &TwitchAlertStyle, max_width: f32) -> Option<Card> {
     let size = style.size.clamp(8.0, 400.0) as f64;
     let (pad_x, pad_y) = ((size * 0.7).round(), (size * 0.6).round());
@@ -186,8 +187,8 @@ fn alert_card(alert: &TwitchAlert, style: &TwitchAlertStyle, max_width: f32) -> 
     let initial_font = NSFont::boldSystemFontOfSize(size * 0.95);
     let name = text_block(alert.name.trim(), &name_font, style.rgb)?;
     let icon = match alert.event {
-        TwitchAlertEvent::Subscription | TwitchAlertEvent::Resubscription => "⭐",
-        TwitchAlertEvent::Gift => "🎁",
+        TwitchAlertEvent::Subscription | TwitchAlertEvent::Resubscription => "â­",
+        TwitchAlertEvent::Gift => "ðŸŽ",
     };
     let title = text_block(&format!("{icon} {}", alert.title.trim()), &title_font, style.rgb);
     let dims = |block: &TextBlock| (block.extent.size.width.ceil(), block.extent.size.height.ceil());
@@ -202,7 +203,7 @@ fn alert_card(alert: &TwitchAlert, style: &TwitchAlertStyle, max_width: f32) -> 
     let lines_h: f64 = lines.iter().map(|line| line.height).sum();
     let spacing = if lines.is_empty() { 0.0 } else { below };
     let (w, h) = ((header_w.max(lines_w) + pad_x * 2.0).ceil(), (header_h + spacing + lines_h + pad_y * 2.0).ceil());
-    // Se coloca de arriba abajo; el origen de la tarjeta está abajo.
+    // Se coloca de arriba abajo; el origen de la tarjeta estÃ¡ abajo.
     let at = |x: f64, top: f64, height: f64| CGPoint::new(x, h - top - height);
     let alpha = style.bg_opacity.clamp(0.0, 1.0) as f64;
     let mut fills = vec![Fill::whole((w, h), style.bg_rgb, alpha, size * CHAT_RADIUS)];
@@ -217,7 +218,7 @@ fn alert_card(alert: &TwitchAlert, style: &TwitchAlertStyle, max_width: f32) -> 
         let origin = at(pad_x + ((avatar - lw) / 2.0).round(), circle_top + ((avatar - lh) / 2.0).round(), lh);
         texts.push((letter, origin));
     }
-    // Nombre y título, juntos y centrados junto al círculo.
+    // Nombre y tÃ­tulo, juntos y centrados junto al cÃ­rculo.
     let left = pad_x + avatar + beside;
     let top = pad_y + ((header_h - name_h - title_h) / 2.0).round();
     texts.push((name, at(left, top, name_h)));
@@ -229,7 +230,7 @@ fn alert_card(alert: &TwitchAlert, style: &TwitchAlertStyle, max_width: f32) -> 
     Some(card)
 }
 
-/// Tamaño de la tarjeta de una alerta (para pruebas).
+/// TamaÃ±o de la tarjeta de una alerta (para pruebas).
 #[cfg(test)]
 pub fn alert_size(alert: &TwitchAlert, style: &TwitchAlertStyle, max_width: f32) -> Option<(f32, f32)> {
     appkit_text(|| alert_card(alert, style, max_width).map(|card| card.pixel_size()))
@@ -246,8 +247,8 @@ mod tests {
             key,
             name: "midudev".into(),
             color: 0xFF4500,
-            title: "Suscripción de nivel 1 · 5 meses".into(),
-            text: "¡Gracias por los directos!".into(),
+            title: "SuscripciÃ³n de nivel 1 Â· 5 meses".into(),
+            text: "Â¡Gracias por los directos!".into(),
             ..Default::default()
         })
     }
@@ -268,20 +269,20 @@ mod tests {
             let scene = scene();
             let start = Instant::now();
             comp.set_clock(start);
-            assert_eq!(comp.compose(&scene, |_| None).len(), 1, "sin alerta, sólo el color");
+            assert_eq!(comp.compose(&scene, |_| None).len(), 1, "sin alerta, sÃ³lo el color");
             assert!(comp.take_twitch_layers().is_none());
 
             comp.set_twitch_alert(Some(alert(1)));
             assert!(comp.animating(), "entra animada");
             comp.set_clock(start + Duration::from_secs(1));
             let layers = comp.compose(&scene, |_| None);
-            assert_eq!(layers.len(), 1, "la alerta no entra en el frame común");
+            assert_eq!(layers.len(), 1, "la alerta no entra en el frame comÃºn");
             let twitch = comp.take_twitch_layers().expect("capas de Twitch");
             assert_eq!(twitch.layers.len(), 2, "sombra y tarjeta");
             assert!(!twitch.preview_only);
             assert!(comp.take_twitch_layers().is_none(), "se toman una vez");
 
-            // Se renderiza encima de la salida común, como en el bucle de render.
+            // Se renderiza encima de la salida comÃºn, como en el bucle de render.
             let out = comp.render(&layers, Target::Program).unwrap();
             let mut variant = vec![comp.full_layer(out, 1.0)];
             variant.extend(twitch.layers);
@@ -294,7 +295,7 @@ mod tests {
             assert!(comp.take_twitch_layers().is_none());
             assert!(comp.render(&exclusive, Target::Program).is_some());
 
-            // Al quitarla sale animada y después ya no se pinta.
+            // Al quitarla sale animada y despuÃ©s ya no se pinta.
             comp.set_twitch_alert(None);
             assert!(comp.needs_alert_variant(false));
             comp.set_clock(start + Duration::from_secs(3));
@@ -325,7 +326,7 @@ mod tests {
             assert!(comp.needs_alert_variant(true));
             comp.append_live_alert(&mut exclusive);
             assert_eq!(exclusive.len(), 1, "la prueba no entra ni en el programa exclusivo");
-            assert!(comp.take_twitch_layers().expect("la prueba sí se ve").preview_only);
+            assert!(comp.take_twitch_layers().expect("la prueba sÃ­ se ve").preview_only);
         });
     }
 
@@ -336,9 +337,9 @@ mod tests {
         assert!(w > 200.0 && w <= 800.0, "{w}");
         let quiet = TwitchAlertStyle { message: false, ..style.clone() };
         let (_, short) = alert_size(&alert(1), &quiet, 800.0).unwrap();
-        assert!(short < h, "sin mensaje es más baja: {short} vs {h}");
-        let long = TwitchAlert { text: "Un mensaje muy largo que no cabe en una sola línea de la tarjeta de la alerta".repeat(2), ..(*alert(1)).clone() };
+        assert!(short < h, "sin mensaje es mÃ¡s baja: {short} vs {h}");
+        let long = TwitchAlert { text: "Un mensaje muy largo que no cabe en una sola lÃ­nea de la tarjeta de la alerta".repeat(2), ..(*alert(1)).clone() };
         let (lw, lh) = alert_size(&long, &style, 800.0).unwrap();
-        assert!(lw <= 800.0 && lh > h, "se parte en líneas: {lw}×{lh}");
+        assert!(lw <= 800.0 && lh > h, "se parte en lÃ­neas: {lw}Ã—{lh}");
     }
 }

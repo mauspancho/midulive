@@ -1,5 +1,6 @@
-//! OAuth (flujo de código de dispositivo para clientes públicos) y la parte de
+﻿//! OAuth (flujo de cÃ³digo de dispositivo para clientes pÃºblicos) y la parte de
 //! la API Helix que usa Midulive. Todas las funciones son bloqueantes.
+#[cfg(target_os = "macos")]
 
 use super::http::{self, Body, Response, form};
 use anyhow::{Result, anyhow, bail};
@@ -12,8 +13,8 @@ use serde::{Deserialize, Serialize};
 const AUTH: &str = "https://id.twitch.tv/oauth2";
 const HELIX: &str = "https://api.twitch.tv/helix";
 
-/// Permisos: clave de emisión, título/categoría/etiquetas, chat y los comandos
-/// de moderación del chat (Twitch los quitó del IRC y ahora van por la API).
+/// Permisos: clave de emisiÃ³n, tÃ­tulo/categorÃ­a/etiquetas, chat y los comandos
+/// de moderaciÃ³n del chat (Twitch los quitÃ³ del IRC y ahora van por la API).
 pub const SCOPES: &str = "channel:read:stream_key channel:manage:broadcast chat:read chat:edit \
     moderator:manage:banned_users moderator:manage:chat_messages moderator:manage:chat_settings \
     moderator:manage:announcements moderator:manage:shoutouts channel:manage:raids \
@@ -29,14 +30,14 @@ fn missing_scope(resp: &Response) -> bool {
     resp.status == 401 && resp.error_message().to_lowercase().contains("scope")
 }
 
-/// La sesión ya no es válida (revocada o refresh token caducado): hay que volver a conectar.
+/// La sesiÃ³n ya no es vÃ¡lida (revocada o refresh token caducado): hay que volver a conectar.
 #[derive(Debug)]
 pub struct NeedsLogin;
 
 impl std::fmt::Display for NeedsLogin {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(tr(
-            "La sesión de Twitch ha caducado: vuelve a conectar tu cuenta",
+            "La sesiÃ³n de Twitch ha caducado: vuelve a conectar tu cuenta",
             "Your Twitch session has expired: reconnect your account",
         ))
     }
@@ -48,13 +49,13 @@ pub fn needs_login(error: &anyhow::Error) -> bool {
     error.downcast_ref::<NeedsLogin>().is_some()
 }
 
-// ---------- Flujo de código de dispositivo ----------
+// ---------- Flujo de cÃ³digo de dispositivo ----------
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct DeviceCode {
     pub device_code: String,
     pub user_code: String,
-    /// Incluye el código como parámetro: el usuario sólo tiene que aceptar.
+    /// Incluye el cÃ³digo como parÃ¡metro: el usuario sÃ³lo tiene que aceptar.
     pub verification_uri: String,
     pub expires_in: u64,
     pub interval: u64,
@@ -75,7 +76,7 @@ pub fn start_device_flow(client_id: &str) -> Result<DeviceCode> {
     let body = form(&[("client_id", client_id), ("scopes", SCOPES)]);
     let resp = http::request("POST", &format!("{AUTH}/device"), &[], Body::Form(body))?;
     if !resp.ok() {
-        bail!("{}", trf!("Twitch rechazó la solicitud ({}): {}", "Twitch rejected the request ({}): {}", resp.status, resp.error_message()));
+        bail!("{}", trf!("Twitch rechazÃ³ la solicitud ({}): {}", "Twitch rejected the request ({}): {}", resp.status, resp.error_message()));
     }
     resp.json()
 }
@@ -94,10 +95,10 @@ pub fn poll_device(client_id: &str, device_code: &str) -> Result<DevicePoll> {
     match resp.error_message().as_str() {
         "authorization_pending" | "slow_down" => Ok(DevicePoll::Pending),
         "invalid device code" | "expired_token" => {
-            bail!("{}", tr("El código ha caducado. Vuelve a intentarlo.", "The code has expired. Try again."))
+            bail!("{}", tr("El cÃ³digo ha caducado. Vuelve a intentarlo.", "The code has expired. Try again."))
         }
         "access_denied" => bail!("{}", tr("Has rechazado el acceso en Twitch.", "You denied access on Twitch.")),
-        other => bail!("{}", trf!("Twitch rechazó el inicio de sesión ({}): {other}", "Twitch rejected the sign-in ({}): {other}", resp.status)),
+        other => bail!("{}", trf!("Twitch rechazÃ³ el inicio de sesiÃ³n ({}): {other}", "Twitch rejected the sign-in ({}): {other}", resp.status)),
     }
 }
 
@@ -111,7 +112,7 @@ fn refresh_tokens(client_id: &str, refresh_token: &str) -> Result<Tokens> {
         status => bail!(
             "{}",
             trf!(
-                "No se pudo renovar la sesión de Twitch ({status}): {}",
+                "No se pudo renovar la sesiÃ³n de Twitch ({status}): {}",
                 "Could not renew the Twitch session ({status}): {}",
                 resp.error_message()
             )
@@ -119,7 +120,7 @@ fn refresh_tokens(client_id: &str, refresh_token: &str) -> Result<Tokens> {
     }
 }
 
-/// Revoca el token (al desconectar). Los errores se ignoran: la sesión se borra igual.
+/// Revoca el token (al desconectar). Los errores se ignoran: la sesiÃ³n se borra igual.
 pub fn revoke(client_id: &str, token: &str) {
     let body = form(&[("client_id", client_id), ("token", token)]);
     if let Err(e) = http::request("POST", &format!("{AUTH}/revoke"), &[], Body::Form(body)) {
@@ -127,7 +128,7 @@ pub fn revoke(client_id: &str, token: &str) {
     }
 }
 
-// ---------- Cliente con renovación automática ----------
+// ---------- Cliente con renovaciÃ³n automÃ¡tica ----------
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct User {
@@ -137,7 +138,7 @@ pub struct User {
 }
 
 impl User {
-    /// Editor de título y notificación del directo (ventana emergente del panel de Twitch).
+    /// Editor de tÃ­tulo y notificaciÃ³n del directo (ventana emergente del panel de Twitch).
     pub fn edit_stream_info_url(&self) -> String {
         format!("https://dashboard.twitch.tv/popout/u/{}/stream-manager/edit-stream-info", self.login)
     }
@@ -196,7 +197,7 @@ impl Client {
         })
     }
 
-    /// Ejecuta la petición con el token actual; si caducó, lo renueva y reintenta una vez.
+    /// Ejecuta la peticiÃ³n con el token actual; si caducÃ³, lo renueva y reintenta una vez.
     fn authed(&self, send: impl Fn(&str) -> Result<Response>) -> Result<Response> {
         let (token, generation) = self.access_token();
         let resp = send(&token)?;
@@ -223,7 +224,7 @@ impl Client {
             http::request("GET", &format!("{AUTH}/validate"), &[("Authorization", &auth)], Body::None)
         })?;
         if !resp.ok() {
-            bail!("{}", trf!("Twitch no validó la sesión ({}): {}", "Twitch did not validate the session ({}): {}", resp.status, resp.error_message()));
+            bail!("{}", trf!("Twitch no validÃ³ la sesiÃ³n ({}): {}", "Twitch did not validate the session ({}): {}", resp.status, resp.error_message()));
         }
         Ok(resp.json::<Validation>()?.scopes)
     }
@@ -239,8 +240,8 @@ impl Client {
             bail!(
                 "{}",
                 trf!(
-                    "Falta un permiso de Twitch ({}). Desconecta y vuelve a conectar tu cuenta en Ajustes → Emisión.",
-                    "A Twitch permission is missing ({}). Disconnect and reconnect your account in Settings → Stream.",
+                    "Falta un permiso de Twitch ({}). Desconecta y vuelve a conectar tu cuenta en Ajustes â†’ EmisiÃ³n.",
+                    "A Twitch permission is missing ({}). Disconnect and reconnect your account in Settings â†’ Stream.",
                     resp.error_message()
                 )
             );
@@ -253,7 +254,7 @@ impl Client {
 
     fn first<T: serde::de::DeserializeOwned>(&self, path: &str) -> Result<T> {
         let data: Data<T> = self.helix("GET", path, None)?.json()?;
-        data.data.into_iter().next().ok_or_else(|| anyhow!(tr("Twitch devolvió una respuesta vacía", "Twitch returned an empty response")))
+        data.data.into_iter().next().ok_or_else(|| anyhow!(tr("Twitch devolviÃ³ una respuesta vacÃ­a", "Twitch returned an empty response")))
     }
 
     pub fn user(&self) -> Result<User> {
@@ -269,7 +270,7 @@ impl Client {
         Ok(key.stream_key)
     }
 
-    /// Espectadores del directo en curso (`None` si el canal no está en directo).
+    /// Espectadores del directo en curso (`None` si el canal no estÃ¡ en directo).
     pub fn viewers(&self, user_id: &str) -> Result<Option<u64>> {
         #[derive(Deserialize)]
         struct Stream {
@@ -286,7 +287,7 @@ impl Client {
     pub fn update_channel(&self, broadcaster_id: &str, info: &ChannelInfo) -> Result<()> {
         let body = serde_json::json!({
             "title": info.title,
-            // "0" o vacío quita la categoría.
+            // "0" o vacÃ­o quita la categorÃ­a.
             "game_id": if info.game_id.is_empty() { "0" } else { info.game_id.as_str() },
             "broadcaster_language": info.broadcaster_language,
             "tags": info.tags,
@@ -297,7 +298,7 @@ impl Client {
 
     pub fn user_by_login(&self, login: &str) -> Result<User> {
         let data: Data<User> = self.helix("GET", &format!("/users?login={}", http::encode(login)), None)?.json()?;
-        data.data.into_iter().next().ok_or_else(|| anyhow!(trf!("No existe el usuario «{login}»", "The user “{login}” does not exist")))
+        data.data.into_iter().next().ok_or_else(|| anyhow!(trf!("No existe el usuario Â«{login}Â»", "The user â€œ{login}â€ does not exist")))
     }
 
     /// URL de la foto de perfil de un usuario.
@@ -310,7 +311,7 @@ impl Client {
         Ok(profile.profile_image_url)
     }
 
-    /// Emotes globales y del canal: nombre → id.
+    /// Emotes globales y del canal: nombre â†’ id.
     pub fn emotes(&self, broadcaster_id: &str) -> Result<HashMap<String, String>> {
         #[derive(Deserialize)]
         struct Emote {
@@ -326,7 +327,7 @@ impl Client {
     }
 
     /// Insignias del chat: las globales y las del canal (que las sustituyen,
-    /// p. ej. las de suscriptor). Clave: (set_id, versión) → (título, URL a 2x).
+    /// p. ej. las de suscriptor). Clave: (set_id, versiÃ³n) â†’ (tÃ­tulo, URL a 2x).
     pub fn badges(&self, broadcaster_id: &str) -> Result<HashMap<(String, String), (String, String)>> {
         #[derive(Deserialize)]
         struct Set {
@@ -362,7 +363,7 @@ impl Client {
         };
         let switch = |on: bool, enabled: &str, disabled: &str| if on { enabled.to_string() } else { disabled.to_string() };
         match command {
-            Command::Me(_) => bail!("{}", tr("/me se envía por el chat", "/me is sent through the chat")),
+            Command::Me(_) => bail!("{}", tr("/me se envÃ­a por el chat", "/me is sent through the chat")),
             Command::Announce(message) => {
                 self.helix("POST", &format!("/chat/announcements?{ids}"), Some(&json!({ "message": message })))?;
                 Ok(tr("Anuncio enviado", "Announcement sent").into())
@@ -399,24 +400,24 @@ impl Client {
             Command::Followers(Some(min)) => settings(
                 json!({ "follower_mode": true, "follower_mode_duration": min }),
                 &if *min == 0 {
-                    tr("Sólo seguidores", "Followers only").to_string()
+                    tr("SÃ³lo seguidores", "Followers only").to_string()
                 } else {
-                    trf!("Sólo seguidores desde hace {min} min", "Followers only (following for {min}+ min)")
+                    trf!("SÃ³lo seguidores desde hace {min} min", "Followers only (following for {min}+ min)")
                 },
             ),
-            Command::Followers(None) => settings(json!({ "follower_mode": false }), tr("Modo sólo seguidores desactivado", "Followers-only mode off")),
+            Command::Followers(None) => settings(json!({ "follower_mode": false }), tr("Modo sÃ³lo seguidores desactivado", "Followers-only mode off")),
             Command::Subscribers(on) => settings(
                 json!({ "subscriber_mode": on }),
                 &switch(
                     *on,
-                    tr("Sólo suscriptores", "Subscribers only"),
-                    tr("Modo sólo suscriptores desactivado", "Subscribers-only mode off"),
+                    tr("SÃ³lo suscriptores", "Subscribers only"),
+                    tr("Modo sÃ³lo suscriptores desactivado", "Subscribers-only mode off"),
                 ),
             ),
             Command::EmoteOnly(on) => {
                 settings(
                     json!({ "emote_mode": on }),
-                    &switch(*on, tr("Sólo emotes", "Emotes only"), tr("Modo sólo emotes desactivado", "Emote-only mode off")),
+                    &switch(*on, tr("SÃ³lo emotes", "Emotes only"), tr("Modo sÃ³lo emotes desactivado", "Emote-only mode off")),
                 )
             }
             Command::UniqueChat(on) => settings(
@@ -437,7 +438,7 @@ impl Client {
                 let target = self.user_by_login(user)?;
                 let to = http::encode(&target.id);
                 self.helix("POST", &format!("/raids?from_broadcaster_id={b}&to_broadcaster_id={to}"), None)?;
-                Ok(trf!("Raid a {} en preparación", "Preparing a raid to {}", target.display_name))
+                Ok(trf!("Raid a {} en preparaciÃ³n", "Preparing a raid to {}", target.display_name))
             }
             Command::Unraid => {
                 self.helix("DELETE", &format!("/raids?broadcaster_id={b}"), None)?;
@@ -478,7 +479,7 @@ impl Client {
     }
 }
 
-/// Etiquetas de Twitch: hasta 10, de 1 a 25 caracteres, sólo letras y números.
+/// Etiquetas de Twitch: hasta 10, de 1 a 25 caracteres, sÃ³lo letras y nÃºmeros.
 /// Se separan por comas o espacios; se ignoran duplicados y `#`.
 pub fn parse_tags(text: &str) -> Result<Vec<String>, String> {
     let mut tags: Vec<String> = Vec::new();
@@ -488,17 +489,17 @@ pub fn parse_tags(text: &str) -> Result<Vec<String>, String> {
             continue;
         }
         if tag.chars().count() > 25 {
-            return Err(trf!("«{tag}» supera los 25 caracteres", "“{tag}” is longer than 25 characters"));
+            return Err(trf!("Â«{tag}Â» supera los 25 caracteres", "â€œ{tag}â€ is longer than 25 characters"));
         }
         if !tag.chars().all(char::is_alphanumeric) {
-            return Err(trf!("«{tag}»: sólo se admiten letras y números", "“{tag}”: only letters and numbers are allowed"));
+            return Err(trf!("Â«{tag}Â»: sÃ³lo se admiten letras y nÃºmeros", "â€œ{tag}â€: only letters and numbers are allowed"));
         }
         if !tags.iter().any(|t| t.eq_ignore_ascii_case(tag)) {
             tags.push(tag.to_string());
         }
     }
     if tags.len() > 10 {
-        return Err(tr("Twitch admite como máximo 10 etiquetas", "Twitch allows at most 10 tags").into());
+        return Err(tr("Twitch admite como mÃ¡ximo 10 etiquetas", "Twitch allows at most 10 tags").into());
     }
     Ok(tags)
 }
@@ -509,7 +510,7 @@ mod tests {
 
     #[test]
     fn tags() {
-        assert_eq!(parse_tags("Español, programacion  #rust,RUST").unwrap(), ["Español", "programacion", "rust"]);
+        assert_eq!(parse_tags("EspaÃ±ol, programacion  #rust,RUST").unwrap(), ["EspaÃ±ol", "programacion", "rust"]);
         assert!(parse_tags("").unwrap().is_empty());
         assert!(parse_tags("c++").is_err());
         assert!(parse_tags(&"a".repeat(26)).is_err());
@@ -520,11 +521,11 @@ mod tests {
     fn channel_json() {
         let json = r#"{"data":[{"broadcaster_id":"1","broadcaster_login":"midudev","broadcaster_name":"midudev",
             "broadcaster_language":"es","game_id":"1469308723","game_name":"Software and Game Development",
-            "title":"Hola","delay":0,"tags":["Español","programacion"],"content_classification_labels":[],
+            "title":"Hola","delay":0,"tags":["EspaÃ±ol","programacion"],"content_classification_labels":[],
             "is_branded_content":false}]}"#;
         let data: Data<ChannelInfo> = serde_json::from_str(json).unwrap();
         let info = &data.data[0];
         assert_eq!(info.game_name, "Software and Game Development");
-        assert_eq!(info.tags, ["Español", "programacion"]);
+        assert_eq!(info.tags, ["EspaÃ±ol", "programacion"]);
     }
 }

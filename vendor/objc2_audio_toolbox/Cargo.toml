@@ -1,0 +1,13 @@
+﻿[package]
+name = "objc2-audio-toolbox"
+version = "0.3.0"
+edition = "2021"
+description = "Stub de objc2-audio-toolbox para compilación en Windows"
+
+[lib]
+name = "objc2_audio_toolbox"
+path = "src/lib.rs"
+
+[features]
+default = ["std"]
+std = []

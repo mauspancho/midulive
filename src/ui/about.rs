@@ -1,9 +1,10 @@
-//! Ventana «Acerca de Midulive»: versión, copyright, licencia y enlaces.
+﻿//! Ventana Â«Acerca de MiduliveÂ»: versiÃ³n, copyright, licencia y enlaces.
 //!
-//! Son los avisos legales que pide la GPL-3.0 a una app con interfaz (sección 0,
-//! «Appropriate Legal Notices»): el copyright, que no hay garantía, que se puede
-//! redistribuir con esa licencia y cómo leerla. Aquí va también la atribución que
-//! exigen los términos adicionales de `NOTICE.md` a quien parta de Midulive.
+//! Son los avisos legales que pide la GPL-3.0 a una app con interfaz (secciÃ³n 0,
+//! Â«Appropriate Legal NoticesÂ»): el copyright, que no hay garantÃ­a, que se puede
+//! redistribuir con esa licencia y cÃ³mo leerla. AquÃ­ va tambiÃ©n la atribuciÃ³n que
+//! exigen los tÃ©rminos adicionales de `NOTICE.md` a quien parta de Midulive.
+#[cfg(target_os = "macos")]
 
 use crate::i18n::tr;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -38,13 +39,13 @@ fn body(cx: &App) -> Div {
                     div()
                         .text_sm()
                         .text_color(theme.muted_foreground)
-                        .child(trf!("Versión {} · por midudev", "Version {} · by midudev", env!("CARGO_PKG_VERSION"))),
+                        .child(trf!("VersiÃ³n {} Â· por midudev", "Version {} Â· by midudev", env!("CARGO_PKG_VERSION"))),
                 ),
         )
-        .child(div().text_sm().child("Copyright © 2026 Miguel Ángel Durán (midudev)"))
+        .child(div().text_sm().child("Copyright Â© 2026 Miguel Ãngel DurÃ¡n (midudev)"))
         .child(div().text_xs().text_color(theme.muted_foreground).child(tr(
-            "Software libre: puedes redistribuirlo y modificarlo según la GNU General Public License versión 3, \
-             con los términos adicionales de atribución y marca de NOTICE.md. Se ofrece SIN NINGUNA GARANTÍA.",
+            "Software libre: puedes redistribuirlo y modificarlo segÃºn la GNU General Public License versiÃ³n 3, \
+             con los tÃ©rminos adicionales de atribuciÃ³n y marca de NOTICE.md. Se ofrece SIN NINGUNA GARANTÃA.",
             "Free software: you can redistribute and modify it under the GNU General Public License version 3, \
              with the additional attribution and trademark terms in NOTICE.md. It comes with ABSOLUTELY NO WARRANTY.",
         )))
@@ -53,9 +54,9 @@ fn body(cx: &App) -> Div {
                 .gap_1()
                 .flex_wrap()
                 .justify_center()
-                .child(link("about-source", tr("Código fuente", "Source code"), REPO.into()))
+                .child(link("about-source", tr("CÃ³digo fuente", "Source code"), REPO.into()))
                 .child(link("about-license", tr("Licencia", "License"), format!("{REPO}/blob/main/LICENSE")))
-                .child(link("about-notice", tr("Términos adicionales", "Additional terms"), format!("{REPO}/blob/main/NOTICE.md")))
+                .child(link("about-notice", tr("TÃ©rminos adicionales", "Additional terms"), format!("{REPO}/blob/main/NOTICE.md")))
                 .child(link(
                     "about-third-party",
                     tr("Licencias de terceros", "Third-party licenses"),

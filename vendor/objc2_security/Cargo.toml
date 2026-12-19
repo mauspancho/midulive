@@ -1,0 +1,13 @@
+﻿[package]
+name = "objc2-security"
+version = "0.3.0"
+edition = "2021"
+description = "Stub de objc2-security para compilación en Windows"
+
+[lib]
+name = "objc2_security"
+path = "src/lib.rs"
+
+[features]
+default = ["std"]
+std = []

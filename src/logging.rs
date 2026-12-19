@@ -1,12 +1,13 @@
-//! Registro de la app: stderr y `~/Library/Logs/Midulive/midulive.log`.
+﻿//! Registro de la app: stderr y `~/Library/Logs/Midulive/midulive.log`.
 //!
 //! Abierta desde el Finder, la app no tiene terminal: sin el archivo, una
-//! reconexión, un fallo del codificador o un pánico (que en release cierra la
-//! app) no dejarían rastro para saber qué pasó en un directo.
+//! reconexiÃ³n, un fallo del codificador o un pÃ¡nico (que en release cierra la
+//! app) no dejarÃ­an rastro para saber quÃ© pasÃ³ en un directo.
 //!
-//! Quien registra nunca espera al disco: la línea va a una cola acotada que
-//! vacía un hilo propio (si se llena, se descarta). El pánico se escribe en el
-//! momento, porque el proceso termina justo después.
+//! Quien registra nunca espera al disco: la lÃ­nea va a una cola acotada que
+//! vacÃ­a un hilo propio (si se llena, se descarta). El pÃ¡nico se escribe en el
+//! momento, porque el proceso termina justo despuÃ©s.
+#[cfg(target_os = "macos")]
 
 use crossbeam_channel::{Receiver, Sender, TrySendError, bounded};
 use std::fs::{File, OpenOptions};
@@ -26,12 +27,12 @@ struct Logger {
 
 static LOGGER: OnceLock<Logger> = OnceLock::new();
 static LOG_PATH: OnceLock<PathBuf> = OnceLock::new();
-/// Copia del extremo lector: el aviso de pánico escribe antes lo pendiente.
+/// Copia del extremo lector: el aviso de pÃ¡nico escribe antes lo pendiente.
 static PENDING: OnceLock<Receiver<String>> = OnceLock::new();
 
 impl log::Log for Logger {
     fn enabled(&self, meta: &log::Metadata) -> bool {
-        // Lo informativo, sólo de la app y de su capa sobre macOS (`platform`).
+        // Lo informativo, sÃ³lo de la app y de su capa sobre macOS (`platform`).
         meta.level() <= log::Level::Warn || ["midulive", "platform"].iter().any(|t| meta.target().starts_with(t))
     }
 
@@ -39,7 +40,7 @@ impl log::Log for Logger {
         if !self.enabled(record.metadata()) {
             return;
         }
-        // `eprintln!` hace un pánico si stderr es una tubería ya cerrada (p. ej.
+        // `eprintln!` hace un pÃ¡nico si stderr es una tuberÃ­a ya cerrada (p. ej.
         // lanzada desde una terminal con `| tee` que se cierra antes).
         let _ = writeln!(std::io::stderr(), "[{}] {}", record.level(), record.args());
         let Some(tx) = &self.tx else { return };
@@ -91,10 +92,10 @@ fn writer(rx: Receiver<String>, mut file: File) {
         if let Some(logger) = LOGGER.get() {
             let dropped = logger.dropped.swap(0, Ordering::Relaxed);
             if dropped > 0 {
-                buf.extend_from_slice(format!("{} [WARN] {dropped} líneas del registro descartadas\n", timestamp()).as_bytes());
+                buf.extend_from_slice(format!("{} [WARN] {dropped} lÃ­neas del registro descartadas\n", timestamp()).as_bytes());
             }
         }
-        // Un disco lleno no debe afectar a nada más: se sigue sin registro.
+        // Un disco lleno no debe afectar a nada mÃ¡s: se sigue sin registro.
         if file.write_all(&buf).is_ok() {
             written = written.saturating_add(buf.len() as u64);
             if written > ROTATE_BYTES
@@ -108,7 +109,7 @@ fn writer(rx: Receiver<String>, mut file: File) {
     }
 }
 
-/// Instala el registro y el aviso de pánicos. Se llama una vez, al arrancar.
+/// Instala el registro y el aviso de pÃ¡nicos. Se llama una vez, al arrancar.
 pub fn init() {
     let opened = log_dir().map(|dir| open(&dir));
     let tx = match opened {
@@ -150,8 +151,8 @@ pub fn flush() {
     }
 }
 
-/// Deja escrito dónde y por qué ocurrió un pánico antes de capturar la traza
-/// (así queda constancia incluso si falta memoria al capturarla).
+/// Deja escrito dÃ³nde y por quÃ© ocurriÃ³ un pÃ¡nico antes de capturar la traza
+/// (asÃ­ queda constancia incluso si falta memoria al capturarla).
 fn install_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -165,7 +166,7 @@ fn install_panic_hook() {
                     let _ = file.write_all(line.as_bytes());
                 }
             }
-            let _ = writeln!(file, "{} [PANIC] hilo «{name}»: {info}", timestamp());
+            let _ = writeln!(file, "{} [PANIC] hilo Â«{name}Â»: {info}", timestamp());
             let _ = file.flush();
             let backtrace = std::backtrace::Backtrace::force_capture();
             let _ = writeln!(file, "{backtrace}");

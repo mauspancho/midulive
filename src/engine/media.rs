@@ -1,6 +1,6 @@
-//! Fuente de vídeo: decodifica un archivo con AVAssetReader (VideoToolbox por
+﻿#[cfg(target_os = "macos")]\n//! Fuente de vÃ­deo: decodifica un archivo con AVAssetReader (VideoToolbox por
 //! hardware) en su propio hilo y publica cada fotograma a su hora. El audio
-//! entra en el mezclador como una entrada más, al mismo reloj que la imagen.
+//! entra en el mezclador como una entrada mÃ¡s, al mismo reloj que la imagen.
 
 use super::audio::{AudioInput, BLOCK_FRAMES, SAMPLE_RATE};
 use super::capture::FrameSlot;
@@ -12,18 +12,18 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-/// Margen de decodificación. Ambas pistas conservan su hora de presentación.
+/// Margen de decodificaciÃ³n. Ambas pistas conservan su hora de presentaciÃ³n.
 const VIDEO_LEAD: Duration = Duration::from_millis(45);
 const AUDIO_LEAD: Duration = Duration::from_millis(110);
 /// Margen de audio entregado por debajo del cual se vuelve a rellenar.
 const AUDIO_REFILL: Duration = Duration::from_millis(80);
-/// Espera máxima entre vueltas del bucle (para atender a la cancelación).
+/// Espera mÃ¡xima entre vueltas del bucle (para atender a la cancelaciÃ³n).
 const MAX_WAIT: Duration = Duration::from_millis(20);
-/// Más que esto (unos 115 días) sólo lo declara un archivo dañado.
+/// MÃ¡s que esto (unos 115 dÃ­as) sÃ³lo lo declara un archivo daÃ±ado.
 const MAX_DURATION_SECS: f64 = 1.0e7;
 const CHANNELS: usize = 2;
 
-/// Ajustes que cambian sin reiniciar la reproducción.
+/// Ajustes que cambian sin reiniciar la reproducciÃ³n.
 pub struct VideoControl {
     pub audio: Arc<AudioInput>,
     pub looping: AtomicBool,
@@ -43,8 +43,8 @@ pub struct VideoPlayer {
 
 impl VideoPlayer {
     /// `active`: si alguien usa los frames. Mientras no (ventana oculta y sin
-    /// emisión ni grabación) el reloj y el audio siguen, pero no se decodifica la
-    /// imagen; al volver, se retoma en el punto en que va la reproducción.
+    /// emisiÃ³n ni grabaciÃ³n) el reloj y el audio siguen, pero no se decodifica la
+    /// imagen; al volver, se retoma en el punto en que va la reproducciÃ³n.
     pub fn start(path: &str, slot: Arc<FrameSlot>, control: Arc<VideoControl>, active: Arc<AtomicBool>, fps: u32) -> Self {
         let cancelled = Arc::new(AtomicBool::new(false));
         let (path, stop, ctl) = (path.to_string(), cancelled.clone(), control.clone());
@@ -55,7 +55,7 @@ impl VideoPlayer {
                 play(&path, &slot, &ctl, &stop, &active, fps)
             });
         if let Err(e) = spawned {
-            log::warn!("No se pudo arrancar el hilo de vídeo: {e}");
+            log::warn!("No se pudo arrancar el hilo de vÃ­deo: {e}");
         }
         Self { cancelled, control }
     }
@@ -71,12 +71,12 @@ impl Drop for VideoPlayer {
 /// Una pasada por el archivo (cada vuelta del bucle crea un lector nuevo).
 type Pass = Reader;
 
-/// Cómo acabó (un tramo de) una pasada.
+/// CÃ³mo acabÃ³ (un tramo de) una pasada.
 enum PassEnd {
-    /// Llegó al final del archivo. `produced`: salió imagen o audio.
+    /// LlegÃ³ al final del archivo. `produced`: saliÃ³ imagen o audio.
     Finished { produced: bool },
-    /// Cambió si se usan los frames: la pasada sigue en `at` (posición en el
-    /// archivo) con o sin imagen. `audio_at`: hasta dónde ya se entregó el audio.
+    /// CambiÃ³ si se usan los frames: la pasada sigue en `at` (posiciÃ³n en el
+    /// archivo) con o sin imagen. `audio_at`: hasta dÃ³nde ya se entregÃ³ el audio.
     Switch { at: Duration, audio_at: Duration },
 }
 
@@ -84,13 +84,13 @@ fn play(path: &str, slot: &FrameSlot, control: &VideoControl, cancelled: &Atomic
     if path.is_empty() {
         return;
     }
-    // Un disco externo que aún no se ha montado (o iCloud descargando el
-    // archivo) no deja la fuente vacía para siempre: se espera a que aparezca.
+    // Un disco externo que aÃºn no se ha montado (o iCloud descargando el
+    // archivo) no deja la fuente vacÃ­a para siempre: se espera a que aparezca.
     let mut warned = false;
     while !std::path::Path::new(path).is_file() {
         if !warned {
             warned = true;
-            log::warn!("Vídeo no encontrado: {path}; se esperará a que aparezca");
+            log::warn!("VÃ­deo no encontrado: {path}; se esperarÃ¡ a que aparezca");
         }
         if !super::sys::sleep_unless(cancelled, Duration::from_secs(2)) {
             return;
@@ -98,16 +98,16 @@ fn play(path: &str, slot: &FrameSlot, control: &VideoControl, cancelled: &Atomic
     }
     let asset = Asset::open(path);
     let duration = asset.duration_secs();
-    // Una duración absurda (archivo dañado) desbordaría `origin + duration`: se
+    // Una duraciÃ³n absurda (archivo daÃ±ado) desbordarÃ­a `origin + duration`: se
     // trata como desconocida.
     let known = duration.is_finite() && duration > 0.0 && duration < MAX_DURATION_SECS;
     let duration = Duration::from_secs_f64(if known { duration } else { 0.0 });
-    // Con duración desconocida no se puede retomar a mitad: siempre con imagen,
+    // Con duraciÃ³n desconocida no se puede retomar a mitad: siempre con imagen,
     // y la pasada no se corta aunque nadie use los frames.
     let has_audio = asset.has_audio();
     let mut origin = super::sys::video_ticks(Instant::now(), fps).2;
     let mut failures = 0;
-    // Dónde sigue la pasada en curso tras un cambio (posición y audio entregado).
+    // DÃ³nde sigue la pasada en curso tras un cambio (posiciÃ³n y audio entregado).
     let mut resume: Option<(Duration, Duration)> = None;
     while !cancelled.load(Ordering::Relaxed) {
         if let Some(ahead) = origin.checked_duration_since(Instant::now())
@@ -116,8 +116,8 @@ fn play(path: &str, slot: &FrameSlot, control: &VideoControl, cancelled: &Atomic
             std::thread::sleep((ahead - VIDEO_LEAD).min(MAX_WAIT));
             continue;
         }
-        // Se obtiene el primer frame para el tamaño nativo y se conserva
-        // el último en vídeos sin bucle. Al ocultarse sólo cambia la pista
+        // Se obtiene el primer frame para el tamaÃ±o nativo y se conserva
+        // el Ãºltimo en vÃ­deos sin bucle. Al ocultarse sÃ³lo cambia la pista
         // de imagen: el reloj y el cursor del audio siguen avanzando.
         let needs_image = || duration.is_zero() || (active.load(Ordering::Relaxed)
             && (slot.generation() == 0 || slot.video_users.load(Ordering::Relaxed) > 0
@@ -141,18 +141,18 @@ fn play(path: &str, slot: &FrameSlot, control: &VideoControl, cancelled: &Atomic
         match end {
             PassEnd::Switch { at, audio_at } => {
                 let now = if needs_image() { "se retoma" } else { "deja de decodificarse" };
-                log::info!("Vídeo: la imagen {now} en {:.2} s", at.as_secs_f64());
+                log::info!("VÃ­deo: la imagen {now} en {:.2} s", at.as_secs_f64());
                 resume = Some((at, audio_at));
                 continue;
             }
             // Retomada a mitad, puede no quedar nada que leer: no es un fallo.
             PassEnd::Finished { produced: false } if start.is_zero() => {
                 // Un archivo que no se puede leer ahora (disco externo dormido, iCloud
-                // descargándolo) puede volver: se reintenta cada vez más espaciado
+                // descargÃ¡ndolo) puede volver: se reintenta cada vez mÃ¡s espaciado
                 // (hasta 30 s) en vez de dejar la fuente congelada para siempre.
                 failures += 1;
                 if failures == 3 {
-                    log::warn!("No se pudo reproducir el vídeo {path}; se seguirá reintentando");
+                    log::warn!("No se pudo reproducir el vÃ­deo {path}; se seguirÃ¡ reintentando");
                 }
                 if failures >= 3 {
                     let wait = Duration::from_secs((1u64 << (failures - 3).min(5)).min(30));
@@ -164,12 +164,12 @@ fn play(path: &str, slot: &FrameSlot, control: &VideoControl, cancelled: &Atomic
                 }
             }
             PassEnd::Finished { produced: true } if failures >= 3 => {
-                log::info!("Vídeo {path}: reproducción recuperada");
+                log::info!("VÃ­deo {path}: reproducciÃ³n recuperada");
                 failures = 0;
             }
             PassEnd::Finished { .. } => failures = 0,
         }
-        // Sin bucle: se queda el último fotograma hasta que se active o se quite la fuente.
+        // Sin bucle: se queda el Ãºltimo fotograma hasta que se active o se quite la fuente.
         let paused = !control.looping.load(Ordering::Relaxed);
         while !control.looping.load(Ordering::Relaxed) {
             if cancelled.load(Ordering::Relaxed) {
@@ -188,7 +188,7 @@ fn play(path: &str, slot: &FrameSlot, control: &VideoControl, cancelled: &Atomic
     }
 }
 
-/// Sin imagen que decodificar ni audio: sólo corre el reloj hasta el final de
+/// Sin imagen que decodificar ni audio: sÃ³lo corre el reloj hasta el final de
 /// la pasada o hasta que vuelvan a usarse los frames.
 fn wait_inactive(origin: Instant, duration: Duration, needs_image: &impl Fn() -> bool, cancelled: &AtomicBool) -> PassEnd {
     while !cancelled.load(Ordering::Relaxed) {
@@ -204,9 +204,9 @@ fn wait_inactive(origin: Instant, duration: Duration, needs_image: &impl Fn() ->
     PassEnd::Finished { produced: true }
 }
 
-/// Lector desde `start` (posición en el archivo), con imagen sólo si `with_video`.
+/// Lector desde `start` (posiciÃ³n en el archivo), con imagen sÃ³lo si `with_video`.
 fn open(asset: &Asset, start: Duration, with_video: bool) -> Option<Pass> {
-    // PCM float32 intercalado a 48 kHz estéreo: el formato del mezclador.
+    // PCM float32 intercalado a 48 kHz estÃ©reo: el formato del mezclador.
     match asset.reader(start, with_video, SAMPLE_RATE, CHANNELS as u32) {
         Ok(pass) => Some(pass),
         Err(error) => {
@@ -216,7 +216,7 @@ fn open(asset: &Asset, start: Duration, with_video: bool) -> Option<Pass> {
     }
 }
 
-/// Segundos de presentación de una muestra (0 si no lo trae o está dañado).
+/// Segundos de presentaciÃ³n de una muestra (0 si no lo trae o estÃ¡ daÃ±ado).
 fn pts(sample: &CMSampleBuffer) -> Duration {
     let secs = seconds(sample.pts());
     let valid = secs.is_finite() && (0.0..MAX_DURATION_SECS).contains(&secs);
@@ -230,7 +230,7 @@ fn pcm_into(sample: &CMSampleBuffer, data: &mut Vec<f32>) {
 }
 
 /// Reproduce (lo que queda de) una pasada con el reloj empezando en `origin`.
-/// El audio anterior a `audio_from` ya se entregó y se salta. Si cambia si se
+/// El audio anterior a `audio_from` ya se entregÃ³ y se salta. Si cambia si se
 /// usan los frames (`active` distinto de `with_video`), se para para seguir en
 /// otro lector (ver `PassEnd::Switch`).
 #[allow(clippy::too_many_arguments)]
@@ -257,7 +257,7 @@ fn run_pass(
             return PassEnd::Switch { at, audio_at: audio_at.max(at) };
         }
         // Un pool por vuelta: lo que AVFoundation autolibera al leer muestras se
-        // suelta enseguida y no se acumula durante toda la pasada (vídeos largos).
+        // suelta enseguida y no se acumula durante toda la pasada (vÃ­deos largos).
         let Some(wake) = autoreleasepool(|_| {
             let elapsed = origin.elapsed();
             // Audio: se entrega lo que cae antes de `elapsed + AUDIO_LEAD`.
@@ -301,8 +301,8 @@ fn run_pass(
                 audio_at = audio_at.saturating_add(Duration::from_secs_f64((take / CHANNELS) as f64 * frame_secs));
                 produced = true;
             }
-            // Si el lector se atasca, sirve primero el PCM y salta imágenes ya
-            // sustituidas. Acota el trabajo de vídeo entre dos entregas de audio.
+            // Si el lector se atasca, sirve primero el PCM y salta imÃ¡genes ya
+            // sustituidas. Acota el trabajo de vÃ­deo entre dos entregas de audio.
             let video_budget = Instant::now() + Duration::from_millis(5);
             while let Some(sample) = next_frame.take() {
                 let time = pts(&sample);
@@ -333,7 +333,7 @@ fn run_pass(
             }
             if !audio_done {
                 // Se rellena cuando el audio entregado baja de `AUDIO_REFILL` por
-                // delante (se entrega hasta `AUDIO_LEAD`): unos 30 ms de sueño en
+                // delante (se entrega hasta `AUDIO_LEAD`): unos 30 ms de sueÃ±o en
                 // vez de despertar cada 10 ms con el mismo margen de seguridad.
                 wake = wake.min(audio_at.saturating_sub(origin.elapsed() + AUDIO_REFILL));
             }
@@ -344,7 +344,7 @@ fn run_pass(
         std::thread::sleep(wake.max(Duration::from_millis(1)));
     }
     if let Some(error) = pass.finish() {
-        log::warn!("Error leyendo el vídeo: {error}");
+        log::warn!("Error leyendo el vÃ­deo: {error}");
     }
     PassEnd::Finished { produced }
 }

@@ -1,5 +1,6 @@
-//! Comandos del chat («/ban», «/slow»…). Twitch los retiró del IRC en 2023:
+﻿//! Comandos del chat (Â«/banÂ», Â«/slowÂ»â€¦). Twitch los retirÃ³ del IRC en 2023:
 //! salvo `/me`, se ejecutan con la API Helix en nombre del emisor.
+#[cfg(target_os = "macos")]
 
 use crate::i18n::{is_english, tr};
 
@@ -9,7 +10,7 @@ pub struct CommandInfo {
     pub help: &'static str,
 }
 
-/// Un comando con sus argumentos y su ayuda en español y en inglés.
+/// Un comando con sus argumentos y su ayuda en espaÃ±ol y en inglÃ©s.
 struct Entry {
     name: &'static str,
     args: (&'static str, &'static str),
@@ -21,7 +22,7 @@ const fn cmd(name: &'static str, args: (&'static str, &'static str), help: (&'st
 }
 
 const ENTRIES: &[Entry] = &[
-    cmd("me", ("<mensaje>", "<message>"), ("Envía el mensaje en cursiva y en tu color", "Sends the message in italics and in your color")),
+    cmd("me", ("<mensaje>", "<message>"), ("EnvÃ­a el mensaje en cursiva y en tu color", "Sends the message in italics and in your color")),
     cmd("announce", ("<mensaje>", "<message>"), ("Destaca un anuncio en el chat", "Highlights an announcement in the chat")),
     cmd("ban", ("<usuario> [motivo]", "<user> [reason]"), ("Banea a un usuario del chat", "Bans a user from the chat")),
     cmd("unban", ("<usuario>", "<user>"), ("Quita el baneo a un usuario", "Unbans a user")),
@@ -30,20 +31,20 @@ const ENTRIES: &[Entry] = &[
         ("<usuario> [segundos] [motivo]", "<user> [seconds] [reason]"),
         ("Expulsa temporalmente (600 s por defecto)", "Times a user out (600 s by default)"),
     ),
-    cmd("untimeout", ("<usuario>", "<user>"), ("Quita la expulsión temporal", "Removes a timeout")),
-    cmd("clear", ("", ""), ("Vacía el chat para todos", "Clears the chat for everyone")),
+    cmd("untimeout", ("<usuario>", "<user>"), ("Quita la expulsiÃ³n temporal", "Removes a timeout")),
+    cmd("clear", ("", ""), ("VacÃ­a el chat para todos", "Clears the chat for everyone")),
     cmd("slow", ("[segundos]", "[seconds]"), ("Modo lento (30 s por defecto)", "Slow mode (30 s by default)")),
     cmd("slowoff", ("", ""), ("Desactiva el modo lento", "Turns off slow mode")),
     cmd(
         "followers",
         ("[minutos]", "[minutes]"),
-        ("Sólo seguidores, con antigüedad mínima opcional", "Followers only, with an optional minimum follow time"),
+        ("SÃ³lo seguidores, con antigÃ¼edad mÃ­nima opcional", "Followers only, with an optional minimum follow time"),
     ),
-    cmd("followersoff", ("", ""), ("Desactiva el modo sólo seguidores", "Turns off followers-only mode")),
-    cmd("subscribers", ("", ""), ("Sólo suscriptores", "Subscribers only")),
-    cmd("subscribersoff", ("", ""), ("Desactiva el modo sólo suscriptores", "Turns off subscribers-only mode")),
-    cmd("emoteonly", ("", ""), ("Sólo emotes", "Emotes only")),
-    cmd("emoteonlyoff", ("", ""), ("Desactiva el modo sólo emotes", "Turns off emote-only mode")),
+    cmd("followersoff", ("", ""), ("Desactiva el modo sÃ³lo seguidores", "Turns off followers-only mode")),
+    cmd("subscribers", ("", ""), ("SÃ³lo suscriptores", "Subscribers only")),
+    cmd("subscribersoff", ("", ""), ("Desactiva el modo sÃ³lo suscriptores", "Turns off subscribers-only mode")),
+    cmd("emoteonly", ("", ""), ("SÃ³lo emotes", "Emotes only")),
+    cmd("emoteonlyoff", ("", ""), ("Desactiva el modo sÃ³lo emotes", "Turns off emote-only mode")),
     cmd("uniquechat", ("", ""), ("Impide mensajes repetidos", "Blocks repeated messages")),
     cmd("uniquechatoff", ("", ""), ("Permite mensajes repetidos", "Allows repeated messages")),
     cmd("shoutout", ("<canal>", "<channel>"), ("Recomienda otro canal", "Gives a shoutout to another channel")),
@@ -53,7 +54,7 @@ const ENTRIES: &[Entry] = &[
     cmd("unmod", ("<usuario>", "<user>"), ("Quita el rango de moderador", "Removes moderator status")),
     cmd("vip", ("<usuario>", "<user>"), ("Hace VIP a un usuario", "Makes a user a VIP")),
     cmd("unvip", ("<usuario>", "<user>"), ("Quita el rango de VIP", "Removes VIP status")),
-    cmd("marker", ("[descripción]", "[description]"), ("Marca este momento del directo", "Marks this moment of the stream")),
+    cmd("marker", ("[descripciÃ³n]", "[description]"), ("Marca este momento del directo", "Marks this moment of the stream")),
     cmd(
         "commercial",
         ("[30-180]", "[30-180]"),
@@ -84,7 +85,7 @@ static SPANISH: [CommandInfo; COUNT] = table(false);
 static ENGLISH: [CommandInfo; COUNT] = table(true);
 
 /// Los comandos, con sus argumentos y su ayuda en el idioma actual
-/// (`COMMANDS.iter()`, `COMMANDS.len()`… como si fuera la tabla).
+/// (`COMMANDS.iter()`, `COMMANDS.len()`â€¦ como si fuera la tabla).
 pub struct Commands;
 
 pub static COMMANDS: Commands = Commands;
@@ -97,7 +98,7 @@ impl std::ops::Deref for Commands {
     }
 }
 
-/// Comandos que empiezan por lo escrito tras «/», mientras aún no hay argumentos.
+/// Comandos que empiezan por lo escrito tras Â«/Â», mientras aÃºn no hay argumentos.
 pub fn suggestions(text: &str) -> Vec<&'static CommandInfo> {
     let Some(typed) = text.strip_prefix('/') else { return Vec::new() };
     if typed.contains(char::is_whitespace) {
@@ -153,7 +154,7 @@ fn tail_after(args: &str, mut words_to_skip: usize) -> String {
     rest.trim_end().to_string()
 }
 
-/// `Ok(None)`: no es un comando, se envía como mensaje normal.
+/// `Ok(None)`: no es un comando, se envÃ­a como mensaje normal.
 pub fn parse(text: &str) -> Result<Option<Command>, String> {
     let Some(rest) = text.trim().strip_prefix('/') else { return Ok(None) };
     let (name, args) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
@@ -199,7 +200,7 @@ pub fn parse(text: &str) -> Result<Option<Command>, String> {
         "vip" => Command::Vip(user_arg(words.next(), tr("/vip <usuario>", "/vip <user>"))?, true),
         "unvip" => Command::Vip(user_arg(words.next(), tr("/unvip <usuario>", "/unvip <user>"))?, false),
         "marker" => Command::Marker(args.chars().take(140).collect()),
-        "commercial" => Command::Commercial(number(words.next(), 30, 30..=180, tr("Duración", "Duration"))?),
+        "commercial" => Command::Commercial(number(words.next(), 30, 30..=180, tr("DuraciÃ³n", "Duration"))?),
         other => return Err(trf!("Comando desconocido: /{other}", "Unknown command: /{other}")),
     };
     Ok(Some(command))

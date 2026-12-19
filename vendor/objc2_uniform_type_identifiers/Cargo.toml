@@ -1,0 +1,13 @@
+﻿[package]
+name = "objc2-uniform-type-identifiers"
+version = "0.3.0"
+edition = "2021"
+description = "Stub de objc2-uniform-type-identifiers para compilación en Windows"
+
+[lib]
+name = "objc2_uniform_type_identifiers"
+path = "src/lib.rs"
+
+[features]
+default = ["std"]
+std = []

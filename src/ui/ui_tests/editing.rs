@@ -1,4 +1,5 @@
-//! Deshacer y rehacer, copiar y pegar, y columnas redimensionables del panel inferior.
+﻿//! Deshacer y rehacer, copiar y pegar, y columnas redimensionables del panel inferior.
+#[cfg(target_os = "macos")]
 
 use super::{frame, open, test_config};
 use crate::config::{MouseAction, MouseBinding, SourceKind};
@@ -12,7 +13,7 @@ fn undo_and_redo_canvas_scene_and_source_edits(cx: &mut TestAppContext) {
         let first = m.config.active_scene;
         assert!(!m.can_undo());
         let id = m.add_source("Color".into(), SourceKind::Color { rgb: 0x112233 }, cx);
-        m.fit_to_canvas(id, cx); // Parte de «añadir»: no es un paso aparte.
+        m.fit_to_canvas(id, cx); // Parte de Â«aÃ±adirÂ»: no es un paso aparte.
         m.test_drag((960., 540.), (1060., 640.), false, cx);
         m.source_mut(id).unwrap().visible = false;
         m.scene_changed(cx);
@@ -23,7 +24,7 @@ fn undo_and_redo_canvas_scene_and_source_edits(cx: &mut TestAppContext) {
         assert_eq!(m.source(id).unwrap().x, 0., "deshace el arrastre en el lienzo");
         assert_eq!(m.selected, Some(id), "selecciona lo que ha cambiado");
         m.undo(cx);
-        assert!(m.source(id).is_none(), "deshace añadir la fuente");
+        assert!(m.source(id).is_none(), "deshace aÃ±adir la fuente");
         assert!(!m.can_undo());
 
         m.redo(cx);
@@ -41,7 +42,7 @@ fn undo_and_redo_canvas_scene_and_source_edits(cx: &mut TestAppContext) {
         assert_eq!(m.config.active_scene().name, "Escena 2");
         m.undo(cx);
         assert_eq!(m.config.scenes.len(), 1);
-        assert_eq!(m.config.active_scene, first, "vuelve a la escena que había");
+        assert_eq!(m.config.active_scene, first, "vuelve a la escena que habÃ­a");
         m.redo(cx);
         assert_eq!(m.config.active_scene, second);
     });
@@ -78,7 +79,7 @@ fn copy_and_paste_sources_and_scenes(cx: &mut TestAppContext) {
             assert!(pasted.sources.iter().all(|s| !original_ids.contains(&s.id)), "ids nuevos");
             assert_ne!(pasted.sources[0].id, pasted.sources[1].id);
 
-            // Pegar también se deshace.
+            // Pegar tambiÃ©n se deshace.
             m.undo(cx);
             assert_eq!(m.config.scenes.len(), 1);
             assert_eq!(m.config.active_scene, first);
@@ -107,7 +108,7 @@ fn dock_columns_resize_and_are_remembered(cx: &mut TestAppContext) {
     assert!((sizes.iter().sum::<f32>() - (1320. - 8.)).abs() <= 1., "{sizes:?}");
     assert!((sizes[1] - sizes[2]).abs() <= 1. && (sizes[2] - sizes[3]).abs() <= 1., "{sizes:?}");
 
-    // Arrastrar un divisor guarda los anchos; los mínimos se respetan.
+    // Arrastrar un divisor guarda los anchos; los mÃ­nimos se respetan.
     cx.update_window(handle, |_, window, cx| {
         columns.update(cx, |c, cx| c.resize_panel(0, px(320.), window, cx));
     })
@@ -129,13 +130,13 @@ fn mouse_buttons_are_learned_and_run_their_action(cx: &mut TestAppContext) {
     let (_, main) = open(cx);
     main.update(cx, |m, cx| {
         let first = m.config.active_scene;
-        // Sin asignar, un botón no hace nada.
+        // Sin asignar, un botÃ³n no hace nada.
         m.mouse_button_pressed(4, cx);
         assert!(m.config.mouse_buttons.is_empty());
 
         m.learn_mouse_button(true, cx);
         m.mouse_button_pressed(4, cx);
-        assert!(!m.mouse_learning, "se asigna el primer botón que se pulsa");
+        assert!(!m.mouse_learning, "se asigna el primer botÃ³n que se pulsa");
         assert_eq!(m.config.mouse_buttons, vec![MouseBinding { button: 4, action: MouseAction::NextScene }]);
         assert_eq!(m.config.active_scene, first, "asignarlo no lo ejecuta");
 
@@ -146,11 +147,11 @@ fn mouse_buttons_are_learned_and_run_their_action(cx: &mut TestAppContext) {
         m.add_scene(cx);
         let third = m.config.active_scene;
         m.mouse_button_pressed(4, cx);
-        assert_eq!(m.config.active_scene, first, "de la última vuelve a la primera");
+        assert_eq!(m.config.active_scene, first, "de la Ãºltima vuelve a la primera");
 
         m.set_mouse_action(4, MouseAction::PreviousScene, cx);
         m.mouse_button_pressed(4, cx);
-        assert_eq!(m.config.active_scene, third, "de la primera va a la última");
+        assert_eq!(m.config.active_scene, third, "de la primera va a la Ãºltima");
 
         m.set_mouse_action(4, MouseAction::LastScene, cx);
         m.run_mouse_action(MouseAction::Scene(second), cx);
@@ -164,11 +165,11 @@ fn mouse_buttons_are_learned_and_run_their_action(cx: &mut TestAppContext) {
         m.mouse_button_pressed(4, cx);
         assert_eq!(m.config.audio.mic_muted, !muted);
 
-        // Un botón ya asignado no se duplica al volver a asignarlo.
+        // Un botÃ³n ya asignado no se duplica al volver a asignarlo.
         m.learn_mouse_button(true, cx);
         m.mouse_button_pressed(4, cx);
         assert_eq!(m.config.mouse_buttons.len(), 1);
-        assert_eq!(m.config.audio.mic_muted, !muted, "mientras se asigna, no ejecuta su acción");
+        assert_eq!(m.config.audio.mic_muted, !muted, "mientras se asigna, no ejecuta su acciÃ³n");
 
         m.remove_mouse_button(4, cx);
         assert!(m.config.mouse_buttons.is_empty());
@@ -179,7 +180,7 @@ fn mouse_buttons_are_learned_and_run_their_action(cx: &mut TestAppContext) {
 fn sources_reorder_by_dragging_them_in_the_list(cx: &mut TestAppContext) {
     let (handle, main) = open(cx);
     let ids = main.update(cx, |m, cx| {
-        ["Fondo", "Cámara", "Título"].map(|name| m.add_source(name.into(), SourceKind::Color { rgb: 0 }, cx))
+        ["Fondo", "CÃ¡mara", "TÃ­tulo"].map(|name| m.add_source(name.into(), SourceKind::Color { rgb: 0 }, cx))
     });
     let order = |main: &gpui_kit::Entity<crate::ui::main_view::MainView>, cx: &mut gpui_kit::VisualTestContext| {
         main.read_with(cx, |m, _| m.config.active_scene().sources.iter().map(|s| s.id).collect::<Vec<_>>())
@@ -201,9 +202,9 @@ fn sources_reorder_by_dragging_them_in_the_list(cx: &mut TestAppContext) {
         cx.simulate_mouse_up(end, gpui_kit::MouseButton::Left, none);
     };
     let [fondo, camara, titulo] = ids;
-    // La lista muestra delante lo último: «Título», «Cámara», «Fondo».
+    // La lista muestra delante lo Ãºltimo: Â«TÃ­tuloÂ», Â«CÃ¡maraÂ», Â«FondoÂ».
     drag(&mut cx, 2, 0);
-    assert_eq!(order(&main, &mut cx), [camara, titulo, fondo], "«Fondo» sube y queda delante");
+    assert_eq!(order(&main, &mut cx), [camara, titulo, fondo], "Â«FondoÂ» sube y queda delante");
     drag(&mut cx, 0, 1);
     assert_eq!(order(&main, &mut cx), [camara, fondo, titulo], "y baja un puesto");
     main.update(&mut cx, |m, cx| {

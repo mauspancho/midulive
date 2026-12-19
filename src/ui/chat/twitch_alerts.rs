@@ -1,16 +1,17 @@
-//! Cola de las alertas de Twitch (suscripciones y regalos) que muestran las
-//! fuentes «Alertas de Twitch». Se ven de una en una, el tiempo que diga la
+﻿//! Cola de las alertas de Twitch (suscripciones y regalos) que muestran las
+//! fuentes Â«Alertas de TwitchÂ». Se ven de una en una, el tiempo que diga la
 //! fuente; las que llegan mientras tanto esperan su turno.
+#[cfg(target_os = "macos")]
 
 use super::*;
 use crate::config::{SourceKind, TwitchAlert, TwitchAlertEvent, TwitchAlertStyle};
 use crate::i18n::tr;
 use std::collections::VecDeque;
 
-/// Más en cola no tiene sentido: con un aluvión, las últimas se pierden.
+/// MÃ¡s en cola no tiene sentido: con un aluviÃ³n, las Ãºltimas se pierden.
 const MAX_QUEUED: usize = 30;
 
-/// Alerta pendiente o a la vista, con lo necesario para completar sus imágenes.
+/// Alerta pendiente o a la vista, con lo necesario para completar sus imÃ¡genes.
 #[derive(Clone)]
 struct Queued {
     alert: TwitchAlert,
@@ -66,7 +67,7 @@ impl Chat {
             name,
             color: Some(0xBF94FF),
             text: tr(
-                "¡Esto es una alerta de prueba! Sólo se ve aquí, no en el directo.",
+                "Â¡Esto es una alerta de prueba! SÃ³lo se ve aquÃ­, no en el directo.",
                 "This is a test alert! It only shows here, not on stream.",
             )
             .into(),
@@ -74,7 +75,7 @@ impl Chat {
             badges: Vec::new(),
             label: Some(Label {
                 icon: AppIcon::Star,
-                text: tr("Suscripción de nivel 1 · 12 meses", "Tier 1 subscription · 12 months").into(),
+                text: tr("SuscripciÃ³n de nivel 1 Â· 12 meses", "Tier 1 subscription Â· 12 months").into(),
                 color: 0xBF94FF,
             }),
             super_chat: None,
@@ -92,7 +93,7 @@ impl Chat {
         }
     }
 
-    /// Quita la alerta a la vista y vacía la cola (al desconectar Twitch).
+    /// Quita la alerta a la vista y vacÃ­a la cola (al desconectar Twitch).
     pub(super) fn clear_twitch_alerts(&mut self) {
         let queue = &mut self.twitch_alerts;
         queue.pending.clear();
@@ -102,7 +103,7 @@ impl Chat {
         }
     }
 
-    /// La alerta a la vista, con las imágenes que ya han llegado.
+    /// La alerta a la vista, con las imÃ¡genes que ya han llegado.
     #[cfg(test)]
     pub fn shown_twitch_alert(&self) -> Option<TwitchAlert> {
         self.twitch_alerts.current.as_ref().map(|q| self.with_images(q))
@@ -123,8 +124,8 @@ impl Chat {
         }
     }
 
-    /// Pide la foto en cuanto termine lo que se está haciendo: las alertas
-    /// llegan desde `Twitch` en plena actualización, y `load_avatar` lo lee.
+    /// Pide la foto en cuanto termine lo que se estÃ¡ haciendo: las alertas
+    /// llegan desde `Twitch` en plena actualizaciÃ³n, y `load_avatar` lo lee.
     fn load_avatar_later(&self, message: Message, cx: &mut Context<Self>) {
         let this = cx.entity().downgrade();
         cx.defer(move |cx| {
@@ -174,7 +175,7 @@ impl Chat {
         self.twitch_alerts.current = next;
     }
 
-    /// Estilos de las fuentes «Alertas de Twitch» de la escena activa.
+    /// Estilos de las fuentes Â«Alertas de TwitchÂ» de la escena activa.
     fn alert_styles(&self, cx: &App) -> Vec<TwitchAlertStyle> {
         let Some(main) = self.main.upgrade() else { return Vec::new() };
         let sources = &main.read(cx).config.active_scene().sources;

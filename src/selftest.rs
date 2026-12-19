@@ -1,12 +1,13 @@
-//! Prueba de extremo a extremo sin UI: compone, codifica, graba y emite.
+﻿//! Prueba de extremo a extremo sin UI: compone, codifica, graba y emite.
 //! Uso: midulive --selftest [rtmp://127.0.0.1:1935/live clave] [--hevc] [--secs N] [--video RUTA]
 //! (con --vertical y --late-vertical, el destino vertical entra y sale en pleno directo)
-//! [--resync] resincroniza dos veces durante la emisión de prueba.
-//! [--chat MS] añade la fuente «Chat» con un mensaje cada MS milisegundos (0 = sin mensajes).
+//! [--resync] resincroniza dos veces durante la emisiÃ³n de prueba.
+//! [--chat MS] aÃ±ade la fuente Â«ChatÂ» con un mensaje cada MS milisegundos (0 = sin mensajes).
 //! [--browser URL] [--effects] [--remove-bg] [--vertical] [--transition] [--snapshot RUTA.png]
-//! [--measure-metal] tiempo GPU acumulado en ns y número de previews escalados.
-//! [--image RUTA] añade un logo, [--cover] tapa el vídeo, [--reveal] quita la cartela a mitad, [--browser-adaptive] espacia capturas.
+//! [--measure-metal] tiempo GPU acumulado en ns y nÃºmero de previews escalados.
+//! [--image RUTA] aÃ±ade un logo, [--cover] tapa el vÃ­deo, [--reveal] quita la cartela a mitad, [--browser-adaptive] espacia capturas.
 //! [--show-notifications] captura la pantalla sin ocultar los avisos de macOS.
+#[cfg(target_os = "macos")]
 
 use crate::config::{Config, Destination, EncoderKind, Platform, Scene, Source, SourceKind};
 use crate::engine::Engine;
@@ -53,14 +54,14 @@ pub fn run(args: &[String]) -> i32 {
     let text = SourceKind::Text { text: "Midulive selftest".into(), size: 96.0, rgb: 0xFFFFFF };
     scene.sources.push(Source::new("Texto", text, canvas));
     if flag(args, "--demo-config") {
-        // Genera un perfil de demostración en MIDULIVE_CONFIG_DIR (para capturas y pruebas de UI).
+        // Genera un perfil de demostraciÃ³n en MIDULIVE_CONFIG_DIR (para capturas y pruebas de UI).
         let mut demo = Config::default();
         let canvas = (demo.video.width, demo.video.height);
         let scene = &mut demo.scenes[0];
         scene.name = "Directo".into();
         scene.sources.push(Source::new("Fondo", SourceKind::Color { rgb: 0x141B3A }, canvas));
         let mut title = Source::new(
-            "Título",
+            "TÃ­tulo",
             SourceKind::Text { text: "Midulive en directo".into(), size: 120.0, rgb: 0xFFFFFF },
             canvas,
         );
@@ -70,7 +71,7 @@ pub fn run(args: &[String]) -> i32 {
         (bar.x, bar.y, bar.w, bar.h) = (120.0, 300.0, 420.0, 14.0);
         scene.sources.push(bar);
         let camera = arg_value(args, "--camera-id").unwrap_or_default();
-        scene.sources.push(Source::new("Cámara", SourceKind::Camera { device_id: camera }, canvas));
+        scene.sources.push(Source::new("CÃ¡mara", SourceKind::Camera { device_id: camera }, canvas));
         let mut second = Scene::new("Pausa");
         second.sources.push(Source::new("Fondo", SourceKind::Color { rgb: 0x0F172A }, canvas));
         demo.scenes.push(second);
@@ -100,8 +101,8 @@ pub fn run(args: &[String]) -> i32 {
         use crate::engine::devices;
         println!("permiso de pantalla: {}", devices::screen_permission());
         println!("contenido: {:#?}", devices::list_shareable());
-        println!("cámaras: {:?}", devices::list_cameras());
-        println!("micrófonos: {:?}", devices::list_microphones());
+        println!("cÃ¡maras: {:?}", devices::list_cameras());
+        println!("micrÃ³fonos: {:?}", devices::list_microphones());
         return 0;
     }
     if flag(args, "--display") {
@@ -125,11 +126,11 @@ pub fn run(args: &[String]) -> i32 {
     }
     if flag(args, "--camera") {
         let device_id = arg_value(args, "--camera-id").unwrap_or_default();
-        scene.sources.push(Source::new("Cámara", SourceKind::Camera { device_id }, canvas));
+        scene.sources.push(Source::new("CÃ¡mara", SourceKind::Camera { device_id }, canvas));
     }
     if let Some(path) = arg_value(args, "--video") {
-        // Vídeo en bucle en el cuadrante inferior derecho; su audio sustituye al tono de prueba.
-        let mut src = Source::new("Vídeo", SourceKind::Video { path, looping: true, muted: false }, canvas);
+        // VÃ­deo en bucle en el cuadrante inferior derecho; su audio sustituye al tono de prueba.
+        let mut src = Source::new("VÃ­deo", SourceKind::Video { path, looping: true, muted: false }, canvas);
         (src.x, src.y, src.w, src.h) = (640.0, 360.0, 640.0, 360.0);
         scene.sources.push(src);
     }
@@ -146,12 +147,12 @@ pub fn run(args: &[String]) -> i32 {
         scene.sources.push(cover);
     }
     if flag(args, "--countdown") {
-        // Cuenta atrás de 3 s que arranca ya: permite ver el cambio de texto cada segundo.
+        // Cuenta atrÃ¡s de 3 s que arranca ya: permite ver el cambio de texto cada segundo.
         let mut countdown = crate::config::Countdown { duration_secs: 3, ..Default::default() };
         countdown.style.prefix = "Empezamos en".into();
-        countdown.style.end_text = "¡Empezamos!".into();
+        countdown.style.end_text = "Â¡Empezamos!".into();
         countdown.start(crate::config::now_ms());
-        let mut src = Source::new("Cuenta atrás", SourceKind::Countdown(countdown.clone()), canvas);
+        let mut src = Source::new("Cuenta atrÃ¡s", SourceKind::Countdown(countdown.clone()), canvas);
         if let Some((w, h)) = crate::engine::compositor::countdown_size(&countdown) {
             let (cw, ch) = (canvas.0 as f32, canvas.1 as f32);
             src.set_rect((((cw - w) / 2.).round(), ((ch - h) / 2.).round(), w, h));
@@ -170,7 +171,7 @@ pub fn run(args: &[String]) -> i32 {
     if chat_ms.is_some() {
         scene.sources.push(Source::new("Chat", SourceKind::ChatFeed(Default::default()), canvas));
     }
-    // Efectos sobre la cámara o el vídeo: círculo con borde y sombra, y quitar el fondo.
+    // Efectos sobre la cÃ¡mara o el vÃ­deo: cÃ­rculo con borde y sombra, y quitar el fondo.
     for source in scene.sources.iter_mut().filter(|s| s.kind.supports_background_removal()) {
         if flag(args, "--effects") {
             source.effects.mask = crate::config::Mask::Circle;
@@ -201,7 +202,7 @@ pub fn run(args: &[String]) -> i32 {
         dest.server = (*url).clone();
         dest.key = "selftest".into();
         dest.enabled = true;
-        // Con --vertical, el último destino recibe el lienzo vertical.
+        // Con --vertical, el Ãºltimo destino recibe el lienzo vertical.
         if config.vertical.enabled && i + 1 == rtmp.len() {
             dest.canvas = crate::config::Canvas::Vertical;
         }
@@ -222,7 +223,7 @@ pub fn run(args: &[String]) -> i32 {
             let mut messages = std::collections::VecDeque::new();
             for key in 1..u64::MAX {
                 let platform = if key % 2 == 0 { Platform::Twitch } else { Platform::YouTube };
-                let text = format!("Mensaje número {key} {}", "del chat de prueba ".repeat(key as usize % 5));
+                let text = format!("Mensaje nÃºmero {key} {}", "del chat de prueba ".repeat(key as usize % 5));
                 let content = crate::config::ChatHighlight { key, name: "espectador".into(), color: 0xFF8FB1, text, ..Default::default() };
                 messages.push_back(crate::config::ChatMessage { platform, content: content.into() });
                 if messages.len() > 100 {
@@ -233,7 +234,7 @@ pub fn run(args: &[String]) -> i32 {
             }
         });
     }
-    // Señal de audio de prueba: tono de 440 Hz.
+    // SeÃ±al de audio de prueba: tono de 440 Hz.
     let mic = engine.mixer().mic.clone();
     let tone = !config.audio.mic_enabled && arg_value(args, "--video").is_none();
     std::thread::spawn(move || {
@@ -265,12 +266,12 @@ pub fn run(args: &[String]) -> i32 {
         }
     };
     // --late-vertical: el destino vertical se suma a un tercio de la prueba y se
-    // quita a dos tercios, con la emisión en marcha (como el interruptor de la app).
+    // quita a dos tercios, con la emisiÃ³n en marcha (como el interruptor de la app).
     let late = flag(args, "--late-vertical") && config.vertical.enabled && config.destinations.len() > 1;
     let late_dest = late.then(|| config.destinations.last().cloned()).flatten();
     if let Some(dest) = &late_dest {
         config.destinations.last_mut().unwrap().enabled = false;
-        println!("destino tardío: {}", dest.name);
+        println!("destino tardÃ­o: {}", dest.name);
     }
     if !config.destinations.is_empty() {
         if let Err(e) = engine.start_stream(&config) {
@@ -287,16 +288,16 @@ pub fn run(args: &[String]) -> i32 {
             engine.preview_seen();
             std::thread::sleep(Duration::from_millis(100));
         }
-        // Como la interfaz cada segundo: reabre cámaras y micro caídos o colgados.
+        // Como la interfaz cada segundo: reabre cÃ¡maras y micro caÃ­dos o colgados.
         engine.check_audio_devices();
         if resync && (i + 1 == secs / 3 || i + 1 == secs * 2 / 3) {
             if !engine.resync_stream() {
-                eprintln!("FALLO: ningún destino conectado para resincronizar");
+                eprintln!("FALLO: ningÃºn destino conectado para resincronizar");
                 return 1;
             }
-            println!("t={}s resincronización solicitada", i + 1);
+            println!("t={}s resincronizaciÃ³n solicitada", i + 1);
         }
-        // A mitad de prueba se cambia la escena para verificar la recomposición en vivo.
+        // A mitad de prueba se cambia la escena para verificar la recomposiciÃ³n en vivo.
         if i == secs / 2 {
             let mut scene = config.scenes[0].clone();
             scene.sources[0].kind = SourceKind::Color { rgb: 0x166534 };
@@ -304,11 +305,11 @@ pub fn run(args: &[String]) -> i32 {
                 scene.sources.retain(|source| Some(source.id) != cover_id);
             }
             if transition {
-                // Otra escena: el cambio pasa por la transición (fundido de 300 ms).
+                // Otra escena: el cambio pasa por la transiciÃ³n (fundido de 300 ms).
                 scene.id = crate::config::new_id();
                 engine.set_scene(&scene);
                 std::thread::sleep(Duration::from_millis(150));
-                println!("en transición: {}", engine.in_transition());
+                println!("en transiciÃ³n: {}", engine.in_transition());
                 if let Some(path) = &snapshot {
                     let path = path.replace(".png", "-transicion.png");
                     save_png(engine.preview_frame(preview_canvas), &path);
@@ -329,7 +330,7 @@ pub fn run(args: &[String]) -> i32 {
             }
             if i == secs * 2 / 3 {
                 engine.remove_destination(dest.id);
-                println!("t={}s − {} (en directo)", i + 1, dest.name);
+                println!("t={}s âˆ’ {} (en directo)", i + 1, dest.name);
             }
         }
         if measure {
@@ -341,9 +342,9 @@ pub fn run(args: &[String]) -> i32 {
             "t={}s audio: mic={:.3}{} sistema={:.3}{}",
             i + 1,
             levels.mic.0.max(levels.mic.1),
-            if levels.mic_live { "" } else { " (sin señal)" },
+            if levels.mic_live { "" } else { " (sin seÃ±al)" },
             levels.system.0.max(levels.system.1),
-            if levels.system_live { "" } else { " (sin señal)" },
+            if levels.system_live { "" } else { " (sin seÃ±al)" },
         );
         println!(
             "t={}s fps={:.1} codificados={} retrasados={} kbps={} cpu={:.1}% mem={:.0}MB grab={}KB destinos={:?}",
@@ -373,7 +374,7 @@ pub fn run(args: &[String]) -> i32 {
     engine.wait_for_outputs();
     let s = engine.stats();
     if let Some(err) = s.record_error {
-        eprintln!("FALLO grabación: {err}");
+        eprintln!("FALLO grabaciÃ³n: {err}");
         return 1;
     }
     println!("ARCHIVO {}", path.display());
@@ -392,8 +393,8 @@ fn save_png(frame: Option<crate::engine::sys::PixelBuffer>, path: &str) {
     }
 }
 
-/// Sonda de conectividad: abre una sesión RTMP(S) real contra el servidor de ingesta
-/// por defecto de cada plataforma con una clave inventada. No envía audio ni vídeo.
+/// Sonda de conectividad: abre una sesiÃ³n RTMP(S) real contra el servidor de ingesta
+/// por defecto de cada plataforma con una clave inventada. No envÃ­a audio ni vÃ­deo.
 /// Sirve para comprobar DNS, TLS, handshake RTMP y el comando `connect`.
 fn probe_platforms() -> i32 {
     use crate::engine::rtmp::RtmpClient;
@@ -408,12 +409,12 @@ fn probe_platforms() -> i32 {
         let outcome = match RtmpClient::connect(server, "midulive-probe-clave-invalida", false) {
             Ok(client) => {
                 client.close();
-                "OK    sesión RTMP completa; el servidor aceptó `publish` (valida la clave al recibir vídeo)".to_string()
+                "OK    sesiÃ³n RTMP completa; el servidor aceptÃ³ `publish` (valida la clave al recibir vÃ­deo)".to_string()
             }
             Err(e) => {
                 let text = format!("{e:#}");
                 // Llegar hasta `publish` y que rechace la clave inventada es el resultado esperado.
-                if text.contains("rechazó la publicación") {
+                if text.contains("rechazÃ³ la publicaciÃ³n") {
                     format!("OK    handshake y `connect` correctos; clave inventada rechazada ({text})")
                 } else {
                     failures += 1;

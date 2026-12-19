@@ -1,7 +1,7 @@
-//! Twitch Enhanced Broadcasting: Twitch decide qué calidades codificar (según
-//! el equipo y los lienzos) y las recibe todas por una única conexión RTMP
+﻿#[cfg(target_os = "macos")]\n//! Twitch Enhanced Broadcasting: Twitch decide quÃ© calidades codificar (segÃºn
+//! el equipo y los lienzos) y las recibe todas por una Ãºnica conexiÃ³n RTMP
 //! multipista (Enhanced RTMP v2), en lugar de transcodificarlas en sus
-//! servidores. Antes de emitir se pide la configuración a Twitch con un POST a
+//! servidores. Antes de emitir se pide la configuraciÃ³n a Twitch con un POST a
 //! `GetClientConfiguration`.
 
 use super::flv::MediaPacket;
@@ -16,14 +16,14 @@ use std::time::{Duration, Instant};
 
 pub const CONFIG_URL: &str = "https://ingest.twitch.tv/api/v3/GetClientConfiguration";
 
-/// Estado de Enhanced Broadcasting en la emisión en curso (para la UI).
+/// Estado de Enhanced Broadcasting en la emisiÃ³n en curso (para la UI).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EnhancedState {
-    /// Pidiendo la configuración a Twitch.
+    /// Pidiendo la configuraciÃ³n a Twitch.
     Preparing,
     /// Emitiendo estas calidades (y el aviso de Twitch, si lo hay).
     Active { summary: String, warning: Option<String> },
-    /// No se pudo: Twitch recibe la emisión normal. Motivo.
+    /// No se pudo: Twitch recibe la emisiÃ³n normal. Motivo.
     Fallback(String),
 }
 
@@ -41,7 +41,7 @@ pub struct TrackPlan {
     pub divisor: u32,
 }
 
-/// Lo que hay que codificar y adónde enviarlo.
+/// Lo que hay que codificar y adÃ³nde enviarlo.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Plan {
     pub server: String,
@@ -61,11 +61,11 @@ impl Plan {
             .iter()
             .map(|t| format!("{}p {}", t.width.min(t.height), if t.kind.is_hevc() { "HEVC" } else { "H.264" }))
             .collect::<Vec<_>>()
-            .join(" · ")
+            .join(" Â· ")
     }
 }
 
-/// Lienzo que se ofrece a Twitch: tamaño y fps.
+/// Lienzo que se ofrece a Twitch: tamaÃ±o y fps.
 #[derive(Clone, Copy, Debug)]
 pub struct CanvasInfo {
     pub canvas: Canvas,
@@ -74,15 +74,15 @@ pub struct CanvasInfo {
     pub fps: u32,
 }
 
-/// Pide la configuración a Twitch (bloquea: llamar fuera del hilo de la UI).
+/// Pide la configuraciÃ³n a Twitch (bloquea: llamar fuera del hilo de la UI).
 pub fn request(key: &str, canvases: &[CanvasInfo]) -> Result<Plan> {
     let body = post_body(key, canvases);
     let response = http::request("POST", CONFIG_URL, &[], Body::Json(&body))
-        .context(tr("No se pudo pedir la configuración a Twitch", "Could not request the configuration from Twitch"))?;
+        .context(tr("No se pudo pedir la configuraciÃ³n a Twitch", "Could not request the configuration from Twitch"))?;
     if !response.ok() {
         bail!(
             "{}",
-            trf!("Twitch respondió {}: {}", "Twitch responded {}: {}", response.status, response.error_message())
+            trf!("Twitch respondiÃ³ {}: {}", "Twitch responded {}: {}", response.status, response.error_message())
         );
     }
     let config: Config = response.json()?;
@@ -272,7 +272,7 @@ fn plan(config: Config, user_key: &str, canvases: &[CanvasInfo]) -> Result<Plan>
             bail!(
                 "{}",
                 trf!(
-                    "Twitch pidió un lienzo que no existe ({})",
+                    "Twitch pidiÃ³ un lienzo que no existe ({})",
                     "Twitch asked for a canvas that does not exist ({})",
                     e.canvas_index
                 )
@@ -288,14 +288,14 @@ fn plan(config: Config, user_key: &str, canvases: &[CanvasInfo]) -> Result<Plan>
             bail!(
                 "{}",
                 trf!(
-                    "Twitch pidió {fps} fps con el lienzo a {} fps",
+                    "Twitch pidiÃ³ {fps} fps con el lienzo a {} fps",
                     "Twitch asked for {fps} fps with the canvas at {} fps",
                     canvas.fps
                 )
             );
         }
         if e.width == 0 || e.height == 0 || e.settings.bitrate == 0 {
-            bail!("{}", tr("Configuración de calidad incompleta", "Incomplete quality configuration"));
+            bail!("{}", tr("ConfiguraciÃ³n de calidad incompleta", "Incomplete quality configuration"));
         }
         tracks.push(TrackPlan {
             canvas: canvas.canvas,
@@ -319,8 +319,8 @@ fn plan(config: Config, user_key: &str, canvases: &[CanvasInfo]) -> Result<Plan>
     Ok(Plan { server: server.to_string(), key, tracks, warning })
 }
 
-/// Tipo de codificador que pide Twitch → el de VideoToolbox equivalente. Sólo los de
-/// VideoToolbox (o el códec a secas): un x264 no se puede cumplir por hardware.
+/// Tipo de codificador que pide Twitch â†’ el de VideoToolbox equivalente. SÃ³lo los de
+/// VideoToolbox (o el cÃ³dec a secas): un x264 no se puede cumplir por hardware.
 fn encoder_kind(requested: &str) -> Option<EncoderKind> {
     let t = requested.to_ascii_lowercase();
     let codec = match t.strip_prefix("com.apple.videotoolbox.videoencoder.") {
@@ -362,18 +362,18 @@ fn sysctl_u64(name: &str) -> Option<u64> {
 
 // ---------- Intercalado ----------
 
-/// Cuánto se espera de entrada a una pista atrasada antes de enviar sin ella.
+/// CuÃ¡nto se espera de entrada a una pista atrasada antes de enviar sin ella.
 const MAX_WAIT: Duration = Duration::from_millis(250);
-/// Hasta dónde crece esa espera si una pista llega tarde una y otra vez (un
-/// Media Engine muy cargado): unos cientos de ms más de latencia en Twitch
-/// son mejor que una calidad congelada pidiendo keyframes que también llegan tarde.
+/// Hasta dÃ³nde crece esa espera si una pista llega tarde una y otra vez (un
+/// Media Engine muy cargado): unos cientos de ms mÃ¡s de latencia en Twitch
+/// son mejor que una calidad congelada pidiendo keyframes que tambiÃ©n llegan tarde.
 const MAX_WAIT_CAP: Duration = Duration::from_secs(1);
 const WAIT_DECAY_AFTER: Duration = Duration::from_secs(60);
 
 /// Ordena por tiempo los paquetes de varias pistas, que cada codificador
-/// entrega en su propio hilo: la conexión multipista los espera en orden de tiempo.
+/// entrega en su propio hilo: la conexiÃ³n multipista los espera en orden de tiempo.
 /// Cada pista llega ya en orden: basta con esperar a tener un paquete de
-/// todas y sacar el más antiguo.
+/// todas y sacar el mÃ¡s antiguo.
 pub struct Interleaver {
     queues: Vec<VecDeque<(Instant, MediaPacket)>>,
     last_media: Option<u32>,
@@ -393,7 +393,7 @@ impl Interleaver {
         }
     }
 
-    /// Añade un paquete y devuelve los que ya pueden salir, en orden.
+    /// AÃ±ade un paquete y devuelve los que ya pueden salir, en orden.
     #[cfg(test)]
     pub fn push(&mut self, pkt: MediaPacket, now: Instant, late_video: impl FnMut(u8)) -> Vec<MediaPacket> {
         let mut ready = Vec::new();
@@ -401,7 +401,7 @@ impl Interleaver {
         ready
     }
 
-    /// Añade un paquete y pasa a `emit`, en orden, los que ya pueden salir
+    /// AÃ±ade un paquete y pasa a `emit`, en orden, los que ya pueden salir
     /// (sin reservar una lista por paquete).
     pub fn push_with(&mut self, pkt: MediaPacket, now: Instant, mut late_video: impl FnMut(u8), mut emit: impl FnMut(MediaPacket)) {
         let audio = self.queues.len() - 1;
@@ -442,7 +442,7 @@ impl Interleaver {
             let Some((_, pkt)) = self.queues[next].pop_front() else { break };
             if !pkt.header {
                 if self.last_media.is_some_and(|last| (pkt.ts_ms.wrapping_sub(last) as i32) < 0) {
-                    // Tras el tiempo máximo de espera, esta muestra pertenece al pasado.
+                    // Tras el tiempo mÃ¡ximo de espera, esta muestra pertenece al pasado.
                     if pkt.kind == super::flv::PacketKind::Video {
                         late_video(pkt.track);
                         self.last_late = Some(now);
@@ -502,7 +502,7 @@ mod tests {
         assert_eq!(plan.tracks[1].kind, EncoderKind::HevcHardware);
         assert_eq!((plan.tracks[1].canvas, plan.tracks[1].divisor), (Canvas::Vertical, 2));
         assert_eq!(plan.total_kbps(), 12_500);
-        assert_eq!(plan.summary(), "1080p H.264 · 1080p HEVC");
+        assert_eq!(plan.summary(), "1080p H.264 Â· 1080p HEVC");
     }
 
     #[test]
@@ -517,7 +517,7 @@ mod tests {
         assert!(plan(config, "k", &canvases()).is_err());
         let mut config: Config = serde_json::from_str(DUAL).unwrap();
         config.encoder_configurations[0].kind = "obs_x264".into();
-        assert!(plan(config, "k", &canvases()).is_err(), "sólo codificadores por hardware de VideoToolbox");
+        assert!(plan(config, "k", &canvases()).is_err(), "sÃ³lo codificadores por hardware de VideoToolbox");
     }
 
     #[test]
@@ -542,13 +542,13 @@ mod tests {
     fn intercala_por_tiempo() {
         let mut il = Interleaver::new(2);
         let t0 = Instant::now();
-        // Un AAC posterior permite ordenar ambas calidades de vídeo.
+        // Un AAC posterior permite ordenar ambas calidades de vÃ­deo.
         assert!(il.push(super::super::flv::audio_frame(&[], 90), t0, |_| unreachable!()).is_empty());
         // La pista 1 va por delante: espera a la 0.
         assert!(il.push(video(1, 0), t0, |_| unreachable!()).is_empty());
         assert!(il.push(video(1, 33), t0, |_| unreachable!()).is_empty());
         let pairs = |v: Vec<MediaPacket>| v.iter().map(|p| (p.track, p.ts_ms)).collect::<Vec<_>>();
-        // Sin el siguiente de la 0 no se sabe si llegará algo anterior a (1, 0).
+        // Sin el siguiente de la 0 no se sabe si llegarÃ¡ algo anterior a (1, 0).
         assert_eq!(pairs(il.push(video(0, 0), t0, |_| unreachable!())), [(0, 0)]);
         assert_eq!(pairs(il.push(video(0, 33), t0, |_| unreachable!())), [(1, 0), (0, 33)]);
         // Si la pista 0 se para, la 1 no se queda bloqueada para siempre.
@@ -578,8 +578,8 @@ mod tests {
         il.push(video(1, 33), t0 + MAX_WAIT, |t| late.push(t));
         assert_eq!(late, [0]);
         assert_eq!(il.wait, MAX_WAIT * 2);
-        // Ahora se espera más a esa pista antes de enviar sin ella: el frame de
-        // la pista 1 lleva 400 ms en cola (más que los 250 de antes) y sigue esperando...
+        // Ahora se espera mÃ¡s a esa pista antes de enviar sin ella: el frame de
+        // la pista 1 lleva 400 ms en cola (mÃ¡s que los 250 de antes) y sigue esperando...
         let t1 = t0 + MAX_WAIT + Duration::from_millis(400);
         assert!(il.push(audio(40), t1, |_| unreachable!()).is_empty());
         // ...y si la pista 0 llega dentro de ese margen, sale en orden sin perder nada.

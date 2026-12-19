@@ -1,4 +1,5 @@
-//! Utilidades comunes de las pruebas de la UI en ventana headless.
+﻿//! Utilidades comunes de las pruebas de la UI en ventana headless.
+#[cfg(target_os = "macos")]
 
 use super::main_view::Shell;
 use crate::config::{Config, Destination, Platform};
@@ -7,14 +8,14 @@ use gpui_kit::{
     WindowOptions, point, px,
 };
 
-/// Fuerza layout, prepaint y paint de un frame completo (detecta pánicos de render).
+/// Fuerza layout, prepaint y paint de un frame completo (detecta pÃ¡nicos de render).
 pub fn frame(window: &mut Window, cx: &mut App) {
     window.refresh();
     let _ = window.draw(cx);
 }
 
 /// Pinta frames de `handle` sin `refresh`: como en la app, se reutiliza lo que
-/// no está sucio.
+/// no estÃ¡ sucio.
 pub fn drawer(handle: AnyWindowHandle) -> impl Fn(&mut TestAppContext) {
     move |cx| {
         cx.update_window(handle, |_, window, cx| {
@@ -25,7 +26,7 @@ pub fn drawer(handle: AnyWindowHandle) -> impl Fn(&mut TestAppContext) {
 }
 
 /// Perfil aislado (`tag` separa el directorio de cada grupo de pruebas): nunca
-/// toca la configuración real ni abre dispositivos.
+/// toca la configuraciÃ³n real ni abre dispositivos.
 pub fn test_config(tag: &str) -> Config {
     let dir = std::env::temp_dir().join(format!("midulive-{tag}-{}", std::process::id()));
     crate::config::use_test_dir(dir);
@@ -36,7 +37,7 @@ pub fn test_config(tag: &str) -> Config {
 }
 
 /// Abre la ventana principal, de `size` y en el origen si se indica. No pinta
-/// ningún frame: hay pruebas que preparan el estado antes del primero.
+/// ningÃºn frame: hay pruebas que preparan el estado antes del primero.
 pub fn open_shell(cx: &mut TestAppContext, config: Config, size: Option<Size<Pixels>>) -> (AnyWindowHandle, Entity<Shell>) {
     cx.update(|cx| {
         gpui_kit::init(cx);
@@ -50,7 +51,7 @@ pub fn open_shell(cx: &mut TestAppContext, config: Config, size: Option<Size<Pix
         .expect("open window")
 }
 
-/// Destino RTMP local que no responde: basta para que la emisión arranque.
+/// Destino RTMP local que no responde: basta para que la emisiÃ³n arranque.
 pub fn local_dest() -> Destination {
     let mut dest = Destination::new(Platform::Custom);
     dest.server = "rtmp://127.0.0.1:9/live".into();

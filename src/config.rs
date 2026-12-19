@@ -1,4 +1,5 @@
-//! Configuración persistente: escenas, fuentes, destinos y ajustes de salida.
+﻿//! ConfiguraciÃ³n persistente: escenas, fuentes, destinos y ajustes de salida.
+#[cfg(target_os = "macos")]
 
 use crate::i18n::tr;
 use serde::{Deserialize, Serialize};
@@ -61,7 +62,7 @@ impl Platform {
         }
     }
 
-    /// Servidor de ingesta por defecto. Vacío = el usuario debe pegarlo.
+    /// Servidor de ingesta por defecto. VacÃ­o = el usuario debe pegarlo.
     pub fn default_server(self) -> &'static str {
         match self {
             Platform::YouTube => "rtmps://a.rtmps.youtube.com:443/live2",
@@ -70,7 +71,7 @@ impl Platform {
             Platform::Instagram => "rtmps://live-upload.instagram.com:443/rtmp",
             Platform::TikTok => "",
             Platform::X => "rtmps://va.pscp.tv:443/x",
-            // Sólo acepta RTMPS: por RTMP sin cifrar rechaza la conexión.
+            // SÃ³lo acepta RTMPS: por RTMP sin cifrar rechaza la conexiÃ³n.
             Platform::Facebook => "rtmps://live-api-s.facebook.com:443/rtmp",
             Platform::Custom => "",
         }
@@ -79,43 +80,43 @@ impl Platform {
     pub fn hint(self) -> &'static str {
         match self {
             Platform::YouTube => tr(
-                "YouTube Studio → Emitir en directo → Clave de emisión",
-                "YouTube Studio → Go live → Stream key",
+                "YouTube Studio â†’ Emitir en directo â†’ Clave de emisiÃ³n",
+                "YouTube Studio â†’ Go live â†’ Stream key",
             ),
             Platform::Twitch => tr(
-                "Panel de control del creador → Configuración → Emisión",
-                "Creator Dashboard → Settings → Stream",
+                "Panel de control del creador â†’ ConfiguraciÃ³n â†’ EmisiÃ³n",
+                "Creator Dashboard â†’ Settings â†’ Stream",
             ),
-            Platform::Kick => "Dashboard → Settings → Stream URL & Key",
+            Platform::Kick => "Dashboard â†’ Settings â†’ Stream URL & Key",
             Platform::Instagram => tr(
-                "Instagram web → Crear → Vídeo en directo → Clave de stream",
-                "Instagram web → Create → Live video → Stream key",
+                "Instagram web â†’ Crear â†’ VÃ­deo en directo â†’ Clave de stream",
+                "Instagram web â†’ Create â†’ Live video â†’ Stream key",
             ),
             Platform::TikTok => tr(
-                "TikTok LIVE Studio / LIVE Producer → URL del servidor y clave (requiere acceso RTMP)",
-                "TikTok LIVE Studio / LIVE Producer → Server URL and key (requires RTMP access)",
+                "TikTok LIVE Studio / LIVE Producer â†’ URL del servidor y clave (requiere acceso RTMP)",
+                "TikTok LIVE Studio / LIVE Producer â†’ Server URL and key (requires RTMP access)",
             ),
             Platform::X => tr(
-                "Media Studio → Producer → Sources → RTMP (requiere Premium)",
-                "Media Studio → Producer → Sources → RTMP (requires Premium)",
+                "Media Studio â†’ Producer â†’ Sources â†’ RTMP (requiere Premium)",
+                "Media Studio â†’ Producer â†’ Sources â†’ RTMP (requires Premium)",
             ),
             Platform::Facebook => tr(
-                "Live Producer → Software de streaming → Clave de transmisión",
-                "Live Producer → Streaming software → Stream key",
+                "Live Producer â†’ Software de streaming â†’ Clave de transmisiÃ³n",
+                "Live Producer â†’ Streaming software â†’ Stream key",
             ),
             Platform::Custom => tr("Cualquier servidor RTMP o RTMPS", "Any RTMP or RTMPS server"),
         }
     }
 
-    /// Página web donde se prepara el directo.
+    /// PÃ¡gina web donde se prepara el directo.
     pub fn live_page(self) -> Option<&'static str> {
         match self {
-            // Con sesión iniciada se usa `YouTubeAccount::live_page`.
+            // Con sesiÃ³n iniciada se usa `YouTubeAccount::live_page`.
             Platform::YouTube => Some("https://studio.youtube.com/"),
-            // Con sesión iniciada se usa `User::edit_stream_info_url`.
+            // Con sesiÃ³n iniciada se usa `User::edit_stream_info_url`.
             Platform::Twitch => Some("https://dashboard.twitch.tv/stream-manager"),
             Platform::Kick => Some("https://dashboard.kick.com/stream"),
-            // Sin enlace directo a Live Producer: Crear → Vídeo en directo.
+            // Sin enlace directo a Live Producer: Crear â†’ VÃ­deo en directo.
             Platform::Instagram => Some("https://www.instagram.com/"),
             Platform::TikTok => Some("https://livecenter.tiktok.com/producer"),
             Platform::X => Some("https://x.com/i/live-studio"),
@@ -124,7 +125,7 @@ impl Platform {
         }
     }
 
-    /// Bitrate de vídeo máximo recomendado (kbps).
+    /// Bitrate de vÃ­deo mÃ¡ximo recomendado (kbps).
     pub fn max_bitrate_kbps(self) -> u32 {
         match self {
             Platform::YouTube => 51_000,
@@ -140,7 +141,7 @@ impl Platform {
     }
 
     /// Frecuencia del audio (Hz) que espera la plataforma. Instagram documenta
-    /// 44,1 kHz; a 48 kHz la voz puede sonar más grave y lenta.
+    /// 44,1 kHz; a 48 kHz la voz puede sonar mÃ¡s grave y lenta.
     pub fn audio_rate(self) -> u32 {
         match self {
             Platform::Instagram => 44_100,
@@ -152,7 +153,7 @@ impl Platform {
         matches!(self, Platform::YouTube | Platform::Custom)
     }
 
-    /// Plataformas pensadas para vídeo vertical.
+    /// Plataformas pensadas para vÃ­deo vertical.
     pub fn is_vertical(self) -> bool {
         matches!(self, Platform::Instagram | Platform::TikTok)
     }
@@ -186,17 +187,17 @@ pub struct Destination {
     pub enabled: bool,
     pub server: String,
     pub key: String,
-    /// Lienzo que recibe (sólo cuenta con el lienzo vertical activado).
+    /// Lienzo que recibe (sÃ³lo cuenta con el lienzo vertical activado).
     #[serde(default)]
     pub canvas: Canvas,
     /// Twitch Enhanced Broadcasting: Midulive codifica las calidades que pide
-    /// Twitch y las envía juntas por una sola conexión.
+    /// Twitch y las envÃ­a juntas por una sola conexiÃ³n.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub enhanced: bool,
-    /// Con Enhanced Broadcasting, envía también el lienzo vertical (Dual Format).
+    /// Con Enhanced Broadcasting, envÃ­a tambiÃ©n el lienzo vertical (Dual Format).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub enhanced_vertical: bool,
-    /// Twitch: modo prueba (`bandwidthtest`). Twitch recibe la emisión pero no
+    /// Twitch: modo prueba (`bandwidthtest`). Twitch recibe la emisiÃ³n pero no
     /// la publica ni avisa a los seguidores.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub bandwidth_test: bool,
@@ -218,13 +219,13 @@ impl Destination {
         }
     }
 
-    /// Emisión de prueba de Twitch: no sale en directo.
+    /// EmisiÃ³n de prueba de Twitch: no sale en directo.
     pub fn test_mode(&self) -> bool {
         self.platform == Platform::Twitch && self.bandwidth_test
     }
 
     /// El destino tal como se conecta: en modo prueba, la clave lleva
-    /// `bandwidthtest=true` (también con Enhanced Broadcasting).
+    /// `bandwidthtest=true` (tambiÃ©n con Enhanced Broadcasting).
     pub fn for_stream(&self) -> Destination {
         let mut dest = self.clone();
         let key = dest.key.trim();
@@ -235,7 +236,7 @@ impl Destination {
         dest
     }
 
-    /// Usa Enhanced Broadcasting (sólo Twitch, en el lienzo principal).
+    /// Usa Enhanced Broadcasting (sÃ³lo Twitch, en el lienzo principal).
     pub fn uses_enhanced(&self, config: &Config) -> bool {
         self.platform == Platform::Twitch && self.enhanced && config.dest_canvas(self) == Canvas::Main
     }
@@ -244,9 +245,9 @@ impl Destination {
         !self.server.trim().is_empty() && !self.key.trim().is_empty()
     }
 
-    /// Puesto a propósito en el lienzo vertical sin que su plataforma lo sea
-    /// (una segunda señal de YouTube, por ejemplo): sólo tiene sentido con el
-    /// lienzo vertical activo, que se enciende y apaga con él.
+    /// Puesto a propÃ³sito en el lienzo vertical sin que su plataforma lo sea
+    /// (una segunda seÃ±al de YouTube, por ejemplo): sÃ³lo tiene sentido con el
+    /// lienzo vertical activo, que se enciende y apaga con Ã©l.
     pub fn needs_vertical(&self) -> bool {
         self.canvas == Canvas::Vertical && !self.platform.is_vertical()
     }
@@ -256,9 +257,9 @@ impl Destination {
 pub enum EncoderKind {
     /// H.264 por hardware (VideoToolbox, Apple Silicon / Intel QSV).
     H264Hardware,
-    /// H.264 por software (VideoToolbox, sin aceleración).
+    /// H.264 por software (VideoToolbox, sin aceleraciÃ³n).
     H264Software,
-    /// HEVC por hardware (Enhanced RTMP; sólo algunas plataformas).
+    /// HEVC por hardware (Enhanced RTMP; sÃ³lo algunas plataformas).
     HevcHardware,
 }
 
@@ -317,12 +318,12 @@ impl RateControl {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RecordQuality {
-    /// Reutiliza el vídeo ya codificado para el directo (sin segundo codificador).
+    /// Reutiliza el vÃ­deo ya codificado para el directo (sin segundo codificador).
     SameAsStream,
     /// Alta calidad en un codificador por hardware propio (recomendado).
     #[default]
     High,
-    /// Calidad muy alta (archivos más grandes, máxima nitidez para texto y edición).
+    /// Calidad muy alta (archivos mÃ¡s grandes, mÃ¡xima nitidez para texto y ediciÃ³n).
     Indistinguishable,
 }
 
@@ -332,15 +333,15 @@ impl RecordQuality {
 
     pub fn label(self) -> &'static str {
         match self {
-            RecordQuality::SameAsStream => tr("Igual que la emisión", "Same as stream"),
+            RecordQuality::SameAsStream => tr("Igual que la emisiÃ³n", "Same as stream"),
             RecordQuality::High => tr("Alta calidad (recomendado)", "High quality (recommended)"),
             RecordQuality::Indistinguishable => tr("Calidad muy alta (archivos grandes)", "Very high quality (large files)"),
         }
     }
 
     /// Calidad constante de VideoToolbox (`kVTCompressionPropertyKey_Quality`, 0..1)
-    /// para grabación local: mantiene QP bajo desde el primer fotograma clave.
-    /// `None` cuando reutiliza el codificador de emisión.
+    /// para grabaciÃ³n local: mantiene QP bajo desde el primer fotograma clave.
+    /// `None` cuando reutiliza el codificador de emisiÃ³n.
     pub fn vt_quality(self) -> Option<f32> {
         match self {
             RecordQuality::SameAsStream => None,
@@ -349,8 +350,8 @@ impl RecordQuality {
         }
     }
 
-    /// Bitrate objetivo de respaldo (y para metadatos FLV/MP4) escalado según resolución y fps.
-    /// `None` cuando reutiliza el codificador de emisión.
+    /// Bitrate objetivo de respaldo (y para metadatos FLV/MP4) escalado segÃºn resoluciÃ³n y fps.
+    /// `None` cuando reutiliza el codificador de emisiÃ³n.
     pub fn bitrate_kbps(self, width: u32, height: u32, fps: u32) -> Option<u32> {
         let base = match self {
             RecordQuality::SameAsStream => return None,
@@ -366,10 +367,10 @@ impl RecordQuality {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RecordCodec {
-    /// HEVC (H.265) por hardware: mejor definición en texto y archivos más pequeños.
+    /// HEVC (H.265) por hardware: mejor definiciÃ³n en texto y archivos mÃ¡s pequeÃ±os.
     #[default]
     Hevc,
-    /// H.264 por hardware: máxima compatibilidad en cualquier reproductor o app.
+    /// H.264 por hardware: mÃ¡xima compatibilidad en cualquier reproductor o app.
     H264,
 }
 
@@ -379,7 +380,7 @@ impl RecordCodec {
     pub fn label(self) -> &'static str {
         match self {
             RecordCodec::Hevc => tr("HEVC (H.265, recomendado)", "HEVC (H.265, recommended)"),
-            RecordCodec::H264 => tr("H.264 (máxima compatibilidad)", "H.264 (maximum compatibility)"),
+            RecordCodec::H264 => tr("H.264 (mÃ¡xima compatibilidad)", "H.264 (maximum compatibility)"),
         }
     }
 
@@ -397,7 +398,7 @@ pub struct VideoSettings {
     pub width: u32,
     pub height: u32,
     pub fps: u32,
-    /// Limita sólo el preview a 30 fps, también en directo.
+    /// Limita sÃ³lo el preview a 30 fps, tambiÃ©n en directo.
     pub eco_preview: bool,
 }
 
@@ -407,7 +408,7 @@ impl Default for VideoSettings {
     }
 }
 
-/// Resoluciones del lienzo con su nombre en español y en inglés. `iter()` da
+/// Resoluciones del lienzo con su nombre en espaÃ±ol y en inglÃ©s. `iter()` da
 /// `(ancho, alto, nombre)` con el nombre en el idioma actual.
 #[derive(Clone, Copy)]
 pub struct Resolutions(&'static [(u32, u32, &'static str, &'static str)]);
@@ -419,13 +420,13 @@ impl Resolutions {
 }
 
 pub const RESOLUTIONS: Resolutions = Resolutions(&[
-    (1280, 720, "1280×720 (720p)", "1280×720 (720p)"),
-    (1920, 1080, "1920×1080 (1080p)", "1920×1080 (1080p)"),
-    (2560, 1440, "2560×1440 (1440p)", "2560×1440 (1440p)"),
-    (3840, 2160, "3840×2160 (4K)", "3840×2160 (4K)"),
-    (720, 1280, "720×1280 (vertical 720p)", "720×1280 (vertical 720p)"),
-    (1080, 1920, "1080×1920 (vertical 1080p)", "1080×1920 (vertical 1080p)"),
-    (1080, 1080, "1080×1080 (cuadrado)", "1080×1080 (square)"),
+    (1280, 720, "1280Ã—720 (720p)", "1280Ã—720 (720p)"),
+    (1920, 1080, "1920Ã—1080 (1080p)", "1920Ã—1080 (1080p)"),
+    (2560, 1440, "2560Ã—1440 (1440p)", "2560Ã—1440 (1440p)"),
+    (3840, 2160, "3840Ã—2160 (4K)", "3840Ã—2160 (4K)"),
+    (720, 1280, "720Ã—1280 (vertical 720p)", "720Ã—1280 (vertical 720p)"),
+    (1080, 1920, "1080Ã—1920 (vertical 1080p)", "1080Ã—1920 (vertical 1080p)"),
+    (1080, 1080, "1080Ã—1080 (cuadrado)", "1080Ã—1080 (square)"),
 ]);
 
 pub const FRAME_RATES: [u32; 5] = [24, 25, 30, 50, 60];
@@ -447,14 +448,14 @@ impl Default for VerticalSettings {
 }
 
 pub const VERTICAL_RESOLUTIONS: [(u32, u32, &str); 3] = [
-    (720, 1280, "720×1280 (720p)"),
-    (1080, 1920, "1080×1920 (1080p)"),
-    (1080, 1350, "1080×1350 (4:5)"),
+    (720, 1280, "720Ã—1280 (720p)"),
+    (1080, 1920, "1080Ã—1920 (1080p)"),
+    (1080, 1350, "1080Ã—1350 (4:5)"),
 ];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TransitionKind {
-    /// Cambio instantáneo.
+    /// Cambio instantÃ¡neo.
     Cut,
     /// Fundido cruzado entre las dos escenas.
     #[default]
@@ -491,7 +492,7 @@ impl Default for TransitionSettings {
 pub const TRANSITION_DURATIONS: [u32; 6] = [150, 300, 500, 750, 1000, 1500];
 
 impl TransitionSettings {
-    /// Duración efectiva (cero para el corte).
+    /// DuraciÃ³n efectiva (cero para el corte).
     pub fn duration(&self) -> std::time::Duration {
         match self.kind {
             TransitionKind::Cut => std::time::Duration::ZERO,
@@ -512,12 +513,12 @@ pub struct OutputSettings {
     pub record_dir: String,
     pub record_quality: RecordQuality,
     pub record_codec: RecordCodec,
-    /// Reintentar la conexión automáticamente si un destino se cae.
+    /// Reintentar la conexiÃ³n automÃ¡ticamente si un destino se cae.
     pub auto_reconnect: bool,
-    /// Reintentos de la conexión de Twitch Enhanced antes de pedir a Twitch
-    /// otra configuración. Los demás destinos reintentan mientras dure el directo.
+    /// Reintentos de la conexiÃ³n de Twitch Enhanced antes de pedir a Twitch
+    /// otra configuraciÃ³n. Los demÃ¡s destinos reintentan mientras dure el directo.
     pub max_reconnect_attempts: u32,
-    /// Baja el bitrate de vídeo mientras algún destino está saturado y lo
+    /// Baja el bitrate de vÃ­deo mientras algÃºn destino estÃ¡ saturado y lo
     /// recupera poco a poco cuando la red se normaliza.
     pub dynamic_bitrate: bool,
 }
@@ -540,7 +541,7 @@ impl Default for OutputSettings {
             record_quality: RecordQuality::High,
             record_codec: RecordCodec::Hevc,
             auto_reconnect: true,
-            // ≈10 minutos de reintentos (ver `output::retry_delay`).
+            // â‰ˆ10 minutos de reintentos (ver `output::retry_delay`).
             max_reconnect_attempts: 60,
             dynamic_bitrate: true,
         }
@@ -553,11 +554,11 @@ pub const AUDIO_BITRATES: [u32; 5] = [96, 128, 160, 192, 256];
 #[serde(default)]
 pub struct AudioSettings {
     pub mic_enabled: bool,
-    /// uniqueID del dispositivo; None = micrófono por defecto del sistema.
+    /// uniqueID del dispositivo; None = micrÃ³fono por defecto del sistema.
     pub mic_device: Option<String>,
     pub mic_volume: f32,
     pub mic_muted: bool,
-    /// Filtro de graves y compresor en el micrófono (evitan los golpes de aire
+    /// Filtro de graves y compresor en el micrÃ³fono (evitan los golpes de aire
     /// y que la voz sature al acercarse o subir el tono).
     pub voice_processing: bool,
     pub system_enabled: bool,
@@ -573,7 +574,7 @@ impl Default for AudioSettings {
             mic_volume: 1.0,
             mic_muted: false,
             voice_processing: true,
-            // Desactivado de serie: requiere el permiso de grabación de pantalla y
+            // Desactivado de serie: requiere el permiso de grabaciÃ³n de pantalla y
             // es mejor pedirlo cuando el usuario lo activa, no al primer arranque.
             system_enabled: false,
             system_volume: 1.0,
@@ -582,7 +583,7 @@ impl Default for AudioSettings {
     }
 }
 
-/// Milisegundos desde la época UNIX (reloj de pared: sobrevive a reinicios de la app).
+/// Milisegundos desde la Ã©poca UNIX (reloj de pared: sobrevive a reinicios de la app).
 pub fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -590,8 +591,8 @@ pub fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// Tipografía de la cuenta atrás. Todas usan cifras de ancho fijo para que el
-/// número no «baile» al cambiar cada segundo.
+/// TipografÃ­a de la cuenta atrÃ¡s. Todas usan cifras de ancho fijo para que el
+/// nÃºmero no Â«baileÂ» al cambiar cada segundo.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CountdownFont {
     #[default]
@@ -655,7 +656,7 @@ impl CountdownFormat {
     ];
     pub fn label(self) -> &'static str {
         match self {
-            CountdownFormat::Auto => tr("Automático", "Automatic"),
+            CountdownFormat::Auto => tr("AutomÃ¡tico", "Automatic"),
             CountdownFormat::HoursMinutesSeconds => "HH:MM:SS",
             CountdownFormat::MinutesSeconds => "MM:SS",
             CountdownFormat::Seconds => tr("Segundos", "Seconds"),
@@ -677,17 +678,17 @@ impl CountdownFormat {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CountdownStyle {
-    /// Tamaño de letra en píxeles de lienzo.
+    /// TamaÃ±o de letra en pÃ­xeles de lienzo.
     pub size: f32,
     pub rgb: u32,
     pub font: CountdownFont,
     pub weight: CountdownWeight,
     pub format: CountdownFormat,
-    /// Texto delante del tiempo, p. ej. «Empezamos en ».
+    /// Texto delante del tiempo, p. ej. Â«Empezamos en Â».
     pub prefix: String,
-    /// Texto al llegar a cero; vacío = se queda el tiempo a cero.
+    /// Texto al llegar a cero; vacÃ­o = se queda el tiempo a cero.
     pub end_text: String,
-    /// Caja redondeada detrás del texto.
+    /// Caja redondeada detrÃ¡s del texto.
     pub background: bool,
     pub bg_rgb: u32,
     pub bg_opacity: f32,
@@ -716,7 +717,7 @@ impl Default for CountdownStyle {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CountdownState {
-    /// Parada: muestra la duración completa.
+    /// Parada: muestra la duraciÃ³n completa.
     #[default]
     Stopped,
     /// En marcha: llega a cero en este instante (ms UNIX).
@@ -724,7 +725,7 @@ pub enum CountdownState {
     Paused { remaining_ms: u64 },
 }
 
-/// Mayor duración admitida: 99:59:59.
+/// Mayor duraciÃ³n admitida: 99:59:59.
 pub const COUNTDOWN_MAX_SECS: u64 = 99 * 3600 + 59 * 60 + 59;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -735,7 +736,7 @@ pub struct Countdown {
     pub style: CountdownStyle,
     /// Se pone en marcha al pasar a verse (mostrarla o cambiar a su escena).
     pub auto_start: bool,
-    /// Vuelve a la duración completa al pasar a verse.
+    /// Vuelve a la duraciÃ³n completa al pasar a verse.
     pub auto_reset: bool,
 }
 
@@ -760,7 +761,7 @@ impl Countdown {
         }
     }
 
-    /// Segundos a mostrar: se redondea hacia arriba, así el cero sólo aparece al terminar.
+    /// Segundos a mostrar: se redondea hacia arriba, asÃ­ el cero sÃ³lo aparece al terminar.
     pub fn remaining_secs(&self, now: u64) -> u64 {
         self.remaining_ms(now).div_ceil(1000)
     }
@@ -773,7 +774,7 @@ impl Countdown {
         !matches!(self.state, CountdownState::Stopped) && self.remaining_ms(now) == 0
     }
 
-    /// Arranca o reanuda. Si ya había terminado, vuelve a empezar desde la duración completa.
+    /// Arranca o reanuda. Si ya habÃ­a terminado, vuelve a empezar desde la duraciÃ³n completa.
     pub fn start(&mut self, now: u64) {
         let remaining = match self.state {
             CountdownState::Running { .. } if self.is_running(now) => return,
@@ -797,7 +798,7 @@ impl Countdown {
         self.state = CountdownState::Stopped;
     }
 
-    /// Lo que hace al pasar a verse, según `auto_reset` y `auto_start`.
+    /// Lo que hace al pasar a verse, segÃºn `auto_reset` y `auto_start`.
     pub fn on_shown(&mut self, now: u64) {
         if self.auto_reset {
             self.reset();
@@ -807,7 +808,7 @@ impl Countdown {
         }
     }
 
-    /// Sólo el tiempo, sin prefijo ni texto final.
+    /// SÃ³lo el tiempo, sin prefijo ni texto final.
     pub fn clock_text(&self, now: u64) -> String {
         self.style.format.format(self.remaining_secs(now))
     }
@@ -828,7 +829,7 @@ impl Countdown {
         self.with_prefix(self.clock_text(now))
     }
 
-    /// Textos que determinan el tamaño de la caja: la duración completa y el texto final.
+    /// Textos que determinan el tamaÃ±o de la caja: la duraciÃ³n completa y el texto final.
     pub fn layout_texts(&self) -> Vec<String> {
         let mut texts = vec![self.with_prefix(self.style.format.format(self.duration_secs))];
         if !self.style.end_text.trim().is_empty() {
@@ -851,7 +852,7 @@ pub enum SourceKind {
     Window { window_id: u32, title: String },
     Camera { device_id: String },
     Image { path: String },
-    /// Archivo de vídeo; su audio entra en la mezcla salvo que esté silenciado.
+    /// Archivo de vÃ­deo; su audio entra en la mezcla salvo que estÃ© silenciado.
     Video {
         path: String,
         #[serde(default = "yes")]
@@ -862,13 +863,13 @@ pub enum SourceKind {
     Color { rgb: u32 },
     Text { text: String, size: f32, rgb: u32 },
     Countdown(Countdown),
-    /// «Chat individual»: el mensaje elegido en el panel de chat para mostrarlo en el directo.
+    /// Â«Chat individualÂ»: el mensaje elegido en el panel de chat para mostrarlo en el directo.
     Chat(ChatOverlayStyle),
-    /// «Chat»: los últimos mensajes de las plataformas elegidas.
+    /// Â«ChatÂ»: los Ãºltimos mensajes de las plataformas elegidas.
     ChatFeed(ChatFeed),
-    /// Página web (overlays, alertas). Sólo se carga mientras se ve.
+    /// PÃ¡gina web (overlays, alertas). SÃ³lo se carga mientras se ve.
     Browser(BrowserSource),
-    /// Suscripciones y regalos de Twitch: sólo salen en la emisión de Twitch.
+    /// Suscripciones y regalos de Twitch: sÃ³lo salen en la emisiÃ³n de Twitch.
     TwitchAlerts(TwitchAlertStyle),
 }
 
@@ -877,14 +878,14 @@ pub enum SourceKind {
 pub struct BrowserSource {
     /// URL http(s) o ruta de un archivo HTML local.
     pub url: String,
-    /// Tamaño de la página en píxeles CSS.
+    /// TamaÃ±o de la pÃ¡gina en pÃ­xeles CSS.
     pub width: u32,
     pub height: u32,
-    /// Fotogramas por segundo a los que se captura la página.
+    /// Fotogramas por segundo a los que se captura la pÃ¡gina.
     pub fps: u32,
-    /// Espacia las instantáneas de páginas estáticas (opcional por la latencia).
+    /// Espacia las instantÃ¡neas de pÃ¡ginas estÃ¡ticas (opcional por la latencia).
     pub adaptive_fps: bool,
-    /// CSS que se inyecta en la página (fondo transparente por defecto).
+    /// CSS que se inyecta en la pÃ¡gina (fondo transparente por defecto).
     pub css: String,
 }
 
@@ -898,7 +899,7 @@ impl Default for BrowserSource {
 }
 
 impl BrowserSource {
-    /// URL lista para cargar: añade `https://` si falta y acepta rutas locales.
+    /// URL lista para cargar: aÃ±ade `https://` si falta y acepta rutas locales.
     pub fn resolved_url(&self) -> Option<String> {
         let url = self.url.trim();
         if url.is_empty() {
@@ -919,7 +920,7 @@ impl BrowserSource {
     }
 }
 
-/// Forma de la máscara de una fuente.
+/// Forma de la mÃ¡scara de una fuente.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Mask {
     #[default]
@@ -935,24 +936,24 @@ impl Mask {
         match self {
             Mask::None => tr("Rectangular", "Rectangle"),
             Mask::Rounded => tr("Esquinas redondeadas", "Rounded corners"),
-            Mask::Circle => tr("Círculo", "Circle"),
+            Mask::Circle => tr("CÃ­rculo", "Circle"),
         }
     }
 }
 
-/// Efectos de las fuentes con imagen: quitar el fondo (cámara), máscara,
+/// Efectos de las fuentes con imagen: quitar el fondo (cÃ¡mara), mÃ¡scara,
 /// borde y sombra. Se aplican en la GPU al componer.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Effects {
     /// Recorta a la persona con Vision (sin croma).
     pub remove_background: bool,
-    /// Recorte más ligero: la mitad de CPU a cambio de bordes algo peores.
+    /// Recorte mÃ¡s ligero: la mitad de CPU a cambio de bordes algo peores.
     pub fast_cutout: bool,
     pub mask: Mask,
-    /// Radio de las esquinas redondeadas, en píxeles de lienzo.
+    /// Radio de las esquinas redondeadas, en pÃ­xeles de lienzo.
     pub radius: f32,
-    /// Grosor del borde en píxeles de lienzo (0 = sin borde).
+    /// Grosor del borde en pÃ­xeles de lienzo (0 = sin borde).
     pub border_width: f32,
     pub border_rgb: u32,
     pub shadow: bool,
@@ -979,7 +980,7 @@ impl Effects {
 
 }
 
-/// Posición, tamaño, recorte y visibilidad de una fuente en un lienzo.
+/// PosiciÃ³n, tamaÃ±o, recorte y visibilidad de una fuente en un lienzo.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Layout {
     pub x: f32,
@@ -1011,14 +1012,14 @@ impl Layout {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ChatOverlayStyle {
-    /// Tamaño de letra del mensaje en píxeles de lienzo (el nombre va algo menor).
+    /// TamaÃ±o de letra del mensaje en pÃ­xeles de lienzo (el nombre va algo menor).
     pub size: f32,
 }
 
 impl ChatOverlayStyle {
     const SIZE: f32 = 40.0;
-    /// Tamaño por defecto anterior. No se puede cambiar desde la interfaz, así
-    /// que una fuente guardada con él se pasa al actual.
+    /// TamaÃ±o por defecto anterior. No se puede cambiar desde la interfaz, asÃ­
+    /// que una fuente guardada con Ã©l se pasa al actual.
     const OLD_SIZE: f32 = 34.0;
 }
 
@@ -1028,7 +1029,7 @@ impl Default for ChatOverlayStyle {
     }
 }
 
-/// Qué chats muestra una fuente «Chat».
+/// QuÃ© chats muestra una fuente Â«ChatÂ».
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ChatPlatforms {
     #[default]
@@ -1063,7 +1064,7 @@ pub enum ChatBackground {
     /// Una caja por mensaje.
     #[default]
     Bubbles,
-    /// Una sola caja del tamaño de la fuente.
+    /// Una sola caja del tamaÃ±o de la fuente.
     Panel,
 }
 
@@ -1079,16 +1080,16 @@ impl ChatBackground {
     }
 }
 
-/// Fuente «Chat». Las medidas van en píxeles de lienzo.
+/// Fuente Â«ChatÂ». Las medidas van en pÃ­xeles de lienzo.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ChatFeed {
     pub platforms: ChatPlatforms,
-    /// Tamaño de letra.
+    /// TamaÃ±o de letra.
     pub size: f32,
     pub font: CountdownFont,
     pub rgb: u32,
-    /// Color de los nombres; sin él, el de cada autor.
+    /// Color de los nombres; sin Ã©l, el de cada autor.
     pub name_rgb: Option<u32>,
     /// Logo de la plataforma delante de cada mensaje.
     pub logos: bool,
@@ -1098,7 +1099,7 @@ pub struct ChatFeed {
     pub bg_rgb: u32,
     pub bg_opacity: f32,
     pub bg_radius: f32,
-    /// Separación entre mensajes.
+    /// SeparaciÃ³n entre mensajes.
     pub gap: f32,
 }
 
@@ -1140,25 +1141,25 @@ impl ChatFeed {
         }),
     ];
 
-    /// La fuente con un estilo de `PRESETS`. Conserva las plataformas, el tamaño
+    /// La fuente con un estilo de `PRESETS`. Conserva las plataformas, el tamaÃ±o
     /// de letra y los logos.
     pub fn with_preset(&self, preset: ChatPreset) -> ChatFeed {
         preset(ChatFeed { platforms: self.platforms, size: self.size, logos: self.logos, ..ChatFeed::default() })
     }
 }
 
-/// Mensaje para las fuentes «Chat». Es estado de la sesión: no se guarda.
+/// Mensaje para las fuentes Â«ChatÂ». Es estado de la sesiÃ³n: no se guarda.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChatMessage {
     pub platform: Platform,
     pub content: std::sync::Arc<ChatHighlight>,
 }
 
-/// Mensaje del chat que se está mostrando en el directo. Es estado de la
-/// sesión: no se guarda ni entra en deshacer.
+/// Mensaje del chat que se estÃ¡ mostrando en el directo. Es estado de la
+/// sesiÃ³n: no se guarda ni entra en deshacer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChatHighlight {
-    /// Identifica el mensaje: si sólo cambia lo demás (llega el avatar), no
+    /// Identifica el mensaje: si sÃ³lo cambia lo demÃ¡s (llega el avatar), no
     /// vuelve a animarse.
     pub key: u64,
     pub name: String,
@@ -1168,27 +1169,27 @@ pub struct ChatHighlight {
     pub text: String,
     /// Foto del autor (los bytes del archivo).
     pub avatar: Option<std::sync::Arc<[u8]>>,
-    /// Emojis con imagen: qué parte de `text` sustituyen (en bytes) y su archivo.
+    /// Emojis con imagen: quÃ© parte de `text` sustituyen (en bytes) y su archivo.
     pub emotes: Vec<(std::ops::Range<usize>, std::sync::Arc<Vec<u8>>)>,
 }
 
-/// De qué avisa una alerta de Twitch.
+/// De quÃ© avisa una alerta de Twitch.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum TwitchAlertEvent {
     #[default]
     Subscription,
-    /// Renueva su suscripción.
+    /// Renueva su suscripciÃ³n.
     Resubscription,
     /// Regala una o varias suscripciones.
     Gift,
 }
 
-/// Fuente «Alertas de Twitch»: las suscripciones y los regalos, sólo en la
-/// emisión de Twitch. Las medidas van en píxeles de lienzo.
+/// Fuente Â«Alertas de TwitchÂ»: las suscripciones y los regalos, sÃ³lo en la
+/// emisiÃ³n de Twitch. Las medidas van en pÃ­xeles de lienzo.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TwitchAlertStyle {
-    /// Tamaño de letra del nombre (el resto va en proporción).
+    /// TamaÃ±o de letra del nombre (el resto va en proporciÃ³n).
     pub size: f32,
     pub font: CountdownFont,
     pub rgb: u32,
@@ -1232,35 +1233,35 @@ impl TwitchAlertStyle {
     }
 }
 
-/// Alerta de Twitch que se está mostrando. Es estado de la sesión: no se guarda.
+/// Alerta de Twitch que se estÃ¡ mostrando. Es estado de la sesiÃ³n: no se guarda.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TwitchAlert {
-    /// Identifica la alerta: si sólo cambia lo demás (llega el avatar), no
+    /// Identifica la alerta: si sÃ³lo cambia lo demÃ¡s (llega el avatar), no
     /// vuelve a animarse.
     pub key: u64,
     pub event: TwitchAlertEvent,
     pub name: String,
-    /// El del autor en el chat: su círculo, si no hay foto.
+    /// El del autor en el chat: su cÃ­rculo, si no hay foto.
     pub color: u32,
-    /// «Suscripción de nivel 1 · 5 meses», «Regala 5 suscripciones»…
+    /// Â«SuscripciÃ³n de nivel 1 Â· 5 mesesÂ», Â«Regala 5 suscripcionesÂ»â€¦
     pub title: String,
-    /// Lo que ha escrito (puede estar vacío).
+    /// Lo que ha escrito (puede estar vacÃ­o).
     pub text: String,
     pub avatar: Option<std::sync::Arc<[u8]>>,
-    /// Emojis con imagen: qué parte de `text` sustituyen (en bytes) y su archivo.
+    /// Emojis con imagen: quÃ© parte de `text` sustituyen (en bytes) y su archivo.
     pub emotes: Vec<(std::ops::Range<usize>, std::sync::Arc<Vec<u8>>)>,
     /// Prueba desde el editor de la fuente: se ve en el preview, pero no se emite.
     pub test: bool,
 }
 
 impl SourceKind {
-    /// Sólo sale en la emisión de Twitch (y en el preview, marcada).
+    /// SÃ³lo sale en la emisiÃ³n de Twitch (y en el preview, marcada).
     pub fn twitch_only(&self) -> bool {
         matches!(self, SourceKind::TwitchAlerts(_))
     }
 
-    /// Las fuentes con contenido propio admiten recorte. El color sólido no tiene
-    /// imagen y la cuenta atrás cambia de tamaño según el texto que muestra.
+    /// Las fuentes con contenido propio admiten recorte. El color sÃ³lido no tiene
+    /// imagen y la cuenta atrÃ¡s cambia de tamaÃ±o segÃºn el texto que muestra.
     pub fn supports_crop(&self) -> bool {
         !matches!(
             self,
@@ -1272,7 +1273,7 @@ impl SourceKind {
         )
     }
 
-    /// Fuentes con imagen propia: admiten máscara, borde y sombra.
+    /// Fuentes con imagen propia: admiten mÃ¡scara, borde y sombra.
     pub fn supports_effects(&self) -> bool {
         matches!(
             self,
@@ -1285,7 +1286,7 @@ impl SourceKind {
         )
     }
 
-    /// Quitar el fondo sólo tiene sentido con una persona delante de la cámara.
+    /// Quitar el fondo sÃ³lo tiene sentido con una persona delante de la cÃ¡mara.
     pub fn supports_background_removal(&self) -> bool {
         matches!(self, SourceKind::Camera { .. } | SourceKind::Video { .. })
     }
@@ -1294,12 +1295,12 @@ impl SourceKind {
         match self {
             SourceKind::Display { .. } => tr("Pantalla", "Screen"),
             SourceKind::Window { .. } => tr("Ventana", "Window"),
-            SourceKind::Camera { .. } => tr("Cámara", "Camera"),
+            SourceKind::Camera { .. } => tr("CÃ¡mara", "Camera"),
             SourceKind::Image { .. } => tr("Imagen", "Image"),
-            SourceKind::Video { .. } => tr("Vídeo", "Video"),
+            SourceKind::Video { .. } => tr("VÃ­deo", "Video"),
             SourceKind::Color { .. } => "Color",
             SourceKind::Text { .. } => tr("Texto", "Text"),
-            SourceKind::Countdown(_) => tr("Cuenta atrás", "Countdown"),
+            SourceKind::Countdown(_) => tr("Cuenta atrÃ¡s", "Countdown"),
             SourceKind::Chat(_) => tr("Chat individual", "Chat message"),
             SourceKind::ChatFeed(_) => "Chat",
             SourceKind::Browser(_) => tr("Navegador", "Browser"),
@@ -1315,7 +1316,7 @@ pub struct Source {
     pub kind: SourceKind,
     pub visible: bool,
     pub locked: bool,
-    /// Rectángulo en coordenadas del lienzo principal (origen arriba-izquierda).
+    /// RectÃ¡ngulo en coordenadas del lienzo principal (origen arriba-izquierda).
     pub x: f32,
     pub y: f32,
     pub w: f32,
@@ -1324,7 +1325,7 @@ pub struct Source {
     pub opacity: f32,
     #[serde(default)]
     pub crop: Crop,
-    /// Disposición en el lienzo vertical (`None` hasta que se activa).
+    /// DisposiciÃ³n en el lienzo vertical (`None` hasta que se activa).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vertical: Option<Layout>,
     #[serde(default, skip_serializing_if = "Effects::is_default")]
@@ -1335,7 +1336,7 @@ fn one() -> f32 {
     1.0
 }
 
-/// Caja por defecto del mensaje del chat en un lienzo de `cw`×`ch`. En
+/// Caja por defecto del mensaje del chat en un lienzo de `cw`Ã—`ch`. En
 /// horizontal, la mitad del ancho abajo a la izquierda (el mensaje crece hacia
 /// arriba desde el borde inferior); en vertical, centrada (y el compositor
 /// centra en ella la tarjeta).
@@ -1349,8 +1350,8 @@ fn chat_rect(cw: f32, ch: f32) -> Rect {
     }
 }
 
-/// Caja por defecto de la fuente «Chat»: en horizontal, una columna arriba a la
-/// derecha (encima de donde se pone la cámara); en vertical, sobre la zona que
+/// Caja por defecto de la fuente Â«ChatÂ»: en horizontal, una columna arriba a la
+/// derecha (encima de donde se pone la cÃ¡mara); en vertical, sobre la zona que
 /// tapan los botones de cada plataforma.
 fn chat_feed_rect(cw: f32, ch: f32) -> Rect {
     if ch > cw {
@@ -1361,7 +1362,7 @@ fn chat_feed_rect(cw: f32, ch: f32) -> Rect {
     }
 }
 
-/// Caja por defecto de la fuente «Alertas de Twitch»: arriba, centrada.
+/// Caja por defecto de la fuente Â«Alertas de TwitchÂ»: arriba, centrada.
 fn twitch_alerts_rect(cw: f32, ch: f32) -> Rect {
     let (w, h) = if ch > cw { ((cw * 0.9).round(), (ch * 0.2).round()) } else { ((cw * 0.42).round(), (ch * 0.3).round()) };
     (((cw - w) / 2.0).round(), (ch * 0.06).round(), w, h)
@@ -1378,13 +1379,13 @@ fn yes() -> bool {
     true
 }
 
-/// Rectángulo (x, y, ancho, alto) en coordenadas de lienzo.
+/// RectÃ¡ngulo (x, y, ancho, alto) en coordenadas de lienzo.
 pub type Rect = (f32, f32, f32, f32);
 
-/// Píxeles que siempre quedan visibles por eje, por mucho que se recorte.
+/// PÃ­xeles que siempre quedan visibles por eje, por mucho que se recorte.
 pub const MIN_VISIBLE: f32 = 8.0;
 
-/// Recorte en píxeles de la imagen original de la fuente (antes de escalarla).
+/// Recorte en pÃ­xeles de la imagen original de la fuente (antes de escalarla).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Crop {
@@ -1394,7 +1395,7 @@ pub struct Crop {
     pub bottom: f32,
 }
 
-/// "Contain": rectángulo y escala (lienzo / original) con que `content` cabe
+/// "Contain": rectÃ¡ngulo y escala (lienzo / original) con que `content` cabe
 /// centrado dentro de `rect` sin deformarse.
 pub fn contain(rect: Rect, content: (f32, f32)) -> (Rect, f32) {
     let (x, y, w, h) = rect;
@@ -1406,7 +1407,7 @@ pub fn contain(rect: Rect, content: (f32, f32)) -> (Rect, f32) {
 /// Color 0xRRGGBB de "#RRGGBB", "RRGGBB" o "#RGB" (el `#` es opcional).
 pub fn parse_hex_color(text: &str) -> Option<u32> {
     let hex = text.trim().trim_start_matches('#');
-    // `from_str_radix` admite un signo delante: sólo dígitos hexadecimales.
+    // `from_str_radix` admite un signo delante: sÃ³lo dÃ­gitos hexadecimales.
     if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
@@ -1426,8 +1427,8 @@ impl Crop {
         *self == Crop::default()
     }
 
-    /// Recorte válido para una imagen de tamaño `native`: valores enteros, no
-    /// negativos y dejando al menos `MIN_VISIBLE` píxeles por eje.
+    /// Recorte vÃ¡lido para una imagen de tamaÃ±o `native`: valores enteros, no
+    /// negativos y dejando al menos `MIN_VISIBLE` pÃ­xeles por eje.
     pub fn clamped(self, native: (f32, f32)) -> Self {
         let axis = |a: f32, b: f32, size: f32| {
             let room = (size - MIN_VISIBLE.min(size)).max(0.0);
@@ -1439,13 +1440,13 @@ impl Crop {
         Self { left, top, right, bottom }
     }
 
-    /// Tamaño de la parte visible de una imagen de tamaño `native`.
+    /// TamaÃ±o de la parte visible de una imagen de tamaÃ±o `native`.
     pub fn visible(&self, native: (f32, f32)) -> (f32, f32) {
         let c = self.clamped(native);
         (native.0 - c.left - c.right, native.1 - c.top - c.bottom)
     }
 
-    /// Región visible normalizada (u0, v0, u1, v1) para muestrear la textura.
+    /// RegiÃ³n visible normalizada (u0, v0, u1, v1) para muestrear la textura.
     pub fn uv(&self, native: (f32, f32)) -> [f32; 4] {
         let c = self.clamped(native);
         let (w, h) = (native.0.max(1.0), native.1.max(1.0));
@@ -1453,7 +1454,7 @@ impl Crop {
     }
 
     /// Caja que corresponde a pasar de este recorte a `to` sin cambiar la escala
-    /// ni la posición en el lienzo de lo que ya se veía.
+    /// ni la posiciÃ³n en el lienzo de lo que ya se veÃ­a.
     pub fn recrop_rect(&self, to: Crop, rect: Rect, native: (f32, f32)) -> Rect {
         let from = self.clamped(native);
         let to = to.clamped(native);
@@ -1469,7 +1470,7 @@ impl Crop {
 }
 
 impl Source {
-    /// Disposición en `canvas`. Sin disposición vertical propia se usa la principal.
+    /// DisposiciÃ³n en `canvas`. Sin disposiciÃ³n vertical propia se usa la principal.
     pub fn layout(&self, canvas: Canvas) -> Layout {
         let main = Layout { x: self.x, y: self.y, w: self.w, h: self.h, crop: self.crop, visible: self.visible };
         match canvas {
@@ -1500,7 +1501,7 @@ impl Source {
         true
     }
 
-    /// Copia de la fuente tal como está en `canvas`: los campos de posición,
+    /// Copia de la fuente tal como estÃ¡ en `canvas`: los campos de posiciÃ³n,
     /// recorte y visibilidad pasan a ser los de ese lienzo.
     pub fn view(&self, canvas: Canvas) -> Source {
         let mut view = self.clone();
@@ -1532,9 +1533,9 @@ impl Source {
         (self.x, self.y, self.w, self.h) = rect;
     }
 
-    /// Aplica un recorte manteniendo en su sitio y a su escala lo que ya se veía.
-    /// Pone al día la pantalla de una captura con las conectadas (`(id, uuid)`):
-    /// con UUID, el id que tiene ahora; sin él, el UUID de la que tiene su id.
+    /// Aplica un recorte manteniendo en su sitio y a su escala lo que ya se veÃ­a.
+    /// Pone al dÃ­a la pantalla de una captura con las conectadas (`(id, uuid)`):
+    /// con UUID, el id que tiene ahora; sin Ã©l, el UUID de la que tiene su id.
     /// Devuelve si ha cambiado algo.
     pub fn sync_display(&mut self, displays: &[(u32, String)]) -> bool {
         let SourceKind::Display { display_id, uuid, .. } = &mut self.kind else { return false };
@@ -1556,7 +1557,7 @@ impl Source {
         }
     }
 
-    /// Sin tamaño original conocido sólo se guarda el recorte.
+    /// Sin tamaÃ±o original conocido sÃ³lo se guarda el recorte.
     pub fn set_crop(&mut self, crop: Crop, native: Option<(f32, f32)>) {
         match native {
             Some(native) => {
@@ -1587,7 +1588,7 @@ impl Source {
                 (48.0, 48.0, (text.chars().count() as f32 * size * 0.6).max(64.0), size * 1.3)
             }
             SourceKind::Countdown(countdown) => {
-                // Estimación; la UI la sustituye por la medida real del texto.
+                // EstimaciÃ³n; la UI la sustituye por la medida real del texto.
                 let style = &countdown.style;
                 let pad = if style.background { style.bg_padding.max(0.0) * 2.0 } else { 0.0 };
                 let chars = countdown.layout_texts().iter().map(|t| t.chars().count()).max().unwrap_or(5);
@@ -1630,8 +1631,8 @@ impl Scene {
         Self { id: new_id(), name: name.into(), sources: Vec::new() }
     }
 
-    /// Pone la fuente `id` en el sitio de `onto`: delante de ella si venía de
-    /// detrás y detrás si venía de delante. Devuelve si se ha movido.
+    /// Pone la fuente `id` en el sitio de `onto`: delante de ella si venÃ­a de
+    /// detrÃ¡s y detrÃ¡s si venÃ­a de delante. Devuelve si se ha movido.
     pub fn move_source(&mut self, id: u64, onto: u64) -> bool {
         let find = |id| self.sources.iter().position(|s| s.id == id);
         let (Some(from), Some(to)) = (find(id), find(onto)) else { return false };
@@ -1660,7 +1661,7 @@ impl Scene {
 #[serde(default)]
 pub struct Config {
     pub video: VideoSettings,
-    /// Lienzo vertical simultáneo (TikTok, Instagram, Shorts).
+    /// Lienzo vertical simultÃ¡neo (TikTok, Instagram, Shorts).
     pub vertical: VerticalSettings,
     pub transition: TransitionSettings,
     pub output: OutputSettings,
@@ -1669,34 +1670,34 @@ pub struct Config {
     pub scenes: Vec<Scene>,
     pub active_scene: u64,
     pub ui: UiSettings,
-    /// Cuenta de Twitch conectada con «Conectar con Twitch».
+    /// Cuenta de Twitch conectada con Â«Conectar con TwitchÂ».
     pub twitch: Option<TwitchAccount>,
-    /// Canal de YouTube conectado con «Conectar con YouTube».
+    /// Canal de YouTube conectado con Â«Conectar con YouTubeÂ».
     pub youtube: Option<YouTubeAccount>,
-    /// Cliente OAuth de Google con el que se inicia sesión en YouTube.
+    /// Cliente OAuth de Google con el que se inicia sesiÃ³n en YouTube.
     pub youtube_client: YouTubeClient,
-    /// Botones extra del ratón asignados en Ajustes → Ratón. Funcionan aunque
-    /// la app esté en segundo plano (con el permiso de Accesibilidad).
+    /// Botones extra del ratÃ³n asignados en Ajustes â†’ RatÃ³n. Funcionan aunque
+    /// la app estÃ© en segundo plano (con el permiso de Accesibilidad).
     pub mouse_buttons: Vec<MouseBinding>,
     /// Los avisos de macOS no salen en las capturas de pantalla ni en el audio
-    /// del sistema (Ajustes → General). Activado por defecto.
+    /// del sistema (Ajustes â†’ General). Activado por defecto.
     pub hide_notifications: bool,
-    /// Buscar versiones nuevas al abrir la app y cada pocas horas (Ajustes →
-    /// General). Activado por defecto; sólo se instalan al pedirlo.
+    /// Buscar versiones nuevas al abrir la app y cada pocas horas (Ajustes â†’
+    /// General). Activado por defecto; sÃ³lo se instalan al pedirlo.
     pub check_updates: bool,
-    /// Última versión de Midulive que abrió este perfil. Al abrirlo una más
-    /// nueva, enseña las novedades de las que hay en medio.
+    /// Ãšltima versiÃ³n de Midulive que abriÃ³ este perfil. Al abrirlo una mÃ¡s
+    /// nueva, enseÃ±a las novedades de las que hay en medio.
     #[serde(default = "version_before_whats_new")]
     pub last_version: String,
 }
 
-/// Un perfil guardado sin `last_version` viene de una versión que todavía no
+/// Un perfil guardado sin `last_version` viene de una versiÃ³n que todavÃ­a no
 /// lo anotaba: la 0.4.0 o una anterior.
 fn version_before_whats_new() -> String {
     "0.4.0".into()
 }
 
-/// Un botón extra del ratón y lo que hace.
+/// Un botÃ³n extra del ratÃ³n y lo que hace.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MouseBinding {
     /// `buttonNumber` de macOS: 2 es la rueda, 3 y 4 los laterales.
@@ -1715,12 +1716,12 @@ pub enum MouseAction {
     Scene(u64),
     ToggleMic,
     ToggleSystemAudio,
-    /// Inicia o pausa las cuentas atrás de la escena activa.
+    /// Inicia o pausa las cuentas atrÃ¡s de la escena activa.
     ToggleCountdowns,
     ClearChatHighlight,
 }
 
-/// Cliente OAuth «App de escritorio» de Google Cloud, pegado en Ajustes → Emisión.
+/// Cliente OAuth Â«App de escritorioÂ» de Google Cloud, pegado en Ajustes â†’ EmisiÃ³n.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct YouTubeClient {
@@ -1728,7 +1729,7 @@ pub struct YouTubeClient {
     pub secret: String,
 }
 
-/// Sesión de YouTube (OAuth de Google). Se guarda con permisos 600, como el resto.
+/// SesiÃ³n de YouTube (OAuth de Google). Se guarda con permisos 600, como el resto.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct YouTubeAccount {
     pub channel_id: String,
@@ -1738,7 +1739,7 @@ pub struct YouTubeAccount {
 }
 
 /// Copia en una cuenta los tokens OAuth renovados. `false` si ya eran esos:
-/// no hace falta volver a guardar la configuración.
+/// no hace falta volver a guardar la configuraciÃ³n.
 fn replace_tokens(access_token: &mut String, refresh_token: &mut String, access: String, refresh: String) -> bool {
     if *access_token == access && *refresh_token == refresh {
         return false;
@@ -1754,15 +1755,15 @@ impl YouTubeAccount {
         replace_tokens(&mut self.access_token, &mut self.refresh_token, access, refresh)
     }
 
-    /// Página de YouTube Studio donde se prepara el directo de este canal.
+    /// PÃ¡gina de YouTube Studio donde se prepara el directo de este canal.
     pub fn live_page(&self) -> Option<String> {
         let id = self.channel_id.trim();
         (!id.is_empty()).then(|| format!("https://studio.youtube.com/channel/{id}/livestreaming"))
     }
 }
 
-/// Sesión de Twitch (OAuth, flujo de código de dispositivo). Se guarda con el
-/// resto de la configuración, que ya tiene permisos 600.
+/// SesiÃ³n de Twitch (OAuth, flujo de cÃ³digo de dispositivo). Se guarda con el
+/// resto de la configuraciÃ³n, que ya tiene permisos 600.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TwitchAccount {
     pub user_id: String,
@@ -1784,15 +1785,15 @@ impl TwitchAccount {
 #[serde(default)]
 pub struct UiSettings {
     /// Anchos (px) de las columnas del panel inferior, de izquierda a derecha.
-    /// Vacío: los anchos por defecto.
+    /// VacÃ­o: los anchos por defecto.
     pub dock_columns: Vec<f32>,
     /// Altura (px) del panel inferior, sin la barra de estado. 0: la de por defecto.
     pub dock_height: f32,
-    /// Panel lateral de Twitch (chat e información del stream) visible.
+    /// Panel lateral de Twitch (chat e informaciÃ³n del stream) visible.
     pub twitch_panel: bool,
     /// Pasos del 10 % que se ha agrandado (o reducido) la letra del chat.
     pub chat_zoom: i32,
-    /// Insignias de Twitch (suscriptor, moderador…) junto a cada mensaje del chat.
+    /// Insignias de Twitch (suscriptor, moderadorâ€¦) junto a cada mensaje del chat.
     pub twitch_badges: bool,
     /// Lienzos ocultos en el preview cuando hay lienzo vertical (siempre se ve alguno).
     pub hidden_canvases: Vec<Canvas>,
@@ -1843,7 +1844,7 @@ thread_local! {
     static THREAD_TEST_DIR: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
 }
 
-/// Las pruebas guardan la configuración en `dir` (en una carpeta propia de su
+/// Las pruebas guardan la configuraciÃ³n en `dir` (en una carpeta propia de su
 /// hilo), nunca en el perfil real.
 #[cfg(test)]
 pub fn use_test_dir(dir: PathBuf) {
@@ -1876,8 +1877,8 @@ impl Config {
             Ok(bytes) => match serde_json::from_slice(&bytes) {
                 Ok(cfg) => cfg,
                 Err(e) => {
-                    // Se arranca con la configuración por defecto, pero el primer
-                    // guardado sobrescribiría escenas, destinos y claves: se aparta
+                    // Se arranca con la configuraciÃ³n por defecto, pero el primer
+                    // guardado sobrescribirÃ­a escenas, destinos y claves: se aparta
                     // antes una copia del archivo que no se pudo leer.
                     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
                     let backup = path.with_extension(format!("json.unreadable-{stamp}"));
@@ -1899,7 +1900,7 @@ impl Config {
         cfg
     }
 
-    /// Garantiza invariantes: al menos una escena, valores finitos y una escena activa válida.
+    /// Garantiza invariantes: al menos una escena, valores finitos y una escena activa vÃ¡lida.
     pub fn normalize(&mut self) {
         fn finite_clamp(v: f32, default: f32, min: f32, max: f32) -> f32 {
             if v.is_finite() { v.clamp(min, max) } else { default }
@@ -1953,7 +1954,7 @@ impl Config {
 
         // Cada plataforma tiene su destino principal, que no se puede borrar. Un
         // perfil guardado antes de que existiera una plataforma la recibe
-        // desactivada, detrás de las demás y antes de los personalizados.
+        // desactivada, detrÃ¡s de las demÃ¡s y antes de los personalizados.
         for platform in Platform::ALL {
             if platform == Platform::Custom || self.destinations.iter().any(|d| d.platform == platform) {
                 continue;
@@ -2029,18 +2030,18 @@ impl Config {
         self.update_chat_defaults();
     }
 
-    /// Guarda de forma atómica y con permisos 0600 (contiene claves de emisión).
+    /// Guarda de forma atÃ³mica y con permisos 0600 (contiene claves de emisiÃ³n).
     pub fn save(&self) -> std::io::Result<()> {
         self.save_seq(next_save_seq())
     }
 
-    /// Guarda sólo si ningún estado posterior (`seq` mayor) se ha guardado ya en la misma ruta.
+    /// Guarda sÃ³lo si ningÃºn estado posterior (`seq` mayor) se ha guardado ya en la misma ruta.
     pub fn save_seq(&self, seq: u64) -> std::io::Result<()> {
         use std::io::Write;
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
         // Un guardado de fondo y el de salir pueden coincidir: con el mismo
-        // temporal, uno truncaría el que el otro está a punto de renombrar, o un
-        // clon antiguo en segundo plano pisaría uno más reciente.
+        // temporal, uno truncarÃ­a el que el otro estÃ¡ a punto de renombrar, o un
+        // clon antiguo en segundo plano pisarÃ­a uno mÃ¡s reciente.
         static SAVING: std::sync::LazyLock<parking_lot::Mutex<std::collections::BTreeMap<PathBuf, u64>>> =
             std::sync::LazyLock::new(|| parking_lot::Mutex::new(std::collections::BTreeMap::new()));
         let data = serde_json::to_vec_pretty(self).map_err(std::io::Error::other)?;
@@ -2077,7 +2078,7 @@ impl Config {
         &mut self.scenes[idx]
     }
 
-    /// Tamaño de un lienzo.
+    /// TamaÃ±o de un lienzo.
     pub fn canvas_size(&self, canvas: Canvas) -> (u32, u32) {
         match canvas {
             Canvas::Main => (self.video.width, self.video.height),
@@ -2094,12 +2095,12 @@ impl Config {
         of_platform.find(|d| d.canvas == Canvas::Main).or(first)
     }
 
-    /// Añade, desactivada, una segunda señal de `platform` para el lienzo vertical.
+    /// AÃ±ade, desactivada, una segunda seÃ±al de `platform` para el lienzo vertical.
     pub fn add_vertical_destination(&mut self, platform: Platform) -> Destination {
         let mut dest = Destination::new(platform);
         dest.name = format!("{} vertical", platform.label());
         dest.canvas = Canvas::Vertical;
-        // Justo detrás de los de su plataforma, para que se vean juntos.
+        // Justo detrÃ¡s de los de su plataforma, para que se vean juntos.
         let at = self.destinations.iter().rposition(|d| d.platform == platform).map_or(self.destinations.len(), |ix| ix + 1);
         self.destinations.insert(at, dest.clone());
         dest
@@ -2109,7 +2110,7 @@ impl Config {
         if self.vertical.enabled { dest.canvas } else { Canvas::Main }
     }
 
-    /// Bitrate de vídeo de un lienzo.
+    /// Bitrate de vÃ­deo de un lienzo.
     pub fn canvas_bitrate(&self, canvas: Canvas) -> u32 {
         match canvas {
             Canvas::Main => self.output.video_bitrate_kbps,
@@ -2117,9 +2118,9 @@ impl Config {
         }
     }
 
-    /// Bitrate con el que se emite un lienzo: el suyo, sin pasar del máximo de
-    /// ninguno de sus destinos activos (todos reciben el mismo vídeo y Kick, por
-    /// ejemplo, puede cortar la emisión si lo supera).
+    /// Bitrate con el que se emite un lienzo: el suyo, sin pasar del mÃ¡ximo de
+    /// ninguno de sus destinos activos (todos reciben el mismo vÃ­deo y Kick, por
+    /// ejemplo, puede cortar la emisiÃ³n si lo supera).
     pub fn stream_bitrate(&self, canvas: Canvas) -> u32 {
         self.destinations
             .iter()
@@ -2128,11 +2129,11 @@ impl Config {
             .fold(self.canvas_bitrate(canvas), u32::min)
     }
 
-    /// Con el lienzo vertical activo, da a cada fuente sin disposición vertical
+    /// Con el lienzo vertical activo, da a cada fuente sin disposiciÃ³n vertical
     /// la del lienzo principal encajada en el vertical.
-    /// Las fuentes del chat que siguen con el tamaño de letra y las cajas por
+    /// Las fuentes del chat que siguen con el tamaÃ±o de letra y las cajas por
     /// defecto anteriores pasan a las actuales (ninguna de las dos cosas se
-    /// distingue de una elección del usuario salvo por coincidir exactamente).
+    /// distingue de una elecciÃ³n del usuario salvo por coincidir exactamente).
     fn update_chat_defaults(&mut self) {
         let sizes = Canvas::ALL.map(|canvas| {
             let (w, h) = self.canvas_size(canvas);
@@ -2140,7 +2141,7 @@ impl Config {
         });
         for source in self.scenes.iter_mut().flat_map(|scene| scene.sources.iter_mut()) {
             let SourceKind::Chat(style) = &mut source.kind else { continue };
-            // El nombre que se le ponía antes.
+            // El nombre que se le ponÃ­a antes.
             if source.name == "Mensaje del chat" {
                 source.name = tr("Chat individual", "Chat message").into();
             }
@@ -2174,12 +2175,12 @@ impl Config {
         }
     }
 
-    /// Alguna escena tiene fuentes que sólo salen en Twitch.
+    /// Alguna escena tiene fuentes que sÃ³lo salen en Twitch.
     pub fn has_twitch_only_sources(&self) -> bool {
         self.scenes.iter().flat_map(|s| &s.sources).any(|s| s.kind.twitch_only())
     }
 
-    /// Fuente nueva con su disposición por defecto en cada lienzo.
+    /// Fuente nueva con su disposiciÃ³n por defecto en cada lienzo.
     pub fn new_source(&self, name: impl Into<String>, kind: SourceKind) -> Source {
         let mut source = Source::new(name, kind.clone(), self.canvas_size(Canvas::Main));
         if self.vertical.enabled {
@@ -2195,7 +2196,7 @@ mod tests {
 
     #[test]
     fn youtube_live_page_is_the_connected_channel() {
-        assert_eq!(Platform::YouTube.live_page(), Some("https://studio.youtube.com/"), "sin sesión, ningún canal fijo");
+        assert_eq!(Platform::YouTube.live_page(), Some("https://studio.youtube.com/"), "sin sesiÃ³n, ningÃºn canal fijo");
         let mut account = YouTubeAccount {
             channel_id: "UCcanal".into(),
             title: "Canal".into(),
@@ -2252,7 +2253,7 @@ mod tests {
         let mut k = Destination::new(Platform::Kick);
         k.key = "x".into();
         k.bandwidth_test = true;
-        assert_eq!(k.for_stream().key, "x", "sólo existe en Twitch");
+        assert_eq!(k.for_stream().key, "x", "sÃ³lo existe en Twitch");
     }
     use super::*;
 
@@ -2292,7 +2293,7 @@ mod tests {
         assert_eq!(default.layout(Canvas::Main).w, 960.0, "la mitad del ancho");
         let v = default.layout(Canvas::Vertical);
         assert_eq!((v.x + v.w / 2.0, v.y + v.h / 2.0), (540.0, 960.0), "centrada en vertical");
-        // Movida a mano en horizontal: se respeta; en vertical seguía por defecto.
+        // Movida a mano en horizontal: se respeta; en vertical seguÃ­a por defecto.
         assert_eq!(custom.x, old_chat_rect(main.0, main.1).0 + 10.0);
         assert_eq!(rect(custom.layout(Canvas::Vertical)), chat_rect(vertical.0, vertical.1));
         assert!(cfg.scenes[0].sources.iter().all(|s| s.kind == SourceKind::Chat(ChatOverlayStyle::default())));
@@ -2304,7 +2305,7 @@ mod tests {
     fn video_source_defaults_to_looping_with_sound() {
         let kind: SourceKind = serde_json::from_str(r#"{"Video":{"path":"/clip.mp4"}}"#).unwrap();
         assert_eq!(kind, SourceKind::Video { path: "/clip.mp4".into(), looping: true, muted: false });
-        assert_eq!(kind.type_label(), "Vídeo");
+        assert_eq!(kind.type_label(), "VÃ­deo");
         assert!(kind.supports_crop());
     }
 
@@ -2314,11 +2315,11 @@ mod tests {
         use_test_dir(dir.path().to_path_buf());
         let path = Config::path();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        // P. ej. un campo que cambió de tipo entre versiones.
+        // P. ej. un campo que cambiÃ³ de tipo entre versiones.
         let broken = br#"{"destinations":[{"id":1,"platform":"Desconocida"}]}"#;
         std::fs::write(&path, broken).unwrap();
         let config = Config::load();
-        assert_eq!(config.scenes.len(), 1, "arranca con la configuración por defecto");
+        assert_eq!(config.scenes.len(), 1, "arranca con la configuraciÃ³n por defecto");
         config.save().unwrap();
         let backups: Vec<_> = std::fs::read_dir(path.parent().unwrap()).unwrap()
             .filter_map(|e| e.ok())
@@ -2344,7 +2345,7 @@ mod tests {
 
     #[test]
     fn recrop_keeps_scale_and_position() {
-        // Pantalla 1920×1080 dibujada a la mitad en (100, 100).
+        // Pantalla 1920Ã—1080 dibujada a la mitad en (100, 100).
         let rect = (100.0, 100.0, 960.0, 540.0);
         let crop = Crop { left: 200.0, top: 100.0, right: 0.0, bottom: 0.0 };
         assert_eq!(Crop::default().recrop_rect(crop, rect, FULL_HD), (200.0, 150.0, 860.0, 490.0));
@@ -2354,7 +2355,7 @@ mod tests {
 
     #[test]
     fn recrop_ignores_letterboxing_of_the_box() {
-        // Caja más ancha que la imagen: el contenido (16:9) va centrado con barras.
+        // Caja mÃ¡s ancha que la imagen: el contenido (16:9) va centrado con barras.
         let rect = (0.0, 0.0, 1920.0, 540.0);
         let crop = Crop { right: 960.0, ..Crop::default() };
         assert_eq!(Crop::default().recrop_rect(crop, rect, FULL_HD), (480.0, 0.0, 480.0, 540.0));
@@ -2362,7 +2363,7 @@ mod tests {
 
     #[test]
     fn set_crop_without_native_size_only_stores_it() {
-        let mut source = Source::new("Cámara", SourceKind::Camera { device_id: String::new() }, (1920, 1080));
+        let mut source = Source::new("CÃ¡mara", SourceKind::Camera { device_id: String::new() }, (1920, 1080));
         let rect = source.rect();
         source.set_crop(Crop { left: 10.6, top: -3.0, ..Crop::default() }, None);
         assert_eq!(source.rect(), rect);
@@ -2380,10 +2381,10 @@ mod tests {
             })
             .collect();
         let order = |scene: &Scene| scene.sources.iter().map(|s| s.id).collect::<Vec<_>>();
-        // De detrás hacia delante: queda justo delante de la de destino.
+        // De detrÃ¡s hacia delante: queda justo delante de la de destino.
         assert!(scene.move_source(1, 3));
         assert_eq!(order(&scene), [2, 3, 1, 4]);
-        // De delante hacia detrás: queda justo detrás.
+        // De delante hacia detrÃ¡s: queda justo detrÃ¡s.
         assert!(scene.move_source(4, 2));
         assert_eq!(order(&scene), [4, 2, 3, 1]);
         assert!(!scene.move_source(3, 3));
@@ -2402,7 +2403,7 @@ mod tests {
         let mut moved = screen(2, Some("aaaa-msi"));
         assert!(moved.sync_display(&displays));
         assert_eq!(moved.kind, screen(9, Some("aaaa-msi")).kind, "toma el id nuevo y conserva el UUID");
-        assert!(!moved.sync_display(&displays), "ya al día");
+        assert!(!moved.sync_display(&displays), "ya al dÃ­a");
 
         let mut gone = screen(5, Some("CCCC"));
         assert!(!gone.sync_display(&displays), "desconectada: se queda como estaba");
@@ -2411,7 +2412,7 @@ mod tests {
         assert!(legacy.sync_display(&displays));
         assert_eq!(legacy.kind, screen(3, Some("BBBB-MSI")).kind, "las antiguas toman el UUID de su pantalla");
         let mut legacy_gone = screen(2, None);
-        assert!(!legacy_gone.sync_display(&displays), "sin su pantalla no se adivina cuál era");
+        assert!(!legacy_gone.sync_display(&displays), "sin su pantalla no se adivina cuÃ¡l era");
 
         // Las configuraciones de antes no tienen `uuid`.
         let mut json = serde_json::to_value(screen(2, None)).unwrap();
@@ -2440,9 +2441,9 @@ mod canvas_tests {
 
     #[test]
     fn layouts_are_per_canvas() {
-        let mut source = Source::new("Cámara", SourceKind::Camera { device_id: String::new() }, (1920, 1080));
+        let mut source = Source::new("CÃ¡mara", SourceKind::Camera { device_id: String::new() }, (1920, 1080));
         let main = source.layout(Canvas::Main);
-        assert_eq!(source.layout(Canvas::Vertical), main, "sin posición vertical se usa la principal");
+        assert_eq!(source.layout(Canvas::Vertical), main, "sin posiciÃ³n vertical se usa la principal");
 
         let mut view = source.view(Canvas::Vertical);
         view.set_rect((10.0, 20.0, 300.0, 400.0));
@@ -2458,7 +2459,7 @@ mod canvas_tests {
     #[test]
     fn normalize_repairs_both_layouts_and_ids() {
         let mut config = Config::default();
-        let mut source = Source::new("Cámara", SourceKind::Camera { device_id: String::new() }, (1920, 1080));
+        let mut source = Source::new("CÃ¡mara", SourceKind::Camera { device_id: String::new() }, (1920, 1080));
         (source.x, source.w, source.crop.left) = (f32::NAN, 0.0, -5.0);
         let crop = Crop { top: f32::NAN, ..Crop::default() };
         source.vertical = Some(Layout { x: 1e9, h: f32::INFINITY, crop, ..source.layout(Canvas::Main) });
@@ -2480,14 +2481,14 @@ mod canvas_tests {
         source.set_rect((960.0, 540.0, 960.0, 540.0));
         config.scenes[0].sources.push(source);
         config.ensure_vertical_layouts();
-        assert!(config.scenes[0].sources[0].vertical.is_none(), "sólo con el vertical activado");
+        assert!(config.scenes[0].sources[0].vertical.is_none(), "sÃ³lo con el vertical activado");
         config.vertical.enabled = true;
         config.ensure_vertical_layouts();
         let layout = config.scenes[0].sources[0].vertical.unwrap();
         assert_eq!((layout.x, layout.y, layout.w, layout.h), (540.0, 960.0, 540.0, 304.0));
 
-        // Las fuentes nuevas llevan su posición por defecto en cada lienzo.
-        let camera = config.new_source("Cámara", SourceKind::Camera { device_id: String::new() });
+        // Las fuentes nuevas llevan su posiciÃ³n por defecto en cada lienzo.
+        let camera = config.new_source("CÃ¡mara", SourceKind::Camera { device_id: String::new() });
         assert_eq!(camera.rect(), Source::new("", camera.kind.clone(), (1920, 1080)).rect());
         let vertical = camera.layout(Canvas::Vertical);
         assert!(vertical.x + vertical.w <= 1080.0 && vertical.y + vertical.h <= 1920.0);
@@ -2513,7 +2514,7 @@ mod canvas_tests {
         let vertical = config.add_vertical_destination(Platform::YouTube);
         assert_eq!((vertical.name.as_str(), vertical.canvas, vertical.enabled), ("YouTube vertical", Canvas::Vertical, false));
         assert!(vertical.needs_vertical());
-        // Va justo detrás del YouTube principal, que sigue siendo el vinculado a la cuenta.
+        // Va justo detrÃ¡s del YouTube principal, que sigue siendo el vinculado a la cuenta.
         let ix = config.destinations.iter().position(|d| d.id == vertical.id).unwrap();
         assert_eq!(config.destinations[ix - 1].id, main_id);
         assert_eq!(config.primary_destination(Platform::YouTube).unwrap().id, main_id);
@@ -2551,7 +2552,7 @@ mod canvas_tests {
         let config: Config = serde_json::from_str("{}").unwrap();
         assert_eq!(config.transition, TransitionSettings::default());
         assert!(!config.vertical.enabled && config.output.dynamic_bitrate);
-        assert!(config.hide_notifications, "los avisos se ocultan por defecto, también en configuraciones de antes");
+        assert!(config.hide_notifications, "los avisos se ocultan por defecto, tambiÃ©n en configuraciones de antes");
         assert!(config.check_updates, "se buscan versiones nuevas por defecto");
         assert_eq!(config.last_version, "0.4.0", "un perfil de antes viene de la 0.4.0 o de una anterior");
         assert_eq!(Config::default().last_version, env!("CARGO_PKG_VERSION"), "uno nuevo, de esta");
@@ -2606,9 +2607,9 @@ mod countdown_tests {
         assert!(c.is_finished(107_000));
         assert!(!c.is_running(107_000));
         assert_eq!(c.display_text(200_000), "00:00");
-        c.style.end_text = "¡Empezamos!".into();
-        assert_eq!(c.display_text(200_000), "¡Empezamos!");
-        // Terminada, «iniciar» vuelve a empezar desde la duración completa.
+        c.style.end_text = "Â¡Empezamos!".into();
+        assert_eq!(c.display_text(200_000), "Â¡Empezamos!");
+        // Terminada, Â«iniciarÂ» vuelve a empezar desde la duraciÃ³n completa.
         c.toggle(300_000);
         assert_eq!(c.state, CountdownState::Running { ends_at_ms: 310_000 });
         c.reset();
@@ -2619,18 +2620,18 @@ mod countdown_tests {
     fn prefix_and_layout_texts() {
         let mut c = Countdown { duration_secs: 3600, ..Countdown::default() };
         c.style.prefix = "Empezamos en".into();
-        assert_eq!(c.display_text(0), "Empezamos en 1:00:00", "el espacio se añade solo");
+        assert_eq!(c.display_text(0), "Empezamos en 1:00:00", "el espacio se aÃ±ade solo");
         c.style.prefix = "Empezamos en ".into();
         assert_eq!(c.display_text(0), "Empezamos en 1:00:00");
         assert_eq!(c.layout_texts(), vec!["Empezamos en 1:00:00".to_string()]);
-        c.style.end_text = "¡Ya!".into();
+        c.style.end_text = "Â¡Ya!".into();
         assert_eq!(c.layout_texts().len(), 2);
     }
 
     #[core::prelude::v1::test]
     fn old_countdowns_load_with_defaults() {
         let kind: SourceKind = serde_json::from_str(r#"{"Countdown":{"duration_secs":90}}"#).unwrap();
-        let SourceKind::Countdown(c) = kind else { panic!("no es una cuenta atrás") };
+        let SourceKind::Countdown(c) = kind else { panic!("no es una cuenta atrÃ¡s") };
         assert_eq!(c.duration_secs, 90);
         assert_eq!(c.state, CountdownState::Stopped);
         assert_eq!(c.style, CountdownStyle::default());
@@ -2687,7 +2688,7 @@ mod countdown_tests {
         newer.scenes[0].name = "Nueva".into();
         newer.save().unwrap();
 
-        // El hilo en segundo plano termina más tarde con `old_seq`: no debe pisar `newer`.
+        // El hilo en segundo plano termina mÃ¡s tarde con `old_seq`: no debe pisar `newer`.
         old.save_seq(old_seq).unwrap();
         let loaded = Config::load();
         assert_eq!(loaded.scenes[0].name, "Nueva");

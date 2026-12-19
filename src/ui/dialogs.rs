@@ -1,4 +1,5 @@
-//! Diálogos: añadir fuente, selector de pantalla/ventana/cámara, propiedades y renombrar.
+﻿//! DiÃ¡logos: aÃ±adir fuente, selector de pantalla/ventana/cÃ¡mara, propiedades y renombrar.
+#[cfg(target_os = "macos")]
 
 use super::main_view::{Devices, MainView};
 use super::{AppIcon, dropdown, palette, parse_hex_color, pick_path};
@@ -43,7 +44,7 @@ pub enum NewSource {
     TwitchAlerts,
 }
 
-/// Una opción del selector: título, detalle y la fuente que crearía.
+/// Una opciÃ³n del selector: tÃ­tulo, detalle y la fuente que crearÃ­a.
 #[derive(Clone)]
 struct Choice {
     title: String,
@@ -64,8 +65,8 @@ pub fn add_source(m: &mut MainView, kind: NewSource, window: &mut Window, cx: &m
             edit_source(m, id, window, cx);
         }
         NewSource::Countdown => {
-            let id = m.add_source(tr("Cuenta atrás", "Countdown").into(), SourceKind::Countdown(Countdown::default()), cx);
-            // La caja pasa de la estimación al tamaño real del texto, centrada.
+            let id = m.add_source(tr("Cuenta atrÃ¡s", "Countdown").into(), SourceKind::Countdown(Countdown::default()), cx);
+            // La caja pasa de la estimaciÃ³n al tamaÃ±o real del texto, centrada.
             m.countdown_actual_size(id, cx);
             edit_source(m, id, window, cx);
         }
@@ -83,14 +84,14 @@ pub fn add_source(m: &mut MainView, kind: NewSource, window: &mut Window, cx: &m
             m.add_source(tr("Chat individual", "Chat message").into(), SourceKind::Chat(Default::default()), cx);
         }
         NewSource::Browser => {
-            // La página, del tamaño del lienzo que se edita.
+            // La pÃ¡gina, del tamaÃ±o del lienzo que se edita.
             let (width, height) = m.canvas();
             let browser = BrowserSource { width, height, ..BrowserSource::default() };
             let id = m.add_source(tr("Navegador", "Browser").into(), SourceKind::Browser(browser), cx);
             edit_source(m, id, window, cx);
         }
         NewSource::Image => {
-            let path = pick_path(cx, false, tr("Añadir imagen", "Add image"));
+            let path = pick_path(cx, false, tr("AÃ±adir imagen", "Add image"));
             cx.spawn(async move |this, cx| {
                 let Some(path) = path.await else { return };
                 let name = name_from_file(&path, tr("Imagen", "Image"));
@@ -103,22 +104,22 @@ pub fn add_source(m: &mut MainView, kind: NewSource, window: &mut Window, cx: &m
             .detach();
         }
         NewSource::Video => {
-            let path = pick_path(cx, false, tr("Añadir vídeo", "Add video"));
+            let path = pick_path(cx, false, tr("AÃ±adir vÃ­deo", "Add video"));
             cx.spawn_in(window, async move |this, cx| {
                 let Some(path) = path.await else { return };
                 this.update_in(cx, |m, window, cx| {
                     if !is_supported_video(&path) {
                         window.push_notification(
                             Notification::warning(tr(
-                                "macOS sólo reproduce MP4, MOV y M4V. Convierte el archivo a uno de esos formatos.",
+                                "macOS sÃ³lo reproduce MP4, MOV y M4V. Convierte el archivo a uno de esos formatos.",
                                 "macOS only plays MP4, MOV and M4V. Convert the file to one of those formats.",
                             ))
-                            .title(tr("Formato de vídeo no compatible", "Unsupported video format")),
+                            .title(tr("Formato de vÃ­deo no compatible", "Unsupported video format")),
                             cx,
                         );
                         return;
                     }
-                    let name = name_from_file(&path, tr("Vídeo", "Video"));
+                    let name = name_from_file(&path, tr("VÃ­deo", "Video"));
                     let kind = SourceKind::Video { path: path.to_string_lossy().to_string(), looping: true, muted: false };
                     m.add_source(name, kind, cx);
                 })
@@ -131,10 +132,10 @@ pub fn add_source(m: &mut MainView, kind: NewSource, window: &mut Window, cx: &m
                 devices::request_screen_permission();
                 window.push_notification(
                     Notification::warning(tr(
-                        "Activa Midulive en Ajustes del Sistema → Privacidad y seguridad → Grabación de pantalla y audio del sistema, y vuelve a abrir la app.",
-                        "Turn on Midulive in System Settings → Privacy & Security → Screen & System Audio Recording, then reopen the app.",
+                        "Activa Midulive en Ajustes del Sistema â†’ Privacidad y seguridad â†’ GrabaciÃ³n de pantalla y audio del sistema, y vuelve a abrir la app.",
+                        "Turn on Midulive in System Settings â†’ Privacy & Security â†’ Screen & System Audio Recording, then reopen the app.",
                     ))
-                    .title(tr("Falta el permiso de grabación de pantalla", "Screen recording permission missing"))
+                    .title(tr("Falta el permiso de grabaciÃ³n de pantalla", "Screen recording permission missing"))
                     .autohide(false),
                     cx,
                 );
@@ -144,7 +145,7 @@ pub fn add_source(m: &mut MainView, kind: NewSource, window: &mut Window, cx: &m
                 return;
             }
             m.enumerating_devices = true;
-            // La enumeración puede tardar: se hace fuera del hilo de UI.
+            // La enumeraciÃ³n puede tardar: se hace fuera del hilo de UI.
             let load = cx.background_spawn(async move { Devices::load(kind) });
             cx.spawn_in(window, async move |this, cx| {
                 let found = load.await;
@@ -159,7 +160,7 @@ pub fn add_source(m: &mut MainView, kind: NewSource, window: &mut Window, cx: &m
     }
 }
 
-/// Nombre de una fuente de archivo: el del archivo, sin extensión.
+/// Nombre de una fuente de archivo: el del archivo, sin extensiÃ³n.
 fn name_from_file(path: &std::path::Path, fallback: &str) -> String {
     path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or(fallback.into())
 }
@@ -195,7 +196,7 @@ fn screen_options(displays: &[DisplayInfo]) -> Vec<ScreenOption> {
     label_screens(displays, &devices::display_names(), devices::main_display_id())
 }
 
-/// Sin nombre conocido se numeran; dos monitores del mismo modelo se distinguen por número.
+/// Sin nombre conocido se numeran; dos monitores del mismo modelo se distinguen por nÃºmero.
 fn label_screens(displays: &[DisplayInfo], names: &HashMap<u32, String>, main: u32) -> Vec<ScreenOption> {
     let titles: Vec<String> = displays
         .iter()
@@ -215,9 +216,9 @@ fn label_screens(displays: &[DisplayInfo], names: &HashMap<u32, String>, main: u
             };
             let (w, h) = (d.width, d.height);
             let detail = if d.id == main {
-                trf!("{w}×{h} puntos · principal", "{w}×{h} points · main")
+                trf!("{w}Ã—{h} puntos Â· principal", "{w}Ã—{h} points Â· main")
             } else {
-                trf!("{w}×{h} puntos", "{w}×{h} points")
+                trf!("{w}Ã—{h} puntos", "{w}Ã—{h} points")
             };
             let uuid = (!d.uuid.is_empty()).then(|| d.uuid.clone());
             ScreenOption { id: d.id, uuid, title, detail }
@@ -229,7 +230,7 @@ fn pick_device(m: &mut MainView, kind: NewSource, found: Devices, window: &mut W
     let (title, empty, choices): (&'static str, &'static str, Vec<Choice>) = match kind {
         NewSource::Display => (
             tr("Captura de pantalla", "Screen capture"),
-            tr("No se encontró ninguna pantalla activa.", "No active screen found."),
+            tr("No se encontrÃ³ ninguna pantalla activa.", "No active screen found."),
             screen_options(&found.shareable.displays)
                 .into_iter()
                 .map(|d| Choice {
@@ -249,28 +250,28 @@ fn pick_device(m: &mut MainView, kind: NewSource, found: Devices, window: &mut W
                 .iter()
                 .map(|w| Choice {
                     title: if w.title.is_empty() { w.app.clone() } else { w.title.clone() },
-                    detail: format!("{} · {}×{}", w.app, w.width, w.height),
-                    name: if w.title.is_empty() { w.app.clone() } else { format!("{} — {}", w.app, w.title) },
+                    detail: format!("{} Â· {}Ã—{}", w.app, w.width, w.height),
+                    name: if w.title.is_empty() { w.app.clone() } else { format!("{} â€” {}", w.app, w.title) },
                     kind: SourceKind::Window { window_id: w.id, title: w.title.clone() },
                 })
                 .collect(),
         ),
         _ => (
-            tr("Cámara", "Camera"),
-            tr("No se encontró ninguna cámara.", "No camera found."),
+            tr("CÃ¡mara", "Camera"),
+            tr("No se encontrÃ³ ninguna cÃ¡mara.", "No camera found."),
             found
                 .cameras
                 .iter()
                 .map(|c| Choice {
                     title: c.name.clone(),
-                    detail: tr("Dispositivo de vídeo", "Video device").into(),
+                    detail: tr("Dispositivo de vÃ­deo", "Video device").into(),
                     name: c.name.clone(),
                     kind: SourceKind::Camera { device_id: c.id.clone() },
                 })
                 .collect(),
         ),
     };
-    // Con una sola opción no hace falta preguntar.
+    // Con una sola opciÃ³n no hace falta preguntar.
     if kind == NewSource::Display && choices.len() == 1 {
         let Some(choice) = choices.into_iter().next() else { return };
         let id = m.add_source(choice.name, choice.kind, cx);
@@ -353,7 +354,7 @@ struct SourceEditor {
     color: Option<Entity<InputState>>,
     path: Option<Entity<InputState>>,
     rect: [Entity<InputState>; 4],
-    /// Izquierda, arriba, derecha, abajo (píxeles de la imagen original).
+    /// Izquierda, arriba, derecha, abajo (pÃ­xeles de la imagen original).
     crop: Option<[Entity<InputState>; 4]>,
     opacity: Entity<SliderState>,
     countdown: Option<CountdownFields>,
@@ -366,27 +367,27 @@ struct SourceEditor {
     cameras_task: Option<Task<()>>,
     chat: Option<ChatFields>,
     alerts: Option<AlertFields>,
-    /// Repinta el editor mientras está abierto para que el tiempo restante avance.
+    /// Repinta el editor mientras estÃ¡ abierto para que el tiempo restante avance.
     _ticker: Option<Task<()>>,
     _subs: Vec<Subscription>,
 }
 
 /// Campos de la fuente de navegador. Se aplican al pulsar Intro o salir del
-/// campo: cada cambio recarga la página.
+/// campo: cada cambio recarga la pÃ¡gina.
 struct BrowserFields {
     url: Entity<InputState>,
     size: [Entity<InputState>; 2],
     css: Entity<InputState>,
 }
 
-/// Campos numéricos y de color de los efectos (el resto son interruptores).
+/// Campos numÃ©ricos y de color de los efectos (el resto son interruptores).
 struct EffectsFields {
     radius: Entity<InputState>,
     border_width: Entity<InputState>,
     border_color: Entity<InputState>,
 }
 
-/// Campos de la fuente «Chat» (el resto son menús e interruptores).
+/// Campos de la fuente Â«ChatÂ» (el resto son menÃºs e interruptores).
 struct ChatFields {
     size: Entity<InputState>,
     rgb: Entity<InputState>,
@@ -398,7 +399,7 @@ struct ChatFields {
 }
 
 impl ChatFields {
-    /// Vuelca los campos válidos; los inválidos no tocan el valor actual.
+    /// Vuelca los campos vÃ¡lidos; los invÃ¡lidos no tocan el valor actual.
     fn apply_to(&self, feed: &mut ChatFeed, cx: &App) {
         let number = |state: &Entity<InputState>, value: &mut f32, range: std::ops::RangeInclusive<f32>| {
             let text = state.read(cx).value().trim().replace(',', ".");
@@ -423,7 +424,7 @@ impl ChatFields {
     }
 }
 
-/// Campos de la fuente «Alertas de Twitch» (el resto son menús e interruptores).
+/// Campos de la fuente Â«Alertas de TwitchÂ» (el resto son menÃºs e interruptores).
 struct AlertFields {
     size: Entity<InputState>,
     rgb: Entity<InputState>,
@@ -433,7 +434,7 @@ struct AlertFields {
 }
 
 impl AlertFields {
-    /// Vuelca los campos válidos; los inválidos no tocan el valor actual.
+    /// Vuelca los campos vÃ¡lidos; los invÃ¡lidos no tocan el valor actual.
     fn apply_to(&self, style: &mut TwitchAlertStyle, cx: &App) {
         let read = |state: &Entity<InputState>| state.read(cx).value().trim().replace(',', ".");
         if let Some(v) = read(&self.size).parse::<f32>().ok().filter(|v| (8.0..=400.0).contains(v)) {
@@ -452,7 +453,7 @@ impl AlertFields {
     }
 }
 
-/// Campos propios de la cuenta atrás (tamaño y color de letra usan los comunes).
+/// Campos propios de la cuenta atrÃ¡s (tamaÃ±o y color de letra usan los comunes).
 struct CountdownFields {
     /// Horas, minutos y segundos.
     duration: [Entity<InputState>; 3],
@@ -464,7 +465,7 @@ struct CountdownFields {
     bg_opacity: Entity<SliderState>,
 }
 
-/// Valores leídos de los campos; los inválidos (`None`) no tocan el valor actual.
+/// Valores leÃ­dos de los campos; los invÃ¡lidos (`None`) no tocan el valor actual.
 struct CountdownInput {
     duration: Option<u64>,
     size: Option<f32>,
@@ -504,8 +505,8 @@ impl CountdownInput {
     }
 }
 
-/// Horas, minutos y segundos (vacío = 0). `None` si algo no es un número o la
-/// duración queda fuera de 1 s … 99:59:59.
+/// Horas, minutos y segundos (vacÃ­o = 0). `None` si algo no es un nÃºmero o la
+/// duraciÃ³n queda fuera de 1 s â€¦ 99:59:59.
 fn parse_duration(fields: [String; 3]) -> Option<u64> {
     let mut total = 0u64;
     for (text, unit) in fields.iter().zip([3600u64, 60, 1]) {
@@ -520,7 +521,7 @@ impl SourceEditor {
     fn new(m: &MainView, id: u64, source: crate::config::Source, main: WeakEntity<MainView>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut subs = Vec::new();
         // Va cacheado (ver `measured`): se rehace al cambiar la app y una vez por
-        // segundo, por el tamaño nativo de la fuente que informa el motor.
+        // segundo, por el tamaÃ±o nativo de la fuente que informa el motor.
         if let Some(main) = main.upgrade() {
             subs.push(cx.observe(&main, |_, _, cx| cx.notify()));
         }
@@ -561,7 +562,7 @@ impl SourceEditor {
         match &source.kind {
             SourceKind::Text { text: t, size, rgb } => {
                 text = Some(field(t.clone(), tr("Texto", "Text"), cx));
-                font_size = Some(field(format!("{size:.0}"), tr("Tamaño", "Size"), cx));
+                font_size = Some(field(format!("{size:.0}"), tr("TamaÃ±o", "Size"), cx));
                 color = Some(field(format!("#{rgb:06X}"), "#RRGGBB", cx));
             }
             SourceKind::Color { rgb } => color = Some(field(format!("#{rgb:06X}"), "#RRGGBB", cx)),
@@ -570,7 +571,7 @@ impl SourceEditor {
             }
             SourceKind::Countdown(c) => {
                 let style = &c.style;
-                font_size = Some(field(format!("{:.0}", style.size), tr("Tamaño", "Size"), cx));
+                font_size = Some(field(format!("{:.0}", style.size), tr("TamaÃ±o", "Size"), cx));
                 color = Some(field(format!("#{:06X}", style.rgb), "#RRGGBB", cx));
                 let d = c.duration_secs;
                 countdown = bg_opacity.take().map(|bg_opacity| CountdownFields {
@@ -580,7 +581,7 @@ impl SourceEditor {
                         field((d % 60).to_string(), "0", cx),
                     ],
                     prefix: field(style.prefix.clone(), tr("Empezamos en", "Starting in"), cx),
-                    end_text: field(style.end_text.clone(), tr("¡Empezamos! (vacío = se queda a cero)", "Starting now! (empty = stays at zero)"), cx),
+                    end_text: field(style.end_text.clone(), tr("Â¡Empezamos! (vacÃ­o = se queda a cero)", "Starting now! (empty = stays at zero)"), cx),
                     bg_color: field(format!("#{:06X}", style.bg_rgb), "#RRGGBB", cx),
                     bg_radius: field(format!("{:.0}", style.bg_radius), "0", cx),
                     bg_padding: field(format!("{:.0}", style.bg_padding), "0", cx),
@@ -636,7 +637,7 @@ impl SourceEditor {
                     state
                 };
                 Some(BrowserFields {
-                    url: page_field(b.url.clone(), tr("https://… o /ruta/al/overlay.html", "https://… or /path/to/overlay.html"), cx),
+                    url: page_field(b.url.clone(), tr("https://â€¦ o /ruta/al/overlay.html", "https://â€¦ or /path/to/overlay.html"), cx),
                     size: [page_field(b.width.to_string(), "1920", cx), page_field(b.height.to_string(), "1080", cx)],
                     css: page_field(b.css.clone(), tr("CSS personalizado", "Custom CSS"), cx),
                 })
@@ -667,7 +668,7 @@ impl SourceEditor {
                 }
             })
         });
-        // La enumeración puede tardar: se hace fuera del hilo de UI.
+        // La enumeraciÃ³n puede tardar: se hace fuera del hilo de UI.
         let screens_task = matches!(source.kind, SourceKind::Display { .. }).then(|| {
             let load = cx.background_spawn(async { devices::list_shareable().displays });
             cx.spawn(async move |this, cx| {
@@ -704,7 +705,7 @@ impl SourceEditor {
         }
     }
 
-    /// Vuelca los campos válidos a la fuente; los inválidos se ignoran sin tocar el valor actual.
+    /// Vuelca los campos vÃ¡lidos a la fuente; los invÃ¡lidos se ignoran sin tocar el valor actual.
     fn apply(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let read = |state: &Entity<InputState>, cx: &App| state.read(cx).value().to_string();
         let number = |state: &Entity<InputState>, cx: &App| {
@@ -740,7 +741,7 @@ impl SourceEditor {
         let recropped = self
             .main
             .update(cx, |m, cx| {
-                // Posición y recorte del lienzo que se edita.
+                // PosiciÃ³n y recorte del lienzo que se edita.
                 let Some(current) = m.edit_source(id, |source| {
                     if !name.trim().is_empty() {
                         source.name = name.trim().to_string();
@@ -808,14 +809,14 @@ impl SourceEditor {
                 }) else {
                     return false;
                 };
-                // Los campos vacíos o inválidos conservan el valor actual.
+                // Los campos vacÃ­os o invÃ¡lidos conservan el valor actual.
                 let crop = crop.map(|v| Crop {
                     left: v[0].unwrap_or(current.left),
                     top: v[1].unwrap_or(current.top),
                     right: v[2].unwrap_or(current.right),
                     bottom: v[3].unwrap_or(current.bottom),
                 });
-                // Cambiar el texto de una cuenta atrás puede redimensionar su caja.
+                // Cambiar el texto de una cuenta atrÃ¡s puede redimensionar su caja.
                 let (countdown_changed, resized) = match countdown {
                     Some(input) => m.edit_countdown_silent(id, |c| input.apply_to(c)),
                     None => (false, false),
@@ -834,15 +835,15 @@ impl SourceEditor {
                 recropped || resized
             })
             .unwrap_or(false);
-        // Recortar (o reajustar una cuenta atrás) mueve y redimensiona la caja:
-        // los campos de geometría deben reflejarlo.
+        // Recortar (o reajustar una cuenta atrÃ¡s) mueve y redimensiona la caja:
+        // los campos de geometrÃ­a deben reflejarlo.
         if recropped {
             self.reload_rect(window, cx);
         }
         cx.notify();
     }
 
-    /// Vuelca URL, tamaño y CSS a la fuente de navegador (recarga la página).
+    /// Vuelca URL, tamaÃ±o y CSS a la fuente de navegador (recarga la pÃ¡gina).
     fn apply_browser(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         let Some(fields) = &self.browser else { return };
         let read = |state: &Entity<InputState>, cx: &App| state.read(cx).value().trim().to_string();
@@ -860,7 +861,7 @@ impl SourceEditor {
         });
     }
 
-    /// Cambia la fuente guardada y repinta el editor. Sólo cuenta como cambio
+    /// Cambia la fuente guardada y repinta el editor. SÃ³lo cuenta como cambio
     /// de la escena si `change` devuelve `true`.
     fn change(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Source) -> bool) {
         let id = self.source_id;
@@ -878,7 +879,7 @@ impl SourceEditor {
         });
     }
 
-    /// Interruptores y menús de los efectos (los campos van por `apply`).
+    /// Interruptores y menÃºs de los efectos (los campos van por `apply`).
     fn update_effects(&mut self, edit: impl FnOnce(&mut Effects), cx: &mut Context<Self>) {
         self.change(cx, |source| {
             edit(&mut source.effects);
@@ -886,7 +887,7 @@ impl SourceEditor {
         });
     }
 
-    /// Cambios de la fuente «Chat» que no pasan por un campo de texto.
+    /// Cambios de la fuente Â«ChatÂ» que no pasan por un campo de texto.
     fn update_chat(&mut self, edit: impl FnOnce(&mut ChatFeed), cx: &mut Context<Self>) {
         self.change(cx, |source| {
             let SourceKind::ChatFeed(feed) = &mut source.kind else { return false };
@@ -895,7 +896,7 @@ impl SourceEditor {
         });
     }
 
-    /// Cambios de la fuente «Alertas de Twitch» que no pasan por un campo de texto.
+    /// Cambios de la fuente Â«Alertas de TwitchÂ» que no pasan por un campo de texto.
     fn update_alerts(&mut self, edit: impl FnOnce(&mut TwitchAlertStyle), cx: &mut Context<Self>) {
         self.change(cx, |source| {
             let SourceKind::TwitchAlerts(style) = &mut source.kind else { return false };
@@ -909,12 +910,12 @@ impl SourceEditor {
         let app: &App = cx;
         let main = self.main.upgrade();
         let twitch = main.as_ref().and_then(|m| m.read(app).config.primary_destination(Platform::Twitch).cloned());
-        // Sin codificador propio, Twitch recibe la misma señal que los demás.
+        // Sin codificador propio, Twitch recibe la misma seÃ±al que los demÃ¡s.
         let warning = match &twitch {
-            None => Some(tr("Añade un destino de Twitch en Ajustes → Emisión.", "Add a Twitch destination in Settings → Stream.")),
+            None => Some(tr("AÃ±ade un destino de Twitch en Ajustes â†’ EmisiÃ³n.", "Add a Twitch destination in Settings â†’ Stream.")),
             Some(dest) if !dest.enhanced => {
                 Some(tr(
-                    "Activa Enhanced Broadcasting en el destino de Twitch: sin él, Twitch comparte la señal con los demás destinos y la alerta no llega.",
+                    "Activa Enhanced Broadcasting en el destino de Twitch: sin Ã©l, Twitch comparte la seÃ±al con los demÃ¡s destinos y la alerta no llega.",
                     "Turn on Enhanced Broadcasting in the Twitch destination: without it, Twitch shares the same feed as the other destinations and the alert never reaches it.",
                 ))
             }
@@ -938,12 +939,12 @@ impl SourceEditor {
         ));
         vec![
             row(
-                tr("Dónde", "Where"),
+                tr("DÃ³nde", "Where"),
                 v_flex()
                     .gap_1()
                     .child(hint(
                         tr(
-                            "Sólo en la emisión de Twitch. En el preview se ve con un marco morado; el resto de destinos y la grabación no la reciben. Va siempre por encima de las demás fuentes.",
+                            "SÃ³lo en la emisiÃ³n de Twitch. En el preview se ve con un marco morado; el resto de destinos y la grabaciÃ³n no la reciben. Va siempre por encima de las demÃ¡s fuentes.",
                             "Only on the Twitch stream. The preview shows it with a purple frame; other destinations and the recording don't get it. It always stays above the other sources.",
                         ),
                         app,
@@ -977,7 +978,7 @@ impl SourceEditor {
                     .label(tr("Lo que escribe al suscribirse", "What they write when subscribing")),
                 app,
             ),
-            row(tr("Duración", "Duration"), div().w(px(110.)).child(Input::new(&f.duration).suffix(hint("s", app))), app),
+            row(tr("DuraciÃ³n", "Duration"), div().w(px(110.)).child(Input::new(&f.duration).suffix(hint("s", app))), app),
             row(
                 tr("Prueba", "Test"),
                 h_flex().gap_3().child(test).child(hint(tr("Se ve en el preview; no se emite.", "Shown in the preview; not streamed."), app)),
@@ -1043,7 +1044,7 @@ impl SourceEditor {
                                 this.update_chat(|feed| feed.platforms = platforms, cx);
                             })),
                     )
-                    .when(!connected, |el| el.child(hint(tr("Conecta Twitch o YouTube en Ajustes → Emisión.", "Connect Twitch or YouTube in Settings → Stream."), app))),
+                    .when(!connected, |el| el.child(hint(tr("Conecta Twitch o YouTube en Ajustes â†’ EmisiÃ³n.", "Connect Twitch or YouTube in Settings â†’ Stream."), app))),
                 app,
             ),
             row(tr("Estilo", "Style"), h_flex().debug_selector(|| "chat-presets".into()).gap_1().children(presets), app),
@@ -1090,7 +1091,7 @@ impl SourceEditor {
                     }),
                 app,
             ),
-            row(tr("Separación", "Spacing"), div().w(px(110.)).child(Input::new(&f.gap).suffix(hint("px", app))), app),
+            row(tr("SeparaciÃ³n", "Spacing"), div().w(px(110.)).child(Input::new(&f.gap).suffix(hint("px", app))), app),
             row(
                 tr("Detalles", "Details"),
                 h_flex()
@@ -1138,7 +1139,7 @@ impl SourceEditor {
         vec![
             row("URL", h_flex().gap_2().child(div().flex_1().child(Input::new(&fields.url))).child(reload), app),
             row(
-                tr("Página", "Page"),
+                tr("PÃ¡gina", "Page"),
                 v_flex()
                     .gap_1()
                     .child(
@@ -1160,7 +1161,7 @@ impl SourceEditor {
                     )
                     .child(hint(
                         tr(
-                            "Sólo se carga mientras la fuente se ve y sólo se captura si hay preview o emisión. Intro aplica los cambios.",
+                            "SÃ³lo se carga mientras la fuente se ve y sÃ³lo se captura si hay preview o emisiÃ³n. Intro aplica los cambios.",
                             "Only loaded while the source is visible, and only captured when there is a preview or stream. Enter applies changes.",
                         ),
                         app,
@@ -1220,13 +1221,13 @@ impl SourceEditor {
                                 flag("fx-fast-cutout", fx.fast_cutout, cx, |this, on, _, cx| {
                                     this.update_effects(|fx| fx.fast_cutout = on, cx)
                                 })
-                                .label(tr("Recorte rápido", "Fast cutout"))
+                                .label(tr("Recorte rÃ¡pido", "Fast cutout"))
                                 .disabled(!fx.remove_background),
                             ),
                     )
                     .child(hint(
                         tr(
-                            "Vision recorta a la persona en el Neural Engine. El recorte rápido gasta la mitad de CPU con bordes algo peores.",
+                            "Vision recorta a la persona en el Neural Engine. El recorte rÃ¡pido gasta la mitad de CPU con bordes algo peores.",
                             "Vision cuts out the person on the Neural Engine. Fast cutout uses half the CPU, with slightly rougher edges.",
                         ),
                         app,
@@ -1237,7 +1238,7 @@ impl SourceEditor {
         rows
     }
 
-    /// Cambia el bucle o el silencio de un vídeo (no reinicia la reproducción).
+    /// Cambia el bucle o el silencio de un vÃ­deo (no reinicia la reproducciÃ³n).
     fn update_video(&mut self, cx: &mut Context<Self>, edit: impl FnOnce(&mut bool, &mut bool)) {
         self.change(cx, |source| {
             let SourceKind::Video { looping, muted, .. } = &mut source.kind else { return false };
@@ -1312,7 +1313,7 @@ impl SourceEditor {
         let default = tr("Predeterminado del sistema", "System default");
         let cameras = self.cameras.as_deref().unwrap_or_default();
         let label = if self.cameras.is_none() {
-            tr("Buscando dispositivos…", "Looking for devices…")
+            tr("Buscando dispositivosâ€¦", "Looking for devicesâ€¦")
         } else if device_id.is_empty() {
             default
         } else {
@@ -1349,10 +1350,10 @@ impl SourceEditor {
                     }).ok();
                 }))
             });
-        row(tr("Dispositivo de vídeo", "Video device"), v_flex().gap_1()
+        row(tr("Dispositivo de vÃ­deo", "Video device"), v_flex().gap_1()
             .child(h_flex().debug_selector(|| "camera-picker".into()).child(picker))
             .when(self.cameras.is_some() && cameras.is_empty(), |el| {
-                el.child(hint(tr("No se detectan cámaras ni capturadoras.", "No cameras or capture cards detected."), cx))
+                el.child(hint(tr("No se detectan cÃ¡maras ni capturadoras.", "No cameras or capture cards detected."), cx))
             }), cx)
     }
 
@@ -1362,7 +1363,7 @@ impl SourceEditor {
         let current = self.screens.as_ref().map(|screens| screens.iter().find(|s| s.is(display_id, uuid)));
         let current_id = current.flatten().map(|s| s.id);
         let (label, detail): (String, Option<String>) = match current {
-            None => (tr("Buscando pantallas…", "Looking for screens…").into(), None),
+            None => (tr("Buscando pantallasâ€¦", "Looking for screensâ€¦").into(), None),
             Some(Some(screen)) => (screen.title.clone(), Some(screen.detail.clone())),
             Some(None) => (
                 tr("Pantalla no conectada", "Screen not connected").into(),
@@ -1386,7 +1387,7 @@ impl SourceEditor {
             .dropdown_menu(move |mut menu, _, _| {
                 for screen in &options {
                     let (editor, screen_id) = (editor.clone(), screen.id);
-                    let item = PopupMenuItem::new(format!("{} · {}", screen.title, screen.detail))
+                    let item = PopupMenuItem::new(format!("{} Â· {}", screen.title, screen.detail))
                         .checked(Some(screen.id) == current_id)
                         .on_click(move |_, window, cx| {
                             editor.update(cx, |this, cx| this.set_screen(screen_id, window, cx)).ok();
@@ -1407,7 +1408,7 @@ impl SourceEditor {
         )
     }
 
-    /// Quita el recorte y refleja la nueva geometría en todos los campos.
+    /// Quita el recorte y refleja la nueva geometrÃ­a en todos los campos.
     fn reset_crop(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let id = self.source_id;
         self.main.update(cx, |m, cx| m.set_crop(id, Crop::default(), cx)).ok();
@@ -1417,7 +1418,7 @@ impl SourceEditor {
         self.reload_rect(window, cx);
     }
 
-    /// Tras «ajustar» o «centrar», refleja en los campos la geometría resultante.
+    /// Tras Â«ajustarÂ» o Â«centrarÂ», refleja en los campos la geometrÃ­a resultante.
     fn reload_rect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(main) = self.main.upgrade() else { return };
         let Some(source) = main.read(cx).source(self.source_id) else { return };
@@ -1426,7 +1427,7 @@ impl SourceEditor {
         }
     }
 
-    /// Cambios de la cuenta atrás que no pasan por un campo de texto (botones, menús).
+    /// Cambios de la cuenta atrÃ¡s que no pasan por un campo de texto (botones, menÃºs).
     fn update_countdown(&mut self, edit: impl FnOnce(&mut Countdown), window: &mut Window, cx: &mut Context<Self>) {
         let id = self.source_id;
         let resized = self.main.update(cx, |m, cx| m.edit_countdown(id, edit, cx)).unwrap_or(false);
@@ -1454,10 +1455,10 @@ impl SourceEditor {
         let now = now_ms();
         let clock = c.clock_text(now);
         let (status, toggle_label, toggle_icon) = match c.state {
-            CountdownState::Stopped => (trf!("Parada · {clock}", "Stopped · {clock}"), tr("Iniciar", "Start"), AppIcon::Play),
+            CountdownState::Stopped => (trf!("Parada Â· {clock}", "Stopped Â· {clock}"), tr("Iniciar", "Start"), AppIcon::Play),
             _ if c.is_finished(now) => (tr("Terminada", "Finished").to_string(), tr("Volver a empezar", "Start over"), AppIcon::Play),
-            CountdownState::Running { .. } => (trf!("En marcha · {clock}", "Running · {clock}"), tr("Pausar", "Pause"), AppIcon::Pause),
-            CountdownState::Paused { .. } => (trf!("En pausa · {clock}", "Paused · {clock}"), tr("Reanudar", "Resume"), AppIcon::Play),
+            CountdownState::Running { .. } => (trf!("En marcha Â· {clock}", "Running Â· {clock}"), tr("Pausar", "Pause"), AppIcon::Pause),
+            CountdownState::Paused { .. } => (trf!("En pausa Â· {clock}", "Paused Â· {clock}"), tr("Reanudar", "Resume"), AppIcon::Play),
         };
         let stopped = c.state == CountdownState::Stopped;
         let presets = [1u64, 5, 10, 15, 30].map(|min| {
@@ -1468,7 +1469,7 @@ impl SourceEditor {
         let style = &c.style;
         vec![
             row(
-                tr("Duración", "Duration"),
+                tr("DuraciÃ³n", "Duration"),
                 v_flex()
                     .gap_1()
                     .child(
@@ -1480,7 +1481,7 @@ impl SourceEditor {
                     )
                     .child(h_flex().gap_1().children(presets))
                     .when(!stopped, |el| {
-                        el.child(hint(tr("La nueva duración se aplica al reiniciar.", "The new duration applies on reset."), app))
+                        el.child(hint(tr("La nueva duraciÃ³n se aplica al reiniciar.", "The new duration applies on reset."), app))
                     }),
                 app,
             ),
@@ -1518,13 +1519,13 @@ impl SourceEditor {
                         flag("countdown-auto-start", c.auto_start, cx, |this, on, window, cx| {
                             this.update_countdown(move |c| c.auto_start = on, window, cx)
                         })
-                        .label(tr("Iniciar automáticamente al mostrar", "Start automatically when shown")),
+                        .label(tr("Iniciar automÃ¡ticamente al mostrar", "Start automatically when shown")),
                     )
                     .child(
                         flag("countdown-auto-reset", c.auto_reset, cx, |this, on, window, cx| {
                             this.update_countdown(move |c| c.auto_reset = on, window, cx)
                         })
-                        .label(tr("Reiniciar automáticamente al mostrar", "Reset automatically when shown")),
+                        .label(tr("Reiniciar automÃ¡ticamente al mostrar", "Reset automatically when shown")),
                     ),
                 app,
             ),
@@ -1575,7 +1576,7 @@ impl SourceEditor {
                             }))
                             .child(hint(
                                 if style.background {
-                                    tr("Caja redondeada detrás del texto", "Rounded box behind the text")
+                                    tr("Caja redondeada detrÃ¡s del texto", "Rounded box behind the text")
                                 } else {
                                     tr("Sin fondo", "No background")
                                 },
@@ -1598,7 +1599,7 @@ impl SourceEditor {
     }
 }
 
-/// Desplegable para elegir un valor de estilo de la cuenta atrás.
+/// Desplegable para elegir un valor de estilo de la cuenta atrÃ¡s.
 fn countdown_picker<T: Copy + PartialEq + 'static>(
     id: &'static str,
     editor: WeakEntity<SourceEditor>,
@@ -1619,7 +1620,7 @@ fn percent_slider(state: &Entity<SliderState>, value: f32) -> Div {
         .child(div().w(px(40.)).text_xs().child(trf!("{:.0} %", "{:.0}%", value * 100.)))
 }
 
-/// Interruptor pequeño del editor; `set` recibe el valor nuevo. La etiqueta,
+/// Interruptor pequeÃ±o del editor; `set` recibe el valor nuevo. La etiqueta,
 /// si lleva, la pone quien lo usa.
 fn flag(
     id: &'static str,
@@ -1631,7 +1632,7 @@ fn flag(
 }
 
 /// Nombre visible de un estilo de `ChatFeed::PRESETS` (el original, en
-/// español, sigue sirviendo de identificador).
+/// espaÃ±ol, sigue sirviendo de identificador).
 fn chat_preset_label(name: &'static str) -> &'static str {
     match name {
         "Burbujas" => tr("Burbujas", "Bubbles"),
@@ -1641,7 +1642,7 @@ fn chat_preset_label(name: &'static str) -> &'static str {
     }
 }
 
-/// Muestra del color + campo hexadecimal (avisa si no es válido).
+/// Muestra del color + campo hexadecimal (avisa si no es vÃ¡lido).
 fn color_input(state: &Entity<InputState>, cx: &App) -> Div {
     let valid = parse_hex_color(&state.read(cx).value());
     let swatch: Option<Hsla> = valid.map(|v| rgb(v).into());
@@ -1661,7 +1662,7 @@ fn color_input(state: &Entity<InputState>, cx: &App) -> Div {
         .when(valid.is_none(), |el| el.child(div().text_xs().text_color(palette::warn()).child(tr("Usa #RRGGBB", "Use #RRGGBB"))))
 }
 
-/// Texto de ayuda o unidad, pequeño y atenuado.
+/// Texto de ayuda o unidad, pequeÃ±o y atenuado.
 fn hint(text: impl IntoElement, cx: &App) -> Div {
     div().text_xs().text_color(cx.theme().muted_foreground).child(text)
 }
@@ -1682,22 +1683,22 @@ impl Render for SourceEditor {
         let opacity = self.opacity.read(cx).value().start();
         let id = self.source_id;
         // Una sola copia de la fuente por render (la ventana puede rehacer este
-        // diálogo con cada frame del preview).
+        // diÃ¡logo con cada frame del preview).
         let main = self.main.upgrade();
         let current = main.as_ref().and_then(|main| main.read(cx).source(id));
-        // Tamaño original y recorte actual, para orientar al usuario.
+        // TamaÃ±o original y recorte actual, para orientar al usuario.
         let native = main.as_ref().and_then(|main| main.read(cx).engine.native_size(id));
         let crop = current.as_ref().map(|s| s.crop).unwrap_or_default();
         let cropped = !crop.is_empty();
         let crop_hint = match native {
             Some(n) => {
                 let (vw, vh) = crop.visible(n);
-                format!("Original {:.0}×{:.0} · visible {vw:.0}×{vh:.0}", n.0, n.1)
+                format!("Original {:.0}Ã—{:.0} Â· visible {vw:.0}Ã—{vh:.0}", n.0, n.1)
             }
-            None => tr("Esperando la primera imagen de la fuente…", "Waiting for the source's first frame…").to_string(),
+            None => tr("Esperando la primera imagen de la fuenteâ€¦", "Waiting for the source's first frameâ€¦").to_string(),
         };
         let kind = current.as_ref().map(|s| &s.kind);
-        // La cuenta atrás tiene su propia sección (incluye tamaño y color de letra).
+        // La cuenta atrÃ¡s tiene su propia secciÃ³n (incluye tamaÃ±o y color de letra).
         let countdown = match kind {
             Some(SourceKind::Countdown(c)) if self.countdown.is_some() => Some(c),
             _ => None,
@@ -1738,14 +1739,14 @@ impl Render for SourceEditor {
             .children(alert_rows)
             .when_some(self.text.as_ref(), |el, text| el.child(row(tr("Texto", "Text"), Input::new(text), app)))
             .when(!is_countdown, |el| {
-                el.when_some(self.font_size.as_ref(), |el, size| el.child(row(tr("Tamaño (px)", "Size (px)"), Input::new(size), app)))
+                el.when_some(self.font_size.as_ref(), |el, size| el.child(row(tr("TamaÃ±o (px)", "Size (px)"), Input::new(size), app)))
                     .when_some(self.color.as_ref(), |el, color| el.child(color_row("Color", color, app)))
             })
             .when_some(self.path.as_ref(), |el, path| el.child(row(tr("Archivo", "File"), Input::new(path), app)))
             .children(browser_rows)
             .when_some(video, |el, (looping, muted)| {
                 el.child(row(
-                    tr("Reproducción", "Playback"),
+                    tr("ReproducciÃ³n", "Playback"),
                     h_flex()
                         .gap_4()
                         .child(
@@ -1760,14 +1761,14 @@ impl Render for SourceEditor {
                 ))
             })
             .child(row(
-                tr("Posición", "Position"),
+                tr("PosiciÃ³n", "Position"),
                 h_flex().gap_2().child(Input::new(&self.rect[0]).prefix(div().text_xs().child("X"))).child(
                     Input::new(&self.rect[1]).prefix(div().text_xs().child("Y")),
                 ),
                 app,
             ))
             .child(row(
-                tr("Tamaño", "Size"),
+                tr("TamaÃ±o", "Size"),
                 h_flex().gap_2().child(Input::new(&self.rect[2]).prefix(div().text_xs().child(tr("An", "W")))).child(
                     Input::new(&self.rect[3]).prefix(div().text_xs().child(tr("Al", "H"))),
                 ),
@@ -1789,8 +1790,8 @@ impl Render for SourceEditor {
                         .child(hint(crop_hint, app))
                         .child(hint(
                             tr(
-                                "En el preview: arrastra los tiradores laterales, o ⌥ + esquina.",
-                                "In the preview: drag the side handles, or ⌥ + corner.",
+                                "En el preview: arrastra los tiradores laterales, o âŒ¥ + esquina.",
+                                "In the preview: drag the side handles, or âŒ¥ + corner.",
                             ),
                             app,
                         )),
@@ -1824,8 +1825,8 @@ impl Render for SourceEditor {
                             Button::new("actual-size")
                                 .small()
                                 .outline()
-                                .label(tr("Tamaño real", "Actual size"))
-                                .tooltip(tr("Caja al tamaño de la letra (1:1), sin escalar", "Box at the font size (1:1), unscaled"))
+                                .label(tr("TamaÃ±o real", "Actual size"))
+                                .tooltip(tr("Caja al tamaÃ±o de la letra (1:1), sin escalar", "Box at the font size (1:1), unscaled"))
                                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                     this.main.update(cx, |m, cx| m.countdown_actual_size(id, cx)).ok();
                                     this.reload_rect(window, cx);
@@ -1850,9 +1851,9 @@ impl Render for SourceEditor {
 pub fn edit_source(m: &mut MainView, id: u64, window: &mut Window, cx: &mut Context<MainView>) {
     let main = cx.entity().downgrade();
     let Some(source) = m.source(id) else { return };
-    let title = format!("{} · {}", source.kind.type_label(), source.name);
+    let title = format!("{} Â· {}", source.kind.type_label(), source.name);
     let entity = cx.new(|cx| SourceEditor::new(m, id, source, main, window, cx));
-    // Cacheado: la capa de diálogos se rehace con cada frame del preview.
+    // Cacheado: la capa de diÃ¡logos se rehace con cada frame del preview.
     let body = cx.new(|_| super::measured::Measured::new(entity));
     window.open_dialog(cx, move |dialog, _, cx| {
         dialog
@@ -1878,7 +1879,7 @@ mod tests {
         let screens = label_screens(&displays, &names, 4);
         let titles: Vec<&str> = screens.iter().map(|s| s.title.as_str()).collect();
         assert_eq!(titles, ["Elgato Prompter", "DELL P2419H (1)", "DELL P2419H (2)", "Pantalla 4"]);
-        assert_eq!(screens[1].detail, "1920×1080 puntos · principal");
-        assert_eq!(screens[0].detail, "1024×600 puntos");
+        assert_eq!(screens[1].detail, "1920Ã—1080 puntos Â· principal");
+        assert_eq!(screens[0].detail, "1024Ã—600 puntos");
     }
 }

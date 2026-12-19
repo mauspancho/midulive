@@ -1,10 +1,10 @@
-//! Fuente de navegador: una página web (WKWebView) en una ventana fuera de
-//! pantalla de la que se toman instantáneas a los fps de la fuente.
+﻿#[cfg(target_os = "macos")]\n//! Fuente de navegador: una pÃ¡gina web (WKWebView) en una ventana fuera de
+//! pantalla de la que se toman instantÃ¡neas a los fps de la fuente.
 //!
-//! Sólo existe mientras alguna escena que se ve la usa (la sesión de captura se
-//! crea y se suelta como las demás) y sólo se capturan instantáneas mientras
-//! algo consume frames: el preview está visible o hay emisión o grabación.
-//! WebKit sólo se puede usar en el hilo principal: todo lo que toca la página
+//! SÃ³lo existe mientras alguna escena que se ve la usa (la sesiÃ³n de captura se
+//! crea y se suelta como las demÃ¡s) y sÃ³lo se capturan instantÃ¡neas mientras
+//! algo consume frames: el preview estÃ¡ visible o hay emisiÃ³n o grabaciÃ³n.
+//! WebKit sÃ³lo se puede usar en el hilo principal: todo lo que toca la pÃ¡gina
 //! pasa por la cola principal de GCD.
 
 use super::capture::FrameSlot;
@@ -24,29 +24,29 @@ use std::time::{Duration, Instant};
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
-/// Una instantánea que no termina en este tiempo: la página está colgada.
+/// Una instantÃ¡nea que no termina en este tiempo: la pÃ¡gina estÃ¡ colgada.
 const SNAPSHOT_STUCK: Duration = Duration::from_secs(5);
-/// Segundos seguidos de instantáneas fallidas (el proceso de la página murió:
-/// WebKit no lo relanza solo) tras los que se rehace la página.
+/// Segundos seguidos de instantÃ¡neas fallidas (el proceso de la pÃ¡gina muriÃ³:
+/// WebKit no lo relanza solo) tras los que se rehace la pÃ¡gina.
 const FAILING_SECS: u64 = 3;
-/// Entre dos reaperturas de la misma página; si tras rehacerla sigue sin
+/// Entre dos reaperturas de la misma pÃ¡gina; si tras rehacerla sigue sin
 /// dibujarse, cada vez se espera el doble (hasta `RECREATE_MAX`).
 const RECREATE_EVERY: Duration = Duration::from_secs(10);
 const RECREATE_MAX: Duration = Duration::from_secs(300);
 
-/// Lo que comparten la página vigente (en el hilo principal) y su reloj.
+/// Lo que comparten la pÃ¡gina vigente (en el hilo principal) y su reloj.
 /// Cada apertura crea su propio `PageHealth` y marca `alive = false` al cerrarla:
-/// así un callback rezagado de una página colgada nunca pisa la nueva.
+/// asÃ­ un callback rezagado de una pÃ¡gina colgada nunca pisa la nueva.
 #[derive(Clone)]
 struct PageHealth {
     alive: Arc<AtomicBool>,
-    /// Hay una instantánea en curso en esta instancia.
+    /// Hay una instantÃ¡nea en curso en esta instancia.
     busy: Arc<AtomicBool>,
-    /// Instantáneas fallidas seguidas.
+    /// InstantÃ¡neas fallidas seguidas.
     failures: Arc<AtomicU32>,
-    /// Instantáneas que salieron bien.
+    /// InstantÃ¡neas que salieron bien.
     drawn: Arc<AtomicU64>,
-    /// El proceso `WebContent` murió (lo avisa `WKNavigationDelegate`).
+    /// El proceso `WebContent` muriÃ³ (lo avisa `WKNavigationDelegate`).
     crashed: Arc<AtomicBool>,
 }
 
@@ -62,15 +62,15 @@ impl PageHealth {
     }
 }
 
-/// Página cargada y su bandera de vida. Vive en el hilo principal.
+/// PÃ¡gina cargada y su bandera de vida. Vive en el hilo principal.
 type Page = (WebPage, Arc<AtomicBool>);
 
 thread_local! {
-    /// Páginas abiertas, por id. Sólo se toca desde el hilo principal.
+    /// PÃ¡ginas abiertas, por id. SÃ³lo se toca desde el hilo principal.
     static PAGES: RefCell<HashMap<u64, Page>> = RefCell::new(HashMap::new());
 }
 
-/// Sesión de captura de una página. Al soltarla se cierra la página.
+/// SesiÃ³n de captura de una pÃ¡gina. Al soltarla se cierra la pÃ¡gina.
 pub struct BrowserCapture {
     id: u64,
     stop: Arc<AtomicBool>,
@@ -88,7 +88,7 @@ fn snapshot_stride(fps: u64, still: Duration) -> u64 {
 }
 
 impl BrowserCapture {
-    /// `active`: hay alguien consumiendo frames (preview visible o emisión).
+    /// `active`: hay alguien consumiendo frames (preview visible o emisiÃ³n).
     pub fn start(source: &BrowserSource, slot: Arc<FrameSlot>, active: Arc<AtomicBool>) -> Self {
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         let stop = Arc::new(AtomicBool::new(false));
@@ -123,7 +123,7 @@ impl BrowserCapture {
                 } else {
                     next = now;
                 }
-                // Sin consumidores (ventana oculta y sin emisión) la página se duerme.
+                // Sin consumidores (ventana oculta y sin emisiÃ³n) la pÃ¡gina se duerme.
                 let consuming = active.load(Ordering::Relaxed);
                 if consuming != awake {
                     awake = consuming;
@@ -132,12 +132,12 @@ impl BrowserCapture {
                 }
                 let now = Instant::now();
                 if !consuming {
-                    // La espera de una instantánea sólo cuenta mientras se piden.
+                    // La espera de una instantÃ¡nea sÃ³lo cuenta mientras se piden.
                     requested_at = now;
                     continue;
                 }
-                // Una página colgada no termina su instantánea; una cuyo proceso
-                // `WebContent` murió lo avisa al momento o acumula fallos. Se rehace.
+                // Una pÃ¡gina colgada no termina su instantÃ¡nea; una cuyo proceso
+                // `WebContent` muriÃ³ lo avisa al momento o acumula fallos. Se rehace.
                 let crashed = health.crashed.load(Ordering::Acquire);
                 let stuck = health.busy.load(Ordering::Acquire)
                     && now.saturating_duration_since(requested_at) >= SNAPSHOT_STUCK;
@@ -156,11 +156,11 @@ impl BrowserCapture {
                     recreated_at = Some(now);
                     requested_at = now;
                     let why = if crashed {
-                        "cerró su proceso web"
+                        "cerrÃ³ su proceso web"
                     } else if stuck {
                         "no responde"
                     } else {
-                        "dejó de dibujarse"
+                        "dejÃ³ de dibujarse"
                     };
                     log::warn!("La fuente de navegador de {} {why}: se vuelve a abrir", host_of(&page_source.url));
                     health.alive.store(false, Ordering::Release);
@@ -181,7 +181,7 @@ impl BrowserCapture {
                     let (total, shown) = (drawn.load(Ordering::Relaxed), slot.generation());
                     let secs = now.saturating_duration_since(rate_since).as_secs_f64();
                     log::info!(
-                        "navegador {}: {:.1} instantáneas/s, {:.1} distintas (pedidas a {fps})",
+                        "navegador {}: {:.1} instantÃ¡neas/s, {:.1} distintas (pedidas a {fps})",
                         host_of(&page_source.url),
                         (total - rate_drawn) as f64 / secs,
                         (shown - rate_shown) as f64 / secs,
@@ -198,7 +198,7 @@ impl BrowserCapture {
                         continue;
                     }
                 }
-                // Una instantánea en curso como mucho; sin consumidores, ninguna.
+                // Una instantÃ¡nea en curso como mucho; sin consumidores, ninguna.
                 if health.busy.swap(true, Ordering::AcqRel) {
                     continue;
                 }
@@ -222,14 +222,14 @@ impl Drop for BrowserCapture {
     }
 }
 
-/// Sólo el servidor de una URL: las de los overlays llevan su clave en la ruta
-/// o en los parámetros, y el registro no debe guardarla.
+/// SÃ³lo el servidor de una URL: las de los overlays llevan su clave en la ruta
+/// o en los parÃ¡metros, y el registro no debe guardarla.
 fn host_of(url: &str) -> &str {
     let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
     rest.split(['/', '?', '#']).next().unwrap_or_default()
 }
 
-/// JavaScript que añade `css` a la página como hoja de estilos.
+/// JavaScript que aÃ±ade `css` a la pÃ¡gina como hoja de estilos.
 fn css_script(css: &str) -> String {
     let literal = serde_json::to_string(css).unwrap_or_else(|_| "\"\"".into());
     format!(
@@ -246,7 +246,7 @@ fn open_page(id: u64, source: &BrowserSource, slot: Arc<FrameSlot>, health: Page
     let pool = BufferPool::new(size.0 as u32, size.1 as u32, kCVPixelFormatType_32BGRA, ColorMatrix::Bt709).map(Arc::new);
     let last = Arc::new(Mutex::new(None::<PixelBuffer>));
     let script = (!source.css.trim().is_empty()).then(|| css_script(&source.css));
-    // WebKit conserva el bloque hasta terminar la instantánea, incluso si se cierra la página.
+    // WebKit conserva el bloque hasta terminar la instantÃ¡nea, incluso si se cierra la pÃ¡gina.
     let PageHealth { alive, busy, failures, drawn, crashed } = health;
     let alive_cb = alive.clone();
     let terminated_out = Arc::new(Mutex::new(None::<Arc<AtomicBool>>));
@@ -279,7 +279,7 @@ fn open_page(id: u64, source: &BrowserSource, slot: Arc<FrameSlot>, health: Page
                     if alive.load(Ordering::Acquire)
                         && let Some(frame) = draw(&cg, &pool)
                     {
-                        // Una página quieta da la misma imagen: no se publica y el
+                        // Una pÃ¡gina quieta da la misma imagen: no se publica y el
                         // compositor no recompone ni repinta el preview por ella.
                         let mut last = last.lock();
                         if !last.as_ref().is_some_and(|previous| same_pixels(previous, &frame, size))
@@ -295,7 +295,7 @@ fn open_page(id: u64, source: &BrowserSource, slot: Arc<FrameSlot>, health: Page
     });
     *terminated_out.lock() = Some(page.terminated_flag());
     if !page.load(&url) {
-        log::warn!("URL no válida en una fuente de navegador: {url}");
+        log::warn!("URL no vÃ¡lida en una fuente de navegador: {url}");
     }
     PAGES.with(|pages| pages.borrow_mut().insert(id, (page, alive)));
 }
@@ -331,18 +331,18 @@ fn snapshot(id: u64, busy: Arc<AtomicBool>) {
     });
 }
 
-/// Vuelca la instantánea en un buffer BGRA premultiplicado con IOSurface.
+/// Vuelca la instantÃ¡nea en un buffer BGRA premultiplicado con IOSurface.
 fn draw(cg: &CGImage, pool: &BufferPool) -> Option<PixelBuffer> {
     let mut buffer = pool.next_mut()?;
     // WebKit entrega sRGB: en un contexto sRGB se copia sin convertir el color
-    // (con DeviceRGB, CoreGraphics convertía cada píxel para dar lo mismo).
-    // Copia (sin mezclar): la instantánea cubre todo el buffer, así que no
+    // (con DeviceRGB, CoreGraphics convertÃ­a cada pÃ­xel para dar lo mismo).
+    // Copia (sin mezclar): la instantÃ¡nea cubre todo el buffer, asÃ­ que no
     // hace falta borrar antes lo que quedara del frame anterior del pool.
     let color_space = platform::cg::srgb()?;
     buffer.draw_image(cg, &color_space).then(|| buffer.into_shared())
 }
 
-/// ¿Los dos buffers (BGRA del mismo pool) tienen los mismos píxeles?
+/// Â¿Los dos buffers (BGRA del mismo pool) tienen los mismos pÃ­xeles?
 fn same_pixels(a: &PixelBuffer, b: &PixelBuffer, (w, h): (usize, usize)) -> bool {
     if a == b {
         return true;

@@ -1,4 +1,4 @@
-//! Codificador de vídeo con VideoToolbox (H.264 / HEVC, hardware o software).
+﻿#[cfg(target_os = "macos")]\n//! Codificador de vÃ­deo con VideoToolbox (H.264 / HEVC, hardware o software).
 
 use super::flv::{self, MediaPacket};
 use super::sys::{BufferPool, ColorMatrix, PixelBuffer, as_cfdict, dict, set_bool};
@@ -25,22 +25,22 @@ pub struct VideoEncoderConfig {
     pub kind: EncoderKind,
     pub profile: H264Profile,
     pub rate_control: RateControl,
-    /// `true` en directo (baja latencia); `false` en grabación local (más margen de calidad).
+    /// `true` en directo (baja latencia); `false` en grabaciÃ³n local (mÃ¡s margen de calidad).
     pub real_time: bool,
     /// Calidad constante (0.0..=1.0) en VideoToolbox: cuando se indica, reemplaza
-    /// CBR/ABR para mantener un QP bajo constante incluso en pantallas estáticas.
+    /// CBR/ABR para mantener un QP bajo constante incluso en pantallas estÃ¡ticas.
     pub quality: Option<f32>,
 }
 
 pub type PacketSink = Box<dyn Fn(MediaPacket) + Send + Sync>;
 
-/// Para qué hace falta un keyframe.
+/// Para quÃ© hace falta un keyframe.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyframeNeed {
-    /// Un destino o una grabación empieza (o se resincroniza): en el siguiente frame.
+    /// Un destino o una grabaciÃ³n empieza (o se resincroniza): en el siguiente frame.
     Now,
-    /// Un destino descartó frames por congestión. Basta el siguiente GOP: un
-    /// keyframe forzado lo pagarían en calidad todos los destinos del codificador.
+    /// Un destino descartÃ³ frames por congestiÃ³n. Basta el siguiente GOP: un
+    /// keyframe forzado lo pagarÃ­an en calidad todos los destinos del codificador.
     Recovery,
 }
 
@@ -48,38 +48,38 @@ pub enum KeyframeNeed {
 pub type KeyframeRequester = Arc<dyn Fn(Option<u8>, KeyframeNeed) + Send + Sync>;
 
 /// Momento del lienzo de un frame. Los GOP se cuentan en ticks del lienzo,
-/// así todas las calidades de un lienzo ponen el keyframe en el mismo frame
+/// asÃ­ todas las calidades de un lienzo ponen el keyframe en el mismo frame
 /// (Twitch Enhanced las corta a la vez para cambiar de calidad).
 #[derive(Clone, Copy, Debug)]
 pub struct FrameTick {
-    /// Tick del lienzo desde que empezó la codificación.
+    /// Tick del lienzo desde que empezÃ³ la codificaciÃ³n.
     pub index: u64,
     /// Ticks por segundo del lienzo.
     pub fps: u32,
-    /// Un GOP sólo empieza en ticks múltiplos de este valor: los que reciben
+    /// Un GOP sÃ³lo empieza en ticks mÃºltiplos de este valor: los que reciben
     /// todos los codificadores del lienzo (mcm de sus divisores).
     pub align: u64,
 }
 
-/// Una petición de recuperación sólo adelanta el keyframe si el siguiente GOP
-/// tardaría más que esto (intervalos de keyframe largos).
+/// Una peticiÃ³n de recuperaciÃ³n sÃ³lo adelanta el keyframe si el siguiente GOP
+/// tardarÃ­a mÃ¡s que esto (intervalos de keyframe largos).
 const RECOVERY_MAX_WAIT_SEC: u64 = 3;
 /// Sin GOP previo.
 const NO_GOP: u64 = u64::MAX;
 
-/// Cuándo va cada keyframe. Las calidades de Twitch Enhanced comparten uno: el
+/// CuÃ¡ndo va cada keyframe. Las calidades de Twitch Enhanced comparten uno: el
 /// primer codificador que pasa por un tick decide por todos. Si no, una
-/// petición que llega mientras se codifica un tick (desde el hilo de un
-/// destino) caería en ese tick en unas calidades y en el siguiente en otras.
+/// peticiÃ³n que llega mientras se codifica un tick (desde el hilo de un
+/// destino) caerÃ­a en ese tick en unas calidades y en el siguiente en otras.
 pub struct KeyframeClock(Mutex<ClockState>);
 
 struct ClockState {
     now: bool,
     recovery: bool,
-    /// GOP (tick / ticks por GOP) del último keyframe programado.
+    /// GOP (tick / ticks por GOP) del Ãºltimo keyframe programado.
     last_gop: u64,
     last_key_tick: u64,
-    /// Último tick decidido y si llevaba keyframe.
+    /// Ãšltimo tick decidido y si llevaba keyframe.
     decided: Option<(u64, bool)>,
 }
 
@@ -102,8 +102,8 @@ impl KeyframeClock {
         }
     }
 
-    /// ¿Va un keyframe en este tick? Al empezar cada GOP, cuando se pidió uno
-    /// para ya o cuando una recuperación esperaría demasiado al siguiente GOP.
+    /// Â¿Va un keyframe en este tick? Al empezar cada GOP, cuando se pidiÃ³ uno
+    /// para ya o cuando una recuperaciÃ³n esperarÃ­a demasiado al siguiente GOP.
     fn decide(&self, tick: FrameTick, keyframe_sec: u32) -> bool {
         let mut state = self.0.lock();
         if let Some((index, keyframe)) = state.decided
@@ -139,24 +139,24 @@ impl KeyframeClock {
 struct CallbackCtx {
     sink: PacketSink,
     hevc: bool,
-    /// Pista de vídeo de los paquetes (Enhanced RTMP multipista; 0 normalmente).
+    /// Pista de vÃ­deo de los paquetes (Enhanced RTMP multipista; 0 normalmente).
     track: u8,
     last_config: Mutex<Vec<u8>>,
     encoded: AtomicU64,
     failed: AtomicU64,
-    /// Sesión vigente: lo que entregue una sesión ya sustituida se descarta
-    /// (iría detrás del keyframe de la nueva con tiempos anteriores).
+    /// SesiÃ³n vigente: lo que entregue una sesiÃ³n ya sustituida se descarta
+    /// (irÃ­a detrÃ¡s del keyframe de la nueva con tiempos anteriores).
     generation: AtomicU64,
     /// Errores seguidos que devuelve VideoToolbox en el callback.
     failing: AtomicU32,
-    /// Última vez (`sys::now_ns`) que la sesión vigente llamó al callback.
+    /// Ãšltima vez (`sys::now_ns`) que la sesiÃ³n vigente llamÃ³ al callback.
     last_output_ns: AtomicU64,
 }
 
-/// La sesión de VideoToolbox en uso y lo que se averiguó al crearla.
+/// La sesiÃ³n de VideoToolbox en uso y lo que se averiguÃ³ al crearla.
 struct Live {
     session: Arc<CompressionSession>,
-    /// La sesión acepta `ConstantBitRate` (si no, va por bitrate medio con límites).
+    /// La sesiÃ³n acepta `ConstantBitRate` (si no, va por bitrate medio con lÃ­mites).
     cbr: bool,
     /// VideoToolbox confirma que codifica el chip (`None`: no lo informa).
     hardware: Option<bool>,
@@ -170,39 +170,39 @@ pub struct VideoEncoder {
     bitrate_kbps: AtomicU32,
 }
 
-/// Lo que comparte el codificador con el hilo que recrea su sesión.
+/// Lo que comparte el codificador con el hilo que recrea su sesiÃ³n.
 struct Shared {
     live: Mutex<Live>,
     keyframes: Arc<KeyframeClock>,
-    /// Envíos seguidos que VideoToolbox ha rechazado.
+    /// EnvÃ­os seguidos que VideoToolbox ha rechazado.
     rejected: AtomicU32,
-    /// Hay un hilo creando la sesión de reemplazo.
+    /// Hay un hilo creando la sesiÃ³n de reemplazo.
     rebuilding: AtomicBool,
     last_rebuild: Mutex<Option<Instant>>,
     rebuilds: AtomicU64,
-    /// Lo que informa la sesión vigente (ver `Live::hardware`): 0 no lo dice,
-    /// 1 software, 2 hardware. Fuera del cerrojo de la sesión, que se mantiene
-    /// durante cada envío: la interfaz lo consulta cada segundo.
+    /// Lo que informa la sesiÃ³n vigente (ver `Live::hardware`): 0 no lo dice,
+    /// 1 software, 2 hardware. Fuera del cerrojo de la sesiÃ³n, que se mantiene
+    /// durante cada envÃ­o: la interfaz lo consulta cada segundo.
     hardware: AtomicU8,
-    /// Último envío (`sys::now_ns`) y desde cuándo se cuenta un silencio del
-    /// callback (se reinicia al instalar una sesión o tras un hueco de envíos).
+    /// Ãšltimo envÃ­o (`sys::now_ns`) y desde cuÃ¡ndo se cuenta un silencio del
+    /// callback (se reinicia al instalar una sesiÃ³n o tras un hueco de envÃ­os).
     last_submit_ns: AtomicU64,
     stall_from_ns: AtomicU64,
 }
 
-/// `kVTInvalidSessionErr`: la sesión ya no sirve (p. ej. el sistema reinició el Media Engine).
+/// `kVTInvalidSessionErr`: la sesiÃ³n ya no sirve (p. ej. el sistema reiniciÃ³ el Media Engine).
 const INVALID_SESSION: i32 = -12903;
 /// `kVTVideoEncoderMalfunctionErr`.
 const ENCODER_MALFUNCTION: i32 = -12911;
-/// Entre dos intentos de recrear la sesión.
+/// Entre dos intentos de recrear la sesiÃ³n.
 const REBUILD_COOLDOWN: Duration = Duration::from_secs(2);
-/// Una sesión que acepta frames pero no entrega nada durante este tiempo está
-/// colgada. Si dejan de enviarse frames más de la mitad, la cuenta vuelve a
+/// Una sesiÃ³n que acepta frames pero no entrega nada durante este tiempo estÃ¡
+/// colgada. Si dejan de enviarse frames mÃ¡s de la mitad, la cuenta vuelve a
 /// empezar (ver `stall_reference`).
 const OUTPUT_STALL_NS: u64 = 3_000_000_000;
 
-/// Desde cuándo se cuenta el silencio del callback al enviar en `now` (el
-/// envío anterior fue en `previous`): tras un hueco de envíos, desde ahora.
+/// Desde cuÃ¡ndo se cuenta el silencio del callback al enviar en `now` (el
+/// envÃ­o anterior fue en `previous`): tras un hueco de envÃ­os, desde ahora.
 fn stall_reference(now: u64, previous: u64, from: u64) -> u64 {
     if now.saturating_sub(previous) > OUTPUT_STALL_NS / 2 { now } else { from }
 }
@@ -215,7 +215,7 @@ fn hardware_code(hardware: Option<bool>) -> u8 {
     }
 }
 
-/// Bitrate medio con un límite duro por ventana de 1 s.
+/// Bitrate medio con un lÃ­mite duro por ventana de 1 s.
 fn set_average(s: &CompressionSession, bps: i32, rate_control: RateControl, real_time: bool) -> bool {
     let ok = s.set(kVTCompressionPropertyKey_AverageBitRate(), &CFNumber::new_i32(bps)) == 0;
     let factor = match (rate_control, real_time) {
@@ -230,14 +230,14 @@ fn set_average(s: &CompressionSession, bps: i32, rate_control: RateControl, real
     ok
 }
 
-/// Lo que VideoToolbox dice que usa de verdad la sesión.
+/// Lo que VideoToolbox dice que usa de verdad la sesiÃ³n.
 fn using_hardware(s: &CompressionSession) -> Option<bool> {
     let value = s.get(kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder())?;
     value.downcast_ref::<CFBoolean>().map(|b| b.as_bool())
 }
 
-/// Crea y configura una sesión que publica con `ctx`. Pasa a ser la vigente
-/// cuando se publica su generación (la devuelta) con [`install`].
+/// Crea y configura una sesiÃ³n que publica con `ctx`. Pasa a ser la vigente
+/// cuando se publica su generaciÃ³n (la devuelta) con [`install`].
 fn open_session(cfg: &VideoEncoderConfig, input_size: (u32, u32), kbps: u32, ctx: &Arc<CallbackCtx>) -> Result<(Live, u64)> {
     let trace_timings = super::frame_timings_enabled();
     let start = trace_timings.then(std::time::Instant::now);
@@ -260,7 +260,7 @@ fn open_session(cfg: &VideoEncoderConfig, input_size: (u32, u32), kbps: u32, ctx
         cfg.height as i32,
         codec,
         Some(as_cfdict(&spec)),
-        // Los frames salen del pool NV12 del compositor con este tamaño.
+        // Los frames salen del pool NV12 del compositor con este tamaÃ±o.
         Some((input_size.0, input_size.1, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)),
         move |sample| on_output(&callback_ctx, generation, sample),
     );
@@ -279,7 +279,7 @@ fn open_session(cfg: &VideoEncoderConfig, input_size: (u32, u32), kbps: u32, ctx
     let bps = (u64::from(kbps.clamp(100, 500_000)) * 1000).min(i32::MAX as u64) as i32;
     let fps = cfg.fps.clamp(1, 1000) as i32;
     s.set(kVTCompressionPropertyKey_RealTime(), CFBoolean::new(cfg.real_time));
-    // Evita que VideoToolbox sacrifique nitidez por velocidad o ahorro de energía.
+    // Evita que VideoToolbox sacrifique nitidez por velocidad o ahorro de energÃ­a.
     s.set(kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality(), CFBoolean::new(false));
     s.set(kVTCompressionPropertyKey_MaximizePowerEfficiency(), CFBoolean::new(false));
     s.set(kVTCompressionPropertyKey_AllowFrameReordering(), CFBoolean::new(false));
@@ -298,15 +298,15 @@ fn open_session(cfg: &VideoEncoderConfig, input_size: (u32, u32), kbps: u32, ctx
     }
     s.set(kVTCompressionPropertyKey_ExpectedFrameRate(), &CFNumber::new_i32(fps));
     // Los keyframes los pide `VideoEncoder::keyframe_at` en ticks del lienzo.
-    // VideoToolbox sólo pone uno si pasa un segundo más sin ninguno (p. ej. si
+    // VideoToolbox sÃ³lo pone uno si pasa un segundo mÃ¡s sin ninguno (p. ej. si
     // el lienzo deja de componer un rato): con su propia cuenta, cada calidad
-    // lo pondría en un frame distinto o repetiría el nuestro un frame antes.
+    // lo pondrÃ­a en un frame distinto o repetirÃ­a el nuestro un frame antes.
     let key_sec = cfg.keyframe_sec.clamp(1, 10) as i32 + 1;
     s.set(kVTCompressionPropertyKey_MaxKeyFrameInterval(), &CFNumber::new_i32(fps * key_sec));
     s.set(kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration(), &CFNumber::new_f64(key_sec as f64));
     s.set(kVTCompressionPropertyKey_ColorPrimaries(), kCVImageBufferColorPrimaries_ITU_R_709_2());
     // Coincide con los buffers del compositor (sRGB) para que VideoToolbox no
-    // aplique una conversión de transferencia y QuickTime conserve el contraste original.
+    // aplique una conversiÃ³n de transferencia y QuickTime conserve el contraste original.
     s.set(kVTCompressionPropertyKey_TransferFunction(), kCVImageBufferTransferFunction_sRGB());
     s.set(kVTCompressionPropertyKey_YCbCrMatrix(), kCVImageBufferYCbCrMatrix_ITU_R_709_2());
 
@@ -328,7 +328,7 @@ fn open_session(cfg: &VideoEncoderConfig, input_size: (u32, u32), kbps: u32, ctx
     warm_up(s, input_size, fps);
     if let (Some(start), Some(ready)) = (start, ready) {
         log::info!(
-            "VideoToolbox {}×{}: preparar={:.2} ms precalentar={:.2} ms",
+            "VideoToolbox {}Ã—{}: preparar={:.2} ms precalentar={:.2} ms",
             cfg.width,
             cfg.height,
             ready.saturating_duration_since(start).as_secs_f64() * 1000.0,
@@ -338,7 +338,7 @@ fn open_session(cfg: &VideoEncoderConfig, input_size: (u32, u32), kbps: u32, ctx
     Ok((Live { session: Arc::new(session), cbr, hardware }, generation))
 }
 
-/// Hace vigente la sesión `live`: desde aquí se descarta lo que entregue la anterior.
+/// Hace vigente la sesiÃ³n `live`: desde aquÃ­ se descarta lo que entregue la anterior.
 fn install(shared: &Shared, ctx: &CallbackCtx, (live, generation): (Live, u64)) -> Live {
     let mut current = shared.live.lock();
     shared.hardware.store(hardware_code(live.hardware), Ordering::Relaxed);
@@ -346,7 +346,7 @@ fn install(shared: &Shared, ctx: &CallbackCtx, (live, generation): (Live, u64)) 
     ctx.failing.store(0, Ordering::Relaxed);
     ctx.generation.store(generation, Ordering::Release);
     shared.rejected.store(0, Ordering::Relaxed);
-    // La sesión nueva empieza en keyframe (y, en un grupo, todas las calidades con ella).
+    // La sesiÃ³n nueva empieza en keyframe (y, en un grupo, todas las calidades con ella).
     shared.keyframes.request(KeyframeNeed::Now);
     std::mem::replace(&mut *current, live)
 }
@@ -356,15 +356,15 @@ impl VideoEncoder {
         Self::new_track(cfg, 0, (cfg.width, cfg.height), sink)
     }
 
-    /// Codificador cuyos paquetes van a la pista `track` de una conexión
-    /// multipista. Acepta frames de cualquier tamaño: VideoToolbox los escala
-    /// al de la sesión (así cada calidad sale del mismo frame compuesto).
+    /// Codificador cuyos paquetes van a la pista `track` de una conexiÃ³n
+    /// multipista. Acepta frames de cualquier tamaÃ±o: VideoToolbox los escala
+    /// al de la sesiÃ³n (asÃ­ cada calidad sale del mismo frame compuesto).
     pub fn new_track(cfg: &VideoEncoderConfig, track: u8, input_size: (u32, u32), sink: PacketSink) -> Result<Self> {
         Self::new_in_group(cfg, track, input_size, sink, KeyframeClock::new())
     }
 
     /// Como [`Self::new_track`], con los keyframes de `keyframes` (compartido por
-    /// las calidades de una misma conexión).
+    /// las calidades de una misma conexiÃ³n).
     pub fn new_in_group(
         cfg: &VideoEncoderConfig,
         track: u8,
@@ -406,7 +406,7 @@ impl VideoEncoder {
         })
     }
 
-    /// ¿Codifica el chip? (`None`: VideoToolbox no lo informa).
+    /// Â¿Codifica el chip? (`None`: VideoToolbox no lo informa).
     pub fn hardware(&self) -> Option<bool> {
         match self.shared.hardware.load(Ordering::Relaxed) {
             0 => None,
@@ -414,12 +414,12 @@ impl VideoEncoder {
         }
     }
 
-    /// Bitrate de vídeo actual (kbps).
+    /// Bitrate de vÃ­deo actual (kbps).
     pub fn bitrate_kbps(&self) -> u32 {
         self.bitrate_kbps.load(Ordering::Relaxed)
     }
 
-    /// Cambia el bitrate sin reiniciar la sesión (bitrate dinámico).
+    /// Cambia el bitrate sin reiniciar la sesiÃ³n (bitrate dinÃ¡mico).
     /// Suelta el cerrojo antes de llamar a VideoToolbox para no frenar `encode`.
     pub fn set_bitrate(&self, kbps: u32) -> bool {
         let kbps = kbps.clamp(100, 500_000);
@@ -486,9 +486,9 @@ impl VideoEncoder {
         status == 0
     }
 
-    /// ¿Lleva la sesión `OUTPUT_STALL_NS` aceptando frames sin llamar al
-    /// callback (ni con un frame descartado)? Un hueco de envíos (la composición
-    /// falló un rato) vuelve a empezar la cuenta: no es culpa de la sesión.
+    /// Â¿Lleva la sesiÃ³n `OUTPUT_STALL_NS` aceptando frames sin llamar al
+    /// callback (ni con un frame descartado)? Un hueco de envÃ­os (la composiciÃ³n
+    /// fallÃ³ un rato) vuelve a empezar la cuenta: no es culpa de la sesiÃ³n.
     fn output_stalled(&self) -> bool {
         let shared = &self.shared;
         let now = super::sys::now_ns();
@@ -498,7 +498,7 @@ impl VideoEncoder {
         now.saturating_sub(from.max(self.ctx.last_output_ns.load(Ordering::Relaxed))) > OUTPUT_STALL_NS
     }
 
-    /// Si la sesión ya no codifica, por qué.
+    /// Si la sesiÃ³n ya no codifica, por quÃ©.
     fn lost(&self, status: i32, rejected: u32, stalled: bool) -> Option<String> {
         if matches!(status, INVALID_SESSION | ENCODER_MALFUNCTION) {
             return Some(format!("VideoToolbox {status}"));
@@ -506,18 +506,18 @@ impl VideoEncoder {
         if stalled {
             return Some(format!("sin salida en {} s", OUTPUT_STALL_NS / 1_000_000_000));
         }
-        // Un segundo de frames (mínimo 10) seguidos con error. Un chip sólo
+        // Un segundo de frames (mÃ­nimo 10) seguidos con error. Un chip sÃ³lo
         // saturado responde tarde, pero responde: no es motivo para recrearla.
         let limit = self.cfg.fps.max(10);
         if rejected >= limit {
-            return Some(format!("{rejected} envíos rechazados (VideoToolbox {status})"));
+            return Some(format!("{rejected} envÃ­os rechazados (VideoToolbox {status})"));
         }
         let failing = self.ctx.failing.load(Ordering::Relaxed);
         (failing >= limit).then(|| format!("{failing} frames seguidos con error"))
     }
 
-    /// Sustituye la sesión por otra igual, creada en otro hilo: crearla y
-    /// precalentarla no debe parar el hilo de composición (ni los demás
+    /// Sustituye la sesiÃ³n por otra igual, creada en otro hilo: crearla y
+    /// precalentarla no debe parar el hilo de composiciÃ³n (ni los demÃ¡s
     /// lienzos y calidades). Quien usa este codificador no nota el cambio.
     fn recover(&self, reason: String) {
         let shared = &self.shared;
@@ -533,7 +533,7 @@ impl VideoEncoder {
             *last = Some(now);
         }
         let (w, h) = (self.cfg.width, self.cfg.height);
-        log::warn!("Codificador {} {w}×{h} sin respuesta ({reason}): se recrea la sesión", self.cfg.kind.label());
+        log::warn!("Codificador {} {w}Ã—{h} sin respuesta ({reason}): se recrea la sesiÃ³n", self.cfg.kind.label());
         let (shared, ctx, cfg, input_size) = (self.shared.clone(), self.ctx.clone(), self.cfg.clone(), self.input_size);
         let kbps = self.bitrate_kbps();
         let rebuild = move || {
@@ -543,8 +543,8 @@ impl VideoEncoder {
                 Ok(opened) => {
                     let old = install(&shared, &ctx, opened);
                     shared.rebuilds.fetch_add(1, Ordering::Relaxed);
-                    log::info!("Codificador {w}×{h} recreado");
-                    // La anterior está dañada o colgada: invalidarla evita que su
+                    log::info!("Codificador {w}Ã—{h} recreado");
+                    // La anterior estÃ¡ daÃ±ada o colgada: invalidarla evita que su
                     // Drop espere indefinidamente en `complete_frames`.
                     old.session.invalidate();
                     *shared.last_rebuild.lock() = Some(Instant::now());
@@ -552,14 +552,14 @@ impl VideoEncoder {
                     drop(old);
                 }
                 Err(e) => {
-                    log::error!("No se pudo recrear el codificador {w}×{h}: {e:#}");
+                    log::error!("No se pudo recrear el codificador {w}Ã—{h}: {e:#}");
                     *shared.last_rebuild.lock() = Some(Instant::now());
                     shared.rebuilding.store(false, Ordering::Release);
                 }
             }
         };
         if let Err(e) = std::thread::Builder::new().name("midulive-vt-rebuild".into()).spawn(rebuild) {
-            log::error!("No se pudo lanzar la recreación del codificador: {e}");
+            log::error!("No se pudo lanzar la recreaciÃ³n del codificador: {e}");
             self.shared.rebuilding.store(false, Ordering::Release);
         }
     }
@@ -572,21 +572,21 @@ impl VideoEncoder {
         self.ctx.failed.load(Ordering::Relaxed)
     }
 
-    /// Veces que se ha recreado la sesión de VideoToolbox.
+    /// Veces que se ha recreado la sesiÃ³n de VideoToolbox.
     #[cfg(test)]
     fn rebuilds(&self) -> u64 {
         self.shared.rebuilds.load(Ordering::Relaxed)
     }
 
-    /// Simula que el sistema pierde la sesión.
+    /// Simula que el sistema pierde la sesiÃ³n.
     #[cfg(test)]
     fn invalidate_session(&self) {
         self.shared.live.lock().session.invalidate();
     }
 }
 
-/// El primer envío puede inicializar el Media Engine incluso después de
-/// PrepareToEncodeFrames. Lo hacemos antes de publicar la sesión al compositor.
+/// El primer envÃ­o puede inicializar el Media Engine incluso despuÃ©s de
+/// PrepareToEncodeFrames. Lo hacemos antes de publicar la sesiÃ³n al compositor.
 fn warm_up(session: &CompressionSession, (w, h): (u32, u32), fps: i32) {
     let frame = BufferPool::new(w, h, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, ColorMatrix::Bt709)
         .and_then(|pool| pool.next());
@@ -595,7 +595,7 @@ fn warm_up(session: &CompressionSession, (w, h): (u32, u32), fps: i32) {
         return;
     };
     // Precede a cualquier PTS real; su salida no llega al callback. El primer
-    // envío real seguirá forzando un keyframe.
+    // envÃ­o real seguirÃ¡ forzando un keyframe.
     let pts = CMTime { value: -1, timescale: fps, flags: CMTimeFlags::Valid, epoch: 0 };
     let duration = CMTime { value: 1, ..pts };
     let status = session.warm_up(&frame.0, pts, duration);
@@ -609,13 +609,13 @@ fn on_output(ctx: &CallbackCtx, generation: u64, sample: Result<&CMSampleBuffer,
     if ctx.generation.load(Ordering::Acquire) != generation {
         return;
     }
-    // La sesión responde (aunque sea con un error o un frame descartado).
+    // La sesiÃ³n responde (aunque sea con un error o un frame descartado).
     ctx.last_output_ns.store(super::sys::now_ns(), Ordering::Relaxed);
     let sample = match sample {
         Ok(sample) => sample,
         Err(status) => {
             ctx.failed.fetch_add(1, Ordering::Relaxed);
-            // Estado 0 sin muestra: VideoToolbox descartó el frame (no es un fallo de la sesión).
+            // Estado 0 sin muestra: VideoToolbox descartÃ³ el frame (no es un fallo de la sesiÃ³n).
             if status != 0 {
                 ctx.failing.fetch_add(1, Ordering::Relaxed);
             }
@@ -721,7 +721,7 @@ fn a_lost_session_is_recreated_and_resumes_with_a_keyframe() {
         assert!(encoder.encode(&frame, i * 33, 33));
     }
     encoder.invalidate_session();
-    // El primer envío tras perder la sesión falla y la recrea en otro hilo.
+    // El primer envÃ­o tras perder la sesiÃ³n falla y la recrea en otro hilo.
     assert!(!encoder.encode(&frame, 5 * 33, 33));
     let deadline = Instant::now() + Duration::from_secs(5);
     while encoder.rebuilds() == 0 && Instant::now() < deadline {
@@ -748,13 +748,13 @@ fn a_session_that_accepts_frames_but_never_answers_is_lost() {
         let from = stall_reference(now, previous, from);
         now.saturating_sub(from.max(output)) > OUTPUT_STALL_NS
     };
-    // Envíos cada 33 ms y el callback calla desde hace más de 3 s.
+    // EnvÃ­os cada 33 ms y el callback calla desde hace mÃ¡s de 3 s.
     assert!(stalled(100 * S, 100 * S - S / 30, 90 * S, 96 * S));
     // Responde (aunque sea descartando frames): sigue viva.
     assert!(!stalled(100 * S, 100 * S - S / 30, 90 * S, 99 * S));
-    // Tras un hueco de envíos (la composición falló un rato) la cuenta vuelve a empezar.
+    // Tras un hueco de envÃ­os (la composiciÃ³n fallÃ³ un rato) la cuenta vuelve a empezar.
     assert!(!stalled(100 * S, 98 * S, 90 * S, 50 * S));
-    // Recién creada, antes de su primera respuesta.
+    // ReciÃ©n creada, antes de su primera respuesta.
     assert!(!stalled(100 * S, 0, 0, 0));
 }
 
@@ -780,19 +780,19 @@ fn keyframes_align_across_tracks_and_recovery_waits_for_the_next_gop() {
         if index == 1300 {
             full.request(KeyframeNeed::Recovery);
         }
-        // Una petición urgente llega (desde otro hilo) entre la primera calidad y la
+        // Una peticiÃ³n urgente llega (desde otro hilo) entre la primera calidad y la
         // segunda del mismo tick: las dos la atienden en el siguiente, no cada una en uno.
         if index == 1402 {
             half.request(KeyframeNeed::Now);
         }
         if index % 2 == 0 && half.keyframe_at(tick) { keys[1].push(index); }
     }
-    // La recuperación de 1300 espera al GOP de 1320; la petición urgente, al tick 1404.
+    // La recuperaciÃ³n de 1300 espera al GOP de 1320; la peticiÃ³n urgente, al tick 1404.
     assert_eq!(keys[0], [1002, 1082, 1200, 1320, 1404, 1440]);
     assert_eq!(keys[0], keys[1]);
 
-    // Con un GOP de 10 s, una recuperación no espera al siguiente: va en cuanto
-    // han pasado 3 s desde el último keyframe.
+    // Con un GOP de 10 s, una recuperaciÃ³n no espera al siguiente: va en cuanto
+    // han pasado 3 s desde el Ãºltimo keyframe.
     let long = open(30, 10, &KeyframeClock::new());
     let mut keys = vec![];
     for index in 0..400 {

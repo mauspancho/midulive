@@ -1,0 +1,13 @@
+﻿[package]
+name = "objc2-core-video"
+version = "0.3.0"
+edition = "2021"
+description = "Stub de objc2-core-video para compilación en Windows"
+
+[lib]
+name = "objc2_core_video"
+path = "src/lib.rs"
+
+[features]
+default = ["std"]
+std = []

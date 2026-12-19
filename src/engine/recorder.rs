@@ -1,4 +1,4 @@
-//! Grabación local en MP4 nativo, con codificador dedicado de alta calidad
+﻿#[cfg(target_os = "macos")]\n//! GrabaciÃ³n local en MP4 nativo, con codificador dedicado de alta calidad
 //! o reutilizando el flujo codificado del directo.
 
 use super::flv::{AAC_LC_48K_STEREO_ASC, MediaPacket, PacketKind, StreamInfo};
@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Huecos reservados para cabeceras y audio cuando el disco va lento: el vídeo
+/// Huecos reservados para cabeceras y audio cuando el disco va lento: el vÃ­deo
 /// que no es keyframe se descarta antes de llenar del todo el canal.
 const RECORD_QUEUE_CAPACITY: usize = 4096;
 const RECORD_VIDEO_HEADROOM: usize = 32;
@@ -21,8 +21,8 @@ const RECORD_VIDEO_HEADROOM: usize = 32;
 #[derive(Default)]
 struct RecorderDelivery {
     pending_headers: PendingHeaders,
-    /// Se perdió vídeo con la cola llena (disco atascado): los frames que
-    /// dependen de él se descartan hasta el siguiente keyframe.
+    /// Se perdiÃ³ vÃ­deo con la cola llena (disco atascado): los frames que
+    /// dependen de Ã©l se descartan hasta el siguiente keyframe.
     awaiting_keyframe: bool,
     last_keyframe_req: Option<std::time::Instant>,
 }
@@ -92,7 +92,7 @@ impl Recorder {
                                 }
                             };
                             if ask {
-                                // Con el codificador del directo, uno forzado lo pagarían los espectadores.
+                                // Con el codificador del directo, uno forzado lo pagarÃ­an los espectadores.
                                 request_keyframe(Some(0), super::video_encoder::KeyframeNeed::Recovery);
                             }
                         }
@@ -107,16 +107,16 @@ impl Recorder {
                     }
                     Ok(())
                 };
-                // Aunque falle la escritura, se intenta cerrar el MP4: sin el índice
-                // final (moov) no se podría abrir nada de lo grabado.
+                // Aunque falle la escritura, se intenta cerrar el MP4: sin el Ã­ndice
+                // final (moov) no se podrÃ­a abrir nada de lo grabado.
                 let result = run();
                 let finished = container.finish();
                 if let Err(e) = result.and(finished) {
-                    log::error!("Grabación detenida: {e}");
+                    log::error!("GrabaciÃ³n detenida: {e}");
                     *error2.lock() = Some(e.to_string());
                 }
             })
-            .context(tr("No se pudo iniciar el hilo de grabación", "Could not start the recording thread"))?;
+            .context(tr("No se pudo iniciar el hilo de grabaciÃ³n", "Could not start the recording thread"))?;
         workers.track(worker);
         Ok(Self { tx, path, bytes, error, dropped: AtomicU64::new(0), delivery })
     }
@@ -168,7 +168,7 @@ impl Recorder {
     }
 }
 
-/// Con menos espacio libre que esto se cierra la grabación (aún cabe su índice
+/// Con menos espacio libre que esto se cierra la grabaciÃ³n (aÃºn cabe su Ã­ndice
 /// y el sistema, y el directo, siguen funcionando con el disco sin llenar).
 const MIN_FREE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const SPACE_CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(5);
@@ -179,7 +179,7 @@ fn check_free_space(dir: &Path) -> std::io::Result<()> {
     if free < MIN_FREE_BYTES {
         let gb = free as f64 / 1e9;
         return Err(std::io::Error::other(trf!(
-            "Queda poco espacio en el disco ({gb:.1} GB): grabación cerrada",
+            "Queda poco espacio en el disco ({gb:.1} GB): grabaciÃ³n cerrada",
             "Low disk space ({gb:.1} GB): recording closed"
         )));
     }
@@ -244,7 +244,7 @@ trait Container: Send {
     fn packet(&mut self, ts_ms: u32, pkt: &MediaPacket) -> std::io::Result<()>;
     fn bytes_written(&self) -> u64;
     fn finish(&mut self) -> std::io::Result<()>;
-    /// ¿Toca dejar el archivo legible (ver `Mp4Writer::checkpoint`)?
+    /// Â¿Toca dejar el archivo legible (ver `Mp4Writer::checkpoint`)?
     fn checkpoint_due(&self, _since_last: std::time::Duration) -> bool {
         false
     }
@@ -289,14 +289,14 @@ impl Durable for std::io::Cursor<Vec<u8>> {
 }
 
 /// Puntos de control: cada cierto tiempo se cierra el bloque de datos y se
-/// escribe detrás un índice (moov) válido. Si la app se cierra de golpe (o se
-/// va la luz), el archivo se abre con todo lo grabado hasta el último.
+/// escribe detrÃ¡s un Ã­ndice (moov) vÃ¡lido. Si la app se cierra de golpe (o se
+/// va la luz), el archivo se abre con todo lo grabado hasta el Ãºltimo.
 const CHECKPOINT_MIN: std::time::Duration = std::time::Duration::from_secs(30);
 const CHECKPOINT_MAX: std::time::Duration = std::time::Duration::from_secs(300);
-/// Cada índice intermedio se queda en el archivo (como `free`): no puede
-/// ocupar más de 1/50 (2 %) de lo grabado desde el anterior.
+/// Cada Ã­ndice intermedio se queda en el archivo (como `free`): no puede
+/// ocupar mÃ¡s de 1/50 (2 %) de lo grabado desde el anterior.
 const CHECKPOINT_RATIO: u64 = 50;
-/// Un índice de hasta este tamaño (unos minutos de grabación) se repite cada
+/// Un Ã­ndice de hasta este tamaÃ±o (unos minutos de grabaciÃ³n) se repite cada
 /// `CHECKPOINT_MIN` aunque se haya grabado poco (escena quieta).
 const CHECKPOINT_SMALL: u64 = 256 * 1024;
 
@@ -321,7 +321,7 @@ impl TrackIndex {
         Ok(())
     }
 
-    /// `switches`: muestra (desde 0) en la que empieza cada descripción a
+    /// `switches`: muestra (desde 0) en la que empieza cada descripciÃ³n a
     /// partir de la segunda (ver `MovieIndex::later_configs`).
     fn write<'a>(&'a self, b: &mut Boxes<'a>, switches: &[u32]) {
         sample_to_chunk(b, switches);
@@ -343,11 +343,11 @@ struct Mp4Writer<W: Write + Seek> {
     mdat_start: u64,
     mdat_open: bool,
     index: MovieIndex,
-    /// Posición y tamaño del último índice intermedio.
+    /// PosiciÃ³n y tamaÃ±o del Ãºltimo Ã­ndice intermedio.
     checkpoint: Option<(u64, u64)>,
-    /// Falló la escritura de las tablas (su archivo temporal está en el disco
-    /// del sistema, no en el de la grabación): pueden haber quedado a medias y
-    /// un índice construido con ellas no se podría abrir. Vale el último intermedio.
+    /// FallÃ³ la escritura de las tablas (su archivo temporal estÃ¡ en el disco
+    /// del sistema, no en el de la grabaciÃ³n): pueden haber quedado a medias y
+    /// un Ã­ndice construido con ellas no se podrÃ­a abrir. Vale el Ãºltimo intermedio.
     index_broken: bool,
 }
 
@@ -358,10 +358,10 @@ struct MovieIndex {
     audio_bitrate: u32,
     hevc: bool,
     video_config: Vec<u8>,
-    /// Configuraciones del códec que llegaron con la grabación en marcha (al
-    /// recrearse la sesión de VideoToolbox puede cambiar su SPS/PPS) y la
-    /// muestra desde la que valen. Cada una es otra descripción en `stsd`: sin
-    /// ellas, lo grabado después se decodificaría con la anterior.
+    /// Configuraciones del cÃ³dec que llegaron con la grabaciÃ³n en marcha (al
+    /// recrearse la sesiÃ³n de VideoToolbox puede cambiar su SPS/PPS) y la
+    /// muestra desde la que valen. Cada una es otra descripciÃ³n en `stsd`: sin
+    /// ellas, lo grabado despuÃ©s se decodificarÃ­a con la anterior.
     later_configs: Vec<(u32, Vec<u8>)>,
     video: TrackIndex,
     audio: TrackIndex,
@@ -420,13 +420,13 @@ impl<W: Write + Seek> Mp4Writer<W> {
     }
 }
 
-/// Cabecera de un mdat abierto: tamaño 0 («hasta el final del archivo»,
-/// válido para la última caja) y 8 bytes de relleno donde irá el tamaño de
+/// Cabecera de un mdat abierto: tamaÃ±o 0 (Â«hasta el final del archivoÂ»,
+/// vÃ¡lido para la Ãºltima caja) y 8 bytes de relleno donde irÃ¡ el tamaÃ±o de
 /// 64 bits al cerrarlo (ver `Mp4Writer::close_mdat`).
 const OPEN_MDAT: [u8; 16] = [0, 0, 0, 0, b'm', b'd', b'a', b't', 0, 0, 0, 0, 0, 0, 0, 0];
 
 impl<W: Write + Seek + Durable> Mp4Writer<W> {
-    /// Pone su tamaño real al mdat abierto.
+    /// Pone su tamaÃ±o real al mdat abierto.
     fn close_mdat(&mut self) -> std::io::Result<()> {
         if !self.mdat_open {
             return Ok(());
@@ -459,7 +459,7 @@ impl<W: Write + Seek + Durable> Mp4Writer<W> {
         Ok(())
     }
 
-    /// El índice intermedio anterior pasa a ser relleno (`free`): sólo vale el último.
+    /// El Ã­ndice intermedio anterior pasa a ser relleno (`free`): sÃ³lo vale el Ãºltimo.
     fn retire_checkpoint(&mut self) -> std::io::Result<()> {
         if let Some((at, _)) = self.checkpoint.take() {
             self.w.seek(SeekFrom::Start(at + 4))?;
@@ -469,10 +469,10 @@ impl<W: Write + Seek + Durable> Mp4Writer<W> {
         Ok(())
     }
 
-    /// Deja el archivo legible tal como está: cierra el mdat, escribe detrás
-    /// un índice con todo lo grabado, lo asegura en disco, retira el anterior
+    /// Deja el archivo legible tal como estÃ¡: cierra el mdat, escribe detrÃ¡s
+    /// un Ã­ndice con todo lo grabado, lo asegura en disco, retira el anterior
     /// y abre otro mdat. En cualquier punto de un cierre brusco queda al menos
-    /// un índice válido (el nuevo o, si no llegó a disco, el anterior).
+    /// un Ã­ndice vÃ¡lido (el nuevo o, si no llegÃ³ a disco, el anterior).
     fn write_checkpoint(&mut self) -> std::io::Result<()> {
         if self.index.video_config.is_empty() || self.index.video.count == 0 {
             return Ok(());
@@ -494,7 +494,7 @@ impl<W: Write + Seek + Durable> Mp4Writer<W> {
 }
 
 impl MovieIndex {
-    // Completa la duración de la última muestra de cada pista una sola vez.
+    // Completa la duraciÃ³n de la Ãºltima muestra de cada pista una sola vez.
     fn finish_timing(&mut self) -> std::io::Result<()> {
         if self.video.count != 0 {
             let last = (VIDEO_TIMESCALE / self.fps).max(1);
@@ -511,8 +511,8 @@ impl MovieIndex {
         self.build_moov_at(false)
     }
 
-    /// `pending`: índice intermedio, sin `finish_timing` (se cuenta la duración
-    /// de la última muestra de cada pista sin añadirla).
+    /// `pending`: Ã­ndice intermedio, sin `finish_timing` (se cuenta la duraciÃ³n
+    /// de la Ãºltima muestra de cada pista sin aÃ±adirla).
     fn build_moov_at(&self, pending: bool) -> Boxes<'_> {
         let video_extra = (pending && self.video.count != 0).then(|| (VIDEO_TIMESCALE / self.fps.max(1)).max(1));
         let audio_extra = (pending && self.audio.count != 0).then_some(1024);
@@ -538,7 +538,7 @@ impl MovieIndex {
                 b.bytes.extend_from_slice(&[0; 24]);
                 put32(b, 3);
             });
-            // --- pista de vídeo ---
+            // --- pista de vÃ­deo ---
             mp4_box(b, b"trak", |b| {
                 tkhd(b, 1, video_duration as u32, false, self.width, self.height);
                 mp4_box(b, b"mdia", |b| {
@@ -597,7 +597,7 @@ impl MovieIndex {
                 mp4_box(b, b"trak", |b| {
                     tkhd(b, 2, audio_end as u32, true, 0, 0);
                     if audio_start != 0 {
-                        // El primer AAC puede empezar después del primer fotograma.
+                        // El primer AAC puede empezar despuÃ©s del primer fotograma.
                         mp4_box(b, b"edts", |b| full_box(b, b"elst", 0, 0, |b| {
                             put32(b, 2);
                             for (duration, media_time) in [(audio_start, u32::MAX), (audio_duration_ms as u32, 0)] {
@@ -690,17 +690,17 @@ impl<W: Write + Seek + Send + Durable> Container for Mp4Writer<W> {
 
     fn finish(&mut self) -> std::io::Result<()> {
         self.close_mdat()?;
-        // Un fallo a mitad de escribir datos puede dejar bytes detrás de `pos`:
-        // el archivo sigue donde termina lo que sí está en el índice.
+        // Un fallo a mitad de escribir datos puede dejar bytes detrÃ¡s de `pos`:
+        // el archivo sigue donde termina lo que sÃ­ estÃ¡ en el Ã­ndice.
         self.w.set_len(self.pos)?;
         if self.index_broken || self.checkpoint.is_some_and(|(at, len)| at + len == self.pos) {
-            // Sin índice final fiable (o si el último intermedio ya cierra el archivo
-            // tras fallar la apertura del siguiente mdat) se conserva el último intermedio.
+            // Sin Ã­ndice final fiable (o si el Ãºltimo intermedio ya cierra el archivo
+            // tras fallar la apertura del siguiente mdat) se conserva el Ãºltimo intermedio.
             return self.w.sync();
         }
         let written = self.index.finish_timing().and_then(|()| self.index.build_moov().write_to(&mut self.w));
         if let Err(e) = written {
-            // Un índice a medias tras el intermedio lo taparía: fuera.
+            // Un Ã­ndice a medias tras el intermedio lo taparÃ­a: fuera.
             let _ = self.w.set_len(self.pos);
             let _ = self.w.sync();
             return Err(e);
@@ -731,11 +731,11 @@ impl<W: Write + Seek + Send + Durable> Container for Mp4Writer<W> {
     }
 }
 
-/// Descripciones de vídeo como mucho (una por recreación de la sesión).
+/// Descripciones de vÃ­deo como mucho (una por recreaciÃ³n de la sesiÃ³n).
 const MAX_VIDEO_CONFIGS: usize = 64;
 
 impl MovieIndex {
-    /// Cabecera del códec: la primera, o una distinta con la grabación en marcha.
+    /// Cabecera del cÃ³dec: la primera, o una distinta con la grabaciÃ³n en marcha.
     fn video_header(&mut self, pkt: &MediaPacket) {
         let config = pkt.data.get(5..).unwrap_or_default();
         let hevc = video_header_len(pkt) == 8;
@@ -750,17 +750,17 @@ impl MovieIndex {
         }
         let at = self.video.count;
         if at == 0 {
-            // Aún no hay muestras: vale la nueva desde el principio.
+            // AÃºn no hay muestras: vale la nueva desde el principio.
             self.video_config = config.to_vec();
         } else if self.later_configs.last().is_some_and(|(from, _)| *from == at) {
             self.later_configs.last_mut().unwrap().1 = config.to_vec();
         } else if self.later_configs.len() + 1 < MAX_VIDEO_CONFIGS {
-            log::info!("Grabación: cambia la configuración del vídeo en la muestra {at}");
+            log::info!("GrabaciÃ³n: cambia la configuraciÃ³n del vÃ­deo en la muestra {at}");
             self.later_configs.push((at, config.to_vec()));
         }
     }
 
-    /// Añade a las tablas la muestra de `size` bytes que empieza en `offset`.
+    /// AÃ±ade a las tablas la muestra de `size` bytes que empieza en `offset`.
     fn add(&mut self, ts_ms: u32, pkt: &MediaPacket, at: usize, offset: u64, size: u32) -> std::io::Result<()> {
         let index = self;
         if pkt.kind == PacketKind::Video {
@@ -787,8 +787,8 @@ impl MovieIndex {
             let wire_dts = u64::from(ts_ms) * u64::from(AUDIO_TIMESCALE) / 1000;
             if index.audio_first.is_some() {
                 let expected = index.audio_last + 1024;
-                // El redondeo de RTMP llega a 1 ms. Sólo un hueco real cambia
-                // la duración AAC nominal de 1024 muestras.
+                // El redondeo de RTMP llega a 1 ms. SÃ³lo un hueco real cambia
+                // la duraciÃ³n AAC nominal de 1024 muestras.
                 let next = if wire_dts > expected + u64::from(AUDIO_TIMESCALE / 1000) { wire_dts } else { expected };
                 index.audio.timing.push(u32::try_from(next - index.audio_last)
                     .map_err(|_| std::io::Error::other(tr("Hueco de audio fuera de rango", "Audio gap out of range")))?)?;
@@ -853,7 +853,7 @@ fn tkhd(b: &mut Boxes<'_>, track_id: u32, duration: u32, audio: bool, width: u32
 }
 
 fn mdhd(b: &mut Boxes<'_>, timescale: u32, duration: u64) {
-    // A 48 kHz la duración supera los 32 bits tras 24 h 51 min de grabación.
+    // A 48 kHz la duraciÃ³n supera los 32 bits tras 24 h 51 min de grabaciÃ³n.
     let wide = duration > u64::from(u32::MAX);
     full_box(b, b"mdhd", u8::from(wide), 0, |b| {
         b.bytes.extend_from_slice(if wide { &[0; 16][..] } else { &[0; 8][..] });
@@ -888,7 +888,7 @@ fn dinf(b: &mut Boxes<'_>) {
 }
 
 /// Una muestra por chunk (el chunk n es la muestra n). Con `switches`, la
-/// descripción de muestra cambia en cada uno (la segunda, la tercera…).
+/// descripciÃ³n de muestra cambia en cada uno (la segunda, la terceraâ€¦).
 fn sample_to_chunk(b: &mut Boxes<'_>, switches: &[u32]) {
     full_box(b, b"stsc", 0, 0, |b| {
         put32(b, 1 + switches.len() as u32);
@@ -957,7 +957,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "26 horas de índices a 60 fps con AAC a 48 kHz"]
+    #[ignore = "26 horas de Ã­ndices a 60 fps con AAC a 48 kHz"]
     fn day_long_recording_writes_full_index_in_blocks() {
         use std::io::{Read, SeekFrom};
         let info = StreamInfo { width: 1920, height: 1080, fps: 60, video_kbps: 6000, audio_kbps: 128, hevc: false };
@@ -992,12 +992,12 @@ mod tests {
         file.seek(SeekFrom::End(-8)).unwrap();
         let mut last = [0; 8];
         file.read_exact(&mut last).unwrap();
-        // El audio o el vídeo puede ser la última muestra de mdat.
+        // El audio o el vÃ­deo puede ser la Ãºltima muestra de mdat.
         assert!((last_audio_offset..=last_audio_offset + 1).contains(&u64::from_be_bytes(last)));
-        println!("{frames} fotogramas, {audio_packets} paquetes AAC, {} bytes de índice", moov.len());
+        println!("{frames} fotogramas, {audio_packets} paquetes AAC, {} bytes de Ã­ndice", moov.len());
     }
 
-    /// Cajas de primer nivel: (tipo, posición, tamaño).
+    /// Cajas de primer nivel: (tipo, posiciÃ³n, tamaÃ±o).
     fn top_level_boxes(bytes: &[u8]) -> Vec<(String, u64, u64)> {
         let mut boxes = Vec::new();
         let mut at = 0u64;
@@ -1019,7 +1019,7 @@ mod tests {
         boxes
     }
 
-    /// Número de muestras de vídeo (stsz) del moov en `bytes[at..]`.
+    /// NÃºmero de muestras de vÃ­deo (stsz) del moov en `bytes[at..]`.
     fn video_samples_in_moov(bytes: &[u8], at: u64) -> u32 {
         let moov = &bytes[at as usize..];
         let stsz = moov.windows(4).position(|tag| tag == b"stsz").unwrap();
@@ -1054,16 +1054,16 @@ mod tests {
         mp4.checkpoint().unwrap();
         feed(&mut mp4, 30);
         mp4.w.flush().unwrap();
-        // La app muere aquí: hay un índice válido con las 150 primeras muestras.
+        // La app muere aquÃ­: hay un Ã­ndice vÃ¡lido con las 150 primeras muestras.
         let bytes = read(&file);
         let boxes = top_level_boxes(&bytes);
         let kinds: Vec<_> = boxes.iter().map(|(k, ..)| k.as_str()).collect();
         assert_eq!(kinds, ["ftyp", "mdat", "free", "mdat", "moov", "mdat"]);
         assert_eq!(video_samples_in_moov(&bytes, boxes[4].1), 150);
-        // Cada muestra que cita el índice está dentro de un mdat cerrado.
+        // Cada muestra que cita el Ã­ndice estÃ¡ dentro de un mdat cerrado.
         let last_mdat = &boxes[3];
         assert_eq!(last_mdat.1 + last_mdat.2, boxes[4].1);
-        // Al terminar bien, un solo índice al final con todo.
+        // Al terminar bien, un solo Ã­ndice al final con todo.
         mp4.finish().unwrap();
         let bytes = read(&file);
         let boxes = top_level_boxes(&bytes);
@@ -1073,7 +1073,7 @@ mod tests {
         assert_eq!(boxes[6].1 + boxes[6].2, bytes.len() as u64);
     }
 
-    /// Entradas de `stsd` y de `stsc` de la pista de vídeo (la primera `stsd`).
+    /// Entradas de `stsd` y de `stsc` de la pista de vÃ­deo (la primera `stsd`).
     fn video_descriptions(bytes: &[u8]) -> (u32, Vec<[u32; 3]>) {
         let at = |tag: &[u8]| bytes.windows(4).position(|w| w == tag).unwrap();
         let u32_at = |i: usize| u32::from_be_bytes(bytes[i..i + 4].try_into().unwrap());
@@ -1097,14 +1097,14 @@ mod tests {
             mp4.packet(frame * 33, &flv::video_frame(&[7; 50], frame % 30 == 0, frame * 33, 0, false)).unwrap();
             if frame == 59 {
                 mp4.packet(0, &header(&a)).unwrap(); // repetida: no cambia nada
-                mp4.packet(0, &header(&b)).unwrap(); // la sesión de VideoToolbox se recreó
+                mp4.packet(0, &header(&b)).unwrap(); // la sesiÃ³n de VideoToolbox se recreÃ³
             }
         }
         mp4.finish().unwrap();
         let bytes = mp4.w.into_inner();
         let (descriptions, stsc) = video_descriptions(&bytes);
         assert_eq!(descriptions, 2);
-        assert_eq!(stsc, [[1, 1, 1], [61, 1, 2]], "desde la muestra 61, la segunda descripción");
+        assert_eq!(stsc, [[1, 1, 1], [61, 1, 2]], "desde la muestra 61, la segunda descripciÃ³n");
         assert!(bytes.windows(a.len()).any(|w| w == a) && bytes.windows(b.len()).any(|w| w == b));
     }
 
@@ -1214,7 +1214,7 @@ mod tests {
         file.read_to_end(&mut bytes).unwrap();
         let boxes = top_level_boxes(&bytes);
         let kinds: Vec<_> = boxes.iter().map(|(k, ..)| k.as_str()).collect();
-        assert_eq!(kinds, ["ftyp", "mdat", "moov", "mdat"], "el intermedio sigue siendo el índice");
+        assert_eq!(kinds, ["ftyp", "mdat", "moov", "mdat"], "el intermedio sigue siendo el Ã­ndice");
         assert_eq!(video_samples_in_moov(&bytes, boxes[2].1), 90);
         let last = &boxes[3];
         assert_eq!(last.1 + last.2, bytes.len() as u64, "sin bytes sueltos al final");
@@ -1227,11 +1227,11 @@ mod tests {
         let mut mp4 = Mp4Writer::new(std::io::Cursor::new(Vec::new()), &info).unwrap();
         mp4.checkpoint = Some((0, 1_000_000));
         mp4.pos = mp4.mdat_start + 10_000_000;
-        assert!(!mp4.checkpoint_due(CHECKPOINT_MIN), "1 MB de índice para 10 MB de datos: espera");
-        assert!(mp4.checkpoint_due(CHECKPOINT_MAX), "pero nunca más de 5 minutos");
+        assert!(!mp4.checkpoint_due(CHECKPOINT_MIN), "1 MB de Ã­ndice para 10 MB de datos: espera");
+        assert!(mp4.checkpoint_due(CHECKPOINT_MAX), "pero nunca mÃ¡s de 5 minutos");
         mp4.pos = mp4.mdat_start + 50_000_000;
         assert!(mp4.checkpoint_due(CHECKPOINT_MIN));
-        // Con un índice pequeño, cada 30 s aunque apenas se haya grabado.
+        // Con un Ã­ndice pequeÃ±o, cada 30 s aunque apenas se haya grabado.
         mp4.checkpoint = Some((0, 40_000));
         mp4.pos = mp4.mdat_start + 100_000;
         assert!(mp4.checkpoint_due(CHECKPOINT_MIN));

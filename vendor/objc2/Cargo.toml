@@ -1,0 +1,14 @@
+[package]
+name = "objc2"
+version = "0.6.0"
+edition = "2021"
+description = "Stub de objc2 para compilación en Windows"
+
+[lib]
+name = "objc2"
+path = "src/lib.rs"
+
+[features]
+default = ["std"]
+std = []
+io-surface = []

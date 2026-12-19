@@ -1,0 +1,13 @@
+﻿[package]
+name = "dispatch2"
+version = "0.3.0"
+edition = "2021"
+description = "Stub de dispatch2 para compilación en Windows"
+
+[lib]
+name = "dispatch2"
+path = "src/lib.rs"
+
+[features]
+default = ["alloc"]
+alloc = []

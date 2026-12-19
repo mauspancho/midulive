@@ -1,10 +1,11 @@
-//! Importación desde OBS Studio: lienzo, codificación, grabación, destinos (con
+﻿//! ImportaciÃ³n desde OBS Studio: lienzo, codificaciÃ³n, grabaciÃ³n, destinos (con
 //! sus claves), audio, escenas y fuentes.
 //!
-//! Se leen el perfil y la colección de escenas activos (`user.ini`), el servicio
+//! Se leen el perfil y la colecciÃ³n de escenas activos (`user.ini`), el servicio
 //! principal (`service.json`) y las salidas extra de Aitum Multistream. Lo que
-//! Midulive no sabe representar (lienzos secundarios, filtros, escenas anidadas…)
+//! Midulive no sabe representar (lienzos secundarios, filtros, escenas anidadasâ€¦)
 //! no se importa y queda explicado en las notas del informe.
+#[cfg(target_os = "macos")]
 
 use crate::config::{
     AUDIO_BITRATES, COUNTDOWN_MAX_SECS, Config, Countdown, CountdownFont, CountdownFormat, CountdownWeight,
@@ -17,10 +18,10 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-/// UUID fijo del lienzo principal de OBS (empieza por «libobs» en hexadecimal).
+/// UUID fijo del lienzo principal de OBS (empieza por Â«libobsÂ» en hexadecimal).
 const MAIN_CANVAS: &str = "6c69626f-6273-4c00-9d88-c5136d61696e";
 
-// Alineación de libobs (OBS_ALIGN_*). Sin bits horizontales/verticales = centrado.
+// AlineaciÃ³n de libobs (OBS_ALIGN_*). Sin bits horizontales/verticales = centrado.
 const ALIGN_LEFT: u64 = 1;
 const ALIGN_RIGHT: u64 = 2;
 const ALIGN_TOP: u64 = 4;
@@ -36,7 +37,7 @@ const COUNTDOWN_PAGE_TEXT_CENTER_Y: f32 = 8.0 + COUNTDOWN_PAGE_FONT * 1.15 / 2.0
 pub struct ObsDisplay {
     pub id: u32,
     pub uuid: String,
-    /// Resolución en píxeles reales (la que captura OBS).
+    /// ResoluciÃ³n en pÃ­xeles reales (la que captura OBS).
     pub pixels: (u32, u32),
 }
 
@@ -47,9 +48,9 @@ pub trait Machine {
     fn microphones(&self) -> Vec<String>;
     fn cameras(&self) -> Vec<String>;
     fn image_size(&self, path: &str) -> Option<(f32, f32)>;
-    /// Tamaño de la imagen de un vídeo, ya girado según su orientación.
+    /// TamaÃ±o de la imagen de un vÃ­deo, ya girado segÃºn su orientaciÃ³n.
     fn video_size(&self, path: &str) -> Option<(f32, f32)>;
-    /// Tamaño en lienzo de la caja de una cuenta atrás.
+    /// TamaÃ±o en lienzo de la caja de una cuenta atrÃ¡s.
     fn countdown_size(&self, countdown: &Countdown) -> Option<(f32, f32)>;
 }
 
@@ -75,7 +76,7 @@ impl Machine for System {
         }
         objc2::rc::autoreleasepool(|_| {
             let (size, turn) = platform::av::Asset::open(path).video_geometry()?;
-            // Vídeos grabados en vertical: la transformación gira 90°.
+            // VÃ­deos grabados en vertical: la transformaciÃ³n gira 90Â°.
             let rotated = turn.b.abs() > 0.5 && turn.c.abs() > 0.5;
             let (w, h) = if rotated { (size.height, size.width) } else { (size.width, size.height) };
             (w > 0.0 && h > 0.0).then_some((w as f32, h as f32))
@@ -103,12 +104,12 @@ fn system_displays() -> Vec<ObsDisplay> {
         .collect()
 }
 
-/// Carpeta de configuración de OBS.
+/// Carpeta de configuraciÃ³n de OBS.
 pub fn default_dir() -> PathBuf {
     dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join("obs-studio")
 }
 
-/// Resultado de la importación.
+/// Resultado de la importaciÃ³n.
 #[derive(Debug)]
 pub struct Import {
     pub config: Config,
@@ -173,10 +174,10 @@ fn first_entry(dir: &Path, keep: impl Fn(&Path) -> bool) -> Option<PathBuf> {
     entries.into_iter().next()
 }
 
-/// Perfil y colección de escenas activos.
+/// Perfil y colecciÃ³n de escenas activos.
 fn locate(dir: &Path) -> Result<(PathBuf, PathBuf)> {
     let global = Ini::read(&dir.join("global.ini"));
-    // OBS 31+ guarda la selección en user.ini; las versiones anteriores, en global.ini.
+    // OBS 31+ guarda la selecciÃ³n en user.ini; las versiones anteriores, en global.ini.
     let user = Ini::read(&dir.join("user.ini"));
     let basic = |key: &str| user.get("Basic", key).or_else(|| global.get("Basic", key)).map(str::to_string);
     // OBS permite mover perfiles y colecciones a otra carpeta.
@@ -217,7 +218,7 @@ fn obs_color(v: &Value) -> Option<(u32, f32)> {
     Some(((r << 16) | (g << 8) | b, a as f32 / 255.0))
 }
 
-/// Parámetros de la consulta de `url` (el último gana si se repiten).
+/// ParÃ¡metros de la consulta de `url` (el Ãºltimo gana si se repiten).
 fn query_params(url: &str) -> HashMap<String, String> {
     let url = url.split('#').next().unwrap_or("");
     http::query_params(url).into_iter().collect()
@@ -250,16 +251,16 @@ fn decode_base64(text: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// "3840x2160…" → (3840, 2160).
+/// "3840x2160â€¦" â†’ (3840, 2160).
 fn parse_size(text: &str) -> Option<(f32, f32)> {
     let digits = text.trim_start_matches(|c: char| !c.is_ascii_digit());
-    let (w, rest) = digits.split_once(['x', '×'])?;
+    let (w, rest) = digits.split_once(['x', 'Ã—'])?;
     let h: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
     Some((w.parse().ok()?, h.parse().ok()?))
 }
 
-/// Escala con la que Midulive captura una pantalla: los recortes, en píxeles
-/// de la pantalla en OBS, pasan a píxeles de la captura.
+/// Escala con la que Midulive captura una pantalla: los recortes, en pÃ­xeles
+/// de la pantalla en OBS, pasan a pÃ­xeles de la captura.
 fn capture_fit(pixels: (f32, f32), canvas: (f32, f32)) -> f32 {
     let pixels = (f64::from(pixels.0), f64::from(pixels.1));
     platform::capture::capture_scale(pixels, (f64::from(canvas.0), f64::from(canvas.1))) as f32
@@ -288,7 +289,7 @@ fn platform_for(hint: &str, server: &str) -> Platform {
     }
 }
 
-/// Algunos paneles dan la URL sin la aplicación RTMP (p. ej. Kick): se completa
+/// Algunos paneles dan la URL sin la aplicaciÃ³n RTMP (p. ej. Kick): se completa
 /// con la predeterminada de la plataforma cuando apunta al mismo servidor.
 fn normalize_server(platform: Platform, server: &str) -> String {
     use crate::engine::rtmp::parse_url;
@@ -326,7 +327,7 @@ fn db_to_gain(db: f64) -> f32 {
 
 // ---------- Transformaciones ----------
 
-/// Transformación de un elemento de escena de OBS.
+/// TransformaciÃ³n de un elemento de escena de OBS.
 #[derive(Clone, Debug, PartialEq)]
 struct Item {
     pos: (f32, f32),
@@ -355,15 +356,15 @@ impl Item {
     }
 
     /// Desplazamiento desde la esquina superior izquierda de una caja `size`
-    /// hasta su punto de alineación.
+    /// hasta su punto de alineaciÃ³n.
     fn anchor(align: u64, size: (f32, f32)) -> (f32, f32) {
         let x = if align & ALIGN_LEFT != 0 { 0.0 } else if align & ALIGN_RIGHT != 0 { size.0 } else { size.0 / 2.0 };
         let y = if align & ALIGN_TOP != 0 { 0.0 } else if align & ALIGN_BOTTOM != 0 { size.1 } else { size.1 / 2.0 };
         (x, y)
     }
 
-    /// Rectángulo en lienzo de la parte visible (ya recortada) de una fuente de
-    /// tamaño `native`, como lo dibuja OBS.
+    /// RectÃ¡ngulo en lienzo de la parte visible (ya recortada) de una fuente de
+    /// tamaÃ±o `native`, como lo dibuja OBS.
     fn rect(&self, native: (f32, f32)) -> Rect {
         let c = self.crop;
         let visible = ((native.0 - c.left - c.right).max(1.0), (native.1 - c.top - c.bottom).max(1.0));
@@ -384,11 +385,11 @@ impl Item {
             }
             4 => (bw, visible.1 * bw / visible.0),                             // ajustar al ancho
             5 => (visible.0 * bh / visible.1, bh),                             // ajustar al alto
-            6 if visible.0 <= bw && visible.1 <= bh => visible,                // sólo reducir
+            6 if visible.0 <= bw && visible.1 <= bh => visible,                // sÃ³lo reducir
             _ => (visible.0 * inner, visible.1 * inner),                       // encajar
         };
-        // Midulive siempre centra el contenido en su caja: con «encajar» centrado
-        // basta con la caja de OBS, que además no depende del tamaño original.
+        // Midulive siempre centra el contenido en su caja: con Â«encajarÂ» centrado
+        // basta con la caja de OBS, que ademÃ¡s no depende del tamaÃ±o original.
         if self.bounds_type == 2 && self.bounds_align == 0 {
             return (bx, by, bw, bh);
         }
@@ -400,10 +401,10 @@ impl Item {
 // ---------- Importador ----------
 
 enum Mapped {
-    /// Fuente de vídeo: tipo, tamaño original en OBS y factor de su recorte
-    /// para pasarlo a los píxeles que captura Midulive.
+    /// Fuente de vÃ­deo: tipo, tamaÃ±o original en OBS y factor de su recorte
+    /// para pasarlo a los pÃ­xeles que captura Midulive.
     Visual { kind: SourceKind, native: Option<(f32, f32)>, crop_factor: (f32, f32), opacity: f32 },
-    /// Cuenta atrás de cd.twitch-countdown.com; `page` es el tamaño de la página.
+    /// Cuenta atrÃ¡s de cd.twitch-countdown.com; `page` es el tamaÃ±o de la pÃ¡gina.
     Countdown { countdown: Countdown, page: (f32, f32) },
     Mic,
     SystemAudio,
@@ -437,7 +438,7 @@ impl Importer<'_> {
         self.canvas = (output.0 as f32, output.1 as f32);
         if base != output {
             self.note(format!(
-                "OBS componía a {}×{} y reescalaba a {}×{}: Midulive compone directamente a {}×{} (posiciones reescaladas)",
+                "OBS componÃ­a a {}Ã—{} y reescalaba a {}Ã—{}: Midulive compone directamente a {}Ã—{} (posiciones reescaladas)",
                 base.0, base.1, output.0, output.1, output.0, output.1
             ));
         }
@@ -497,7 +498,7 @@ impl Importer<'_> {
             Some((_, Some(kind))) => out.encoder = kind,
             Some((other, None)) => {
                 let fallback = out.encoder;
-                self.notes.push(format!("Codificador «{other}» no disponible: se usa {}", fallback.label()));
+                self.notes.push(format!("Codificador Â«{other}Â» no disponible: se usa {}", fallback.label()));
             }
             None => {}
         }
@@ -513,7 +514,7 @@ impl Importer<'_> {
         if let Some(format) = format
             && format != "mp4"
         {
-            self.notes.push(format!("Grabación en «{format}» de OBS: Midulive graba en MP4"));
+            self.notes.push(format!("GrabaciÃ³n en Â«{format}Â» de OBS: Midulive graba en MP4"));
         }
         if let Some(reconnect) = ini.flag("Output", "Reconnect") {
             out.auto_reconnect = reconnect;
@@ -536,16 +537,16 @@ impl Importer<'_> {
                 let platform = platform_for(if kind == "rtmp_common" { name } else { "" }, server);
                 let server = if server.contains("://") { server } else { platform.default_server() };
                 if server.is_empty() {
-                    self.note(format!("Servicio principal «{name}»: no se conoce su servidor RTMP; no se importa"));
+                    self.note(format!("Servicio principal Â«{name}Â»: no se conoce su servidor RTMP; no se importa"));
                 } else {
                     if settings["use_auth"].as_bool() == Some(true) {
-                        self.note("El servidor personalizado de OBS usa usuario y contraseña: Midulive no los admite");
+                        self.note("El servidor personalizado de OBS usa usuario y contraseÃ±a: Midulive no los admite");
                     }
                     let label = if name.is_empty() { platform.label() } else { name };
                     targets.push((platform, label.to_string(), server.to_string(), key));
                 }
             }
-            Some("rtmp_common" | "rtmp_custom") => self.note("El servicio principal de OBS no tiene clave de emisión"),
+            Some("rtmp_common" | "rtmp_custom") => self.note("El servicio principal de OBS no tiene clave de emisiÃ³n"),
             Some(other) => self.note(format!("El servicio principal de OBS ({other}) no es RTMP: no se importa")),
             None => {}
         }
@@ -559,13 +560,13 @@ impl Importer<'_> {
             let server = output["stream_server"].as_str().unwrap_or("").trim();
             let key = output["stream_key"].as_str().unwrap_or("").trim();
             if server.is_empty() || key.is_empty() {
-                self.note(format!("Salida de Aitum «{name}» sin servidor o clave: no se importa"));
+                self.note(format!("Salida de Aitum Â«{name}Â» sin servidor o clave: no se importa"));
                 continue;
             }
             targets.push((platform_for(name, server), name.to_string(), server.to_string(), key.to_string()));
         }
 
-        // Emisiones del lienzo vertical: Midulive tiene un único lienzo.
+        // Emisiones del lienzo vertical: Midulive tiene un Ãºnico lienzo.
         let vertical = read_json(&obs.join("plugin_config").join("vertical-canvas").join("config.json"));
         let vertical_outputs = vertical["canvas"]
             .as_array()
@@ -574,7 +575,7 @@ impl Importer<'_> {
             .flat_map(|c| c["stream_outputs"].as_array().into_iter().flatten())
             .count();
         if vertical_outputs > 0 {
-            self.note(format!("{vertical_outputs} emisión(es) del lienzo vertical no importadas (Midulive tiene un solo lienzo)"));
+            self.note(format!("{vertical_outputs} emisiÃ³n(es) del lienzo vertical no importadas (Midulive tiene un solo lienzo)"));
         }
         targets
     }
@@ -616,7 +617,7 @@ impl Importer<'_> {
     }
 
     /// Multiplica `value` por el factor de cada filtro activo de `source` que
-    /// `factor` reconoce (por su id y sus ajustes) y anota los demás, que
+    /// `factor` reconoce (por su id y sus ajustes) y anota los demÃ¡s, que
     /// Midulive no sabe aplicar.
     fn fold_filters(
         &mut self,
@@ -637,7 +638,7 @@ impl Importer<'_> {
             }
         }
         if !unsupported.is_empty() {
-            self.note(format!("{what} no soportados en «{name}»: {}", unsupported.join(", ")));
+            self.note(format!("{what} no soportados en Â«{name}Â»: {}", unsupported.join(", ")));
         }
         value
     }
@@ -645,7 +646,7 @@ impl Importer<'_> {
     fn display(&mut self, name: &str, uuid: Option<&str>) -> Option<ObsDisplay> {
         let found = uuid.and_then(|u| self.displays.iter().find(|d| d.uuid.eq_ignore_ascii_case(u)).cloned());
         if found.is_none() {
-            self.note(format!("«{name}»: la pantalla de OBS no está conectada; se usa la principal"));
+            self.note(format!("Â«{name}Â»: la pantalla de OBS no estÃ¡ conectada; se usa la principal"));
         }
         found.or_else(|| self.displays.first().cloned())
     }
@@ -654,7 +655,7 @@ impl Importer<'_> {
         let name = source["name"].as_str().unwrap_or("");
         let id = source["id"].as_str().unwrap_or("");
         let s = &source["settings"];
-        let unsupported = |what: &str| Mapped::Unsupported(format!("«{name}» ({what})"));
+        let unsupported = |what: &str| Mapped::Unsupported(format!("Â«{name}Â» ({what})"));
         let visual = |kind, native, crop_factor, opacity| Mapped::Visual { kind, native, crop_factor, opacity };
         match id {
             "coreaudio_input_capture" => Mapped::Mic,
@@ -677,18 +678,18 @@ impl Importer<'_> {
                     1 => {
                         let window_id = s["window"].as_u64().unwrap_or(0) as u32;
                         let title = s["window_name"].as_str().unwrap_or("").to_string();
-                        self.note(format!("«{name}»: captura de ventana importada; vuelve a elegir la ventana (los ids cambian al reiniciar las apps)"));
+                        self.note(format!("Â«{name}Â»: captura de ventana importada; vuelve a elegir la ventana (los ids cambian al reiniciar las apps)"));
                         let opacity = self.opacity(source);
                         visual(SourceKind::Window { window_id, title }, None, (1.0, 1.0), opacity)
                     }
-                    _ => unsupported("captura de aplicación"),
+                    _ => unsupported("captura de aplicaciÃ³n"),
                 }
             }
             "macos-avcapture" | "macos-avcapture-fast" | "av_capture_input" | "av_capture_input_v2" => {
                 let device_id = s["device"].as_str().unwrap_or("").to_string();
                 if !device_id.is_empty() && !self.machine.cameras().contains(&device_id) {
                     let device = s["device_name"].as_str().unwrap_or(&device_id).to_string();
-                    self.note(format!("«{name}»: la cámara {device} no está conectada ahora"));
+                    self.note(format!("Â«{name}Â»: la cÃ¡mara {device} no estÃ¡ conectada ahora"));
                 }
                 let preset = s["preset"].as_str().and_then(parse_size).filter(|_| s["use_preset"].as_bool() != Some(false));
                 let format = s["supported_format"]
@@ -707,7 +708,7 @@ impl Importer<'_> {
                 let path = s["file"].as_str().unwrap_or("").to_string();
                 let native = self.machine.image_size(&path);
                 if native.is_none() {
-                    self.note(format!("«{name}»: no se puede leer la imagen {path}"));
+                    self.note(format!("Â«{name}Â»: no se puede leer la imagen {path}"));
                 }
                 let opacity = self.opacity(source);
                 visual(SourceKind::Image { path }, native, (1.0, 1.0), opacity)
@@ -728,7 +729,7 @@ impl Importer<'_> {
                 let size = f32_of(&s["font"]["size"]).unwrap_or(32.0);
                 let (rgb, _) = obs_color(&s["color1"]).unwrap_or((0xFFFFFF, 1.0));
                 if let Some(face) = s["font"]["face"].as_str() {
-                    self.note(format!("«{name}»: la tipografía {face} no se importa (se usa la del sistema)"));
+                    self.note(format!("Â«{name}Â»: la tipografÃ­a {face} no se importa (se usa la del sistema)"));
                 }
                 let lines: Vec<&str> = text.lines().collect();
                 let chars = lines.iter().map(|l| l.chars().count()).max().unwrap_or(1) as f32;
@@ -742,10 +743,10 @@ impl Importer<'_> {
                 match countdown_from_url(url) {
                     Some(countdown) => {
                         if s["restart_when_active"].as_bool() == Some(true) {
-                            self.note(format!("«{name}»: la cuenta atrás se inicia a mano (en OBS se reiniciaba al mostrar la escena)"));
+                            self.note(format!("Â«{name}Â»: la cuenta atrÃ¡s se inicia a mano (en OBS se reiniciaba al mostrar la escena)"));
                         }
                         if let Some(font) = query_params(url).get("font").filter(|f| !f.is_empty()) {
-                            self.note(format!("«{name}»: la tipografía {font} no está disponible; se usa {}", countdown.style.font.label().to_lowercase()));
+                            self.note(format!("Â«{name}Â»: la tipografÃ­a {font} no estÃ¡ disponible; se usa {}", countdown.style.font.label().to_lowercase()));
                         }
                         Mapped::Countdown { countdown, page }
                     }
@@ -764,7 +765,7 @@ impl Importer<'_> {
                             adaptive_fps: false,
                             css: s["css"].as_str().map(str::to_string).unwrap_or_else(|| crate::config::BROWSER_DEFAULT_CSS.into()),
                         };
-                        self.note(format!("«{name}»: página web importada; su audio (alertas con sonido) no se captura"));
+                        self.note(format!("Â«{name}Â»: pÃ¡gina web importada; su audio (alertas con sonido) no se captura"));
                         let opacity = self.opacity(source);
                         visual(SourceKind::Browser(browser), Some(page), (1.0, 1.0), opacity)
                     }
@@ -783,19 +784,19 @@ impl Importer<'_> {
                 } else {
                     let native = self.machine.video_size(path);
                     if native.is_none() {
-                        self.note(format!("«{name}»: no se puede leer el vídeo {path}"));
+                        self.note(format!("Â«{name}Â»: no se puede leer el vÃ­deo {path}"));
                     }
                     let volume = f32_of(&source["volume"]).unwrap_or(1.0);
                     let muted = source["muted"].as_bool() == Some(true) || volume <= 0.0;
                     if !muted && (volume - 1.0).abs() > 0.01 {
-                        self.note(format!("«{name}»: el volumen del vídeo ({:.0} %) no se importa", volume * 100.0));
+                        self.note(format!("Â«{name}Â»: el volumen del vÃ­deo ({:.0} %) no se importa", volume * 100.0));
                     }
                     let looping = s["looping"].as_bool().unwrap_or(false);
                     let opacity = self.opacity(source);
                     visual(SourceKind::Video { path: path.to_string(), looping, muted }, native, (1.0, 1.0), opacity)
                 }
             }
-            "vlc_source" => unsupported("lista de reproducción VLC"),
+            "vlc_source" => unsupported("lista de reproducciÃ³n VLC"),
             "scene" => unsupported("escena anidada"),
             "group" => unsupported("grupo"),
             other => unsupported(other),
@@ -865,7 +866,7 @@ impl Importer<'_> {
                         match mic {
                             None => mic = Some((source, 0)),
                             Some((m, _)) if m["uuid"] != source["uuid"] => {
-                                self.note(format!("Hay varios micrófonos en OBS: sólo se importa «{}»", m["name"].as_str().unwrap_or("")));
+                                self.note(format!("Hay varios micrÃ³fonos en OBS: sÃ³lo se importa Â«{}Â»", m["name"].as_str().unwrap_or("")));
                             }
                             _ => {}
                         }
@@ -918,13 +919,13 @@ impl Importer<'_> {
                     }
                 };
                 if item.rot.abs() > 0.01 {
-                    self.note(format!("«{name}»: la rotación ({}°) no se importa", item.rot));
+                    self.note(format!("Â«{name}Â»: la rotaciÃ³n ({}Â°) no se importa", item.rot));
                 }
                 if item.scale.0 < 0.0 || item.scale.1 < 0.0 {
-                    self.note(format!("«{name}»: el volteo no se importa"));
+                    self.note(format!("Â«{name}Â»: el volteo no se importa"));
                 }
                 if item.bounds_type == 1 || item.bounds_type == 3 {
-                    self.note(format!("«{name}»: Midulive encaja sin deformar ni recortar (en OBS se estiraba o cubría la caja)"));
+                    self.note(format!("Â«{name}Â»: Midulive encaja sin deformar ni recortar (en OBS se estiraba o cubrÃ­a la caja)"));
                 }
                 let (x, y, w, h) = rect;
                 let mut out = Source::new(name, kind, (self.canvas.0 as u32, self.canvas.1 as u32));
@@ -946,7 +947,7 @@ impl Importer<'_> {
             scenes.push(scene);
         }
 
-        // Canales de audio globales (Ajustes → Audio de OBS).
+        // Canales de audio globales (Ajustes â†’ Audio de OBS).
         for key in ["AuxAudioDevice1", "AuxAudioDevice2", "AuxAudioDevice3", "AuxAudioDevice4"] {
             if collection[key].is_object() && mic.is_none() {
                 mic = Some((&collection[key], scenes.len()));
@@ -962,7 +963,7 @@ impl Importer<'_> {
             self.mic(source, config);
             if count < scenes.len() {
                 self.note(format!(
-                    "El micrófono estaba en {count} de {} escenas de OBS; en Midulive suena en todas",
+                    "El micrÃ³fono estaba en {count} de {} escenas de OBS; en Midulive suena en todas",
                     scenes.len()
                 ));
             }
@@ -979,7 +980,7 @@ impl Importer<'_> {
         }
         for (canvas, names) in skipped {
             self.notes.push(format!(
-                "Lienzo «{canvas}» no importado (Midulive tiene un único lienzo): {}",
+                "Lienzo Â«{canvas}Â» no importado (Midulive tiene un Ãºnico lienzo): {}",
                 names.join(", ")
             ));
         }
@@ -990,19 +991,19 @@ impl Importer<'_> {
     }
 
     fn mic(&mut self, source: &Value, config: &mut Config) {
-        let name = source["name"].as_str().unwrap_or("Micrófono");
+        let name = source["name"].as_str().unwrap_or("MicrÃ³fono");
         let device = source["settings"]["device_id"].as_str().filter(|d| !d.is_empty() && *d != "default");
         let volume = f32_of(&source["volume"]).unwrap_or(1.0);
         let volume = self.fold_filters(source, "Filtros de audio", name, volume, |id, settings| {
             (id == "gain_filter").then(|| db_to_gain(settings["db"].as_f64().unwrap_or(0.0)))
         });
         if volume > 1.5 {
-            self.note(format!("«{name}»: la ganancia de OBS supera el máximo de Midulive (150 %)"));
+            self.note(format!("Â«{name}Â»: la ganancia de OBS supera el mÃ¡ximo de Midulive (150 %)"));
         }
         if let Some(device) = device
             && !self.machine.microphones().iter().any(|m| m == device)
         {
-            self.note(format!("«{name}»: el micrófono {device} no está conectado ahora"));
+            self.note(format!("Â«{name}Â»: el micrÃ³fono {device} no estÃ¡ conectado ahora"));
         }
         let audio = &mut config.audio;
         audio.mic_enabled = source["enabled"].as_bool().unwrap_or(true);
@@ -1012,7 +1013,7 @@ impl Importer<'_> {
     }
 }
 
-/// Cuenta atrás de cd.twitch-countdown.com (tamaño de letra de la página, sin escalar).
+/// Cuenta atrÃ¡s de cd.twitch-countdown.com (tamaÃ±o de letra de la pÃ¡gina, sin escalar).
 fn countdown_from_url(url: &str) -> Option<Countdown> {
     if !host_of(url).ends_with("twitch-countdown.com") {
         return None;
@@ -1031,7 +1032,7 @@ fn countdown_from_url(url: &str) -> Option<Countdown> {
     let style = &mut countdown.style;
     style.size = COUNTDOWN_PAGE_FONT;
     style.rgb = params.get("color").and_then(|c| parse_hex_color(c)).unwrap_or(0xFFFFFF);
-    // La página muestra siempre HH:MM:SS, sin fondo (OBS lo hace transparente).
+    // La pÃ¡gina muestra siempre HH:MM:SS, sin fondo (OBS lo hace transparente).
     style.format = CountdownFormat::HoursMinutesSeconds;
     style.background = false;
     style.prefix = params.get("title").map(|t| t.trim().to_uppercase()).unwrap_or_default();
@@ -1045,21 +1046,21 @@ fn countdown_from_url(url: &str) -> Option<Countdown> {
     } else {
         CountdownFont::System
     };
-    // Tipografías de rótulo, gruesas aunque la página no pida negrita.
+    // TipografÃ­as de rÃ³tulo, gruesas aunque la pÃ¡gina no pida negrita.
     let display = ["bebas", "anton", "oswald", "impact", "bangers", "black"];
     style.weight = if display.iter().any(|d| font.contains(d)) { CountdownWeight::Bold } else { CountdownWeight::Regular };
     Some(countdown)
 }
 
-/// Importa la configuración de OBS de `obs` sobre `base`. Las escenas se
-/// sustituyen; los destinos se añaden a los existentes (rellenando los vacíos).
+/// Importa la configuraciÃ³n de OBS de `obs` sobre `base`. Las escenas se
+/// sustituyen; los destinos se aÃ±aden a los existentes (rellenando los vacÃ­os).
 pub fn import(obs: &Path, base: &Config, machine: &dyn Machine) -> Result<Import> {
     let (profile, collection_path) = locate(obs)?;
     let ini = Ini::read(&profile.join("basic.ini"));
     let collection: Value = serde_json::from_slice(
         &std::fs::read(&collection_path).with_context(|| format!("No se pudo leer {}", collection_path.display()))?,
     )
-    .with_context(|| format!("{} no es JSON válido", collection_path.display()))?;
+    .with_context(|| format!("{} no es JSON vÃ¡lido", collection_path.display()))?;
     let profile_name = ini.get("General", "Name").map(str::to_string).unwrap_or_else(|| {
         profile.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
     });
@@ -1076,7 +1077,7 @@ pub fn import(obs: &Path, base: &Config, machine: &dyn Machine) -> Result<Import
     Ok(Import { config, profile, collection: collection_path, notes: importer.notes })
 }
 
-// ---------- Línea de órdenes ----------
+// ---------- LÃ­nea de Ã³rdenes ----------
 
 /// `midulive --import-obs [--obs-dir <carpeta>] [--dry-run]`
 pub fn cli(args: &[String]) -> i32 {
@@ -1084,8 +1085,8 @@ pub fn cli(args: &[String]) -> i32 {
     let dry_run = crate::flag(args, "--dry-run");
     if !dry_run && !crate::flag(args, "--force") && app_running() {
         eprintln!(
-            "Midulive está abierto: ciérralo antes de importar (al salir guarda su configuración y \
-             sobrescribiría la importada). Usa --force para importar igualmente."
+            "Midulive estÃ¡ abierto: ciÃ©rralo antes de importar (al salir guarda su configuraciÃ³n y \
+             sobrescribirÃ­a la importada). Usa --force para importar igualmente."
         );
         return 1;
     }
@@ -1109,7 +1110,7 @@ pub fn cli(args: &[String]) -> i32 {
             eprintln!("No se pudo hacer copia de {}: {e}", path.display());
             return 1;
         }
-        println!("\nCopia de la configuración anterior: {}", backup.display());
+        println!("\nCopia de la configuraciÃ³n anterior: {}", backup.display());
     }
     match result.config.save() {
         Ok(()) => {
@@ -1123,7 +1124,7 @@ pub fn cli(args: &[String]) -> i32 {
     }
 }
 
-/// ¿Hay otra instancia de Midulive (la app, no esta orden) en marcha?
+/// Â¿Hay otra instancia de Midulive (la app, no esta orden) en marcha?
 fn app_running() -> bool {
     let own = std::process::id().to_string();
     std::process::Command::new("pgrep")
@@ -1138,7 +1139,7 @@ fn print_report(result: &Import) {
     println!("Perfil:    {}", result.profile.display());
     println!("Escenas:   {}", result.collection.display());
     println!(
-        "\nVídeo:     {}×{} a {} fps · {} · {} kbps {} · keyframe {} s · audio {} kbps",
+        "\nVÃ­deo:     {}Ã—{} a {} fps Â· {} Â· {} kbps {} Â· keyframe {} s Â· audio {} kbps",
         c.video.width,
         c.video.height,
         c.video.fps,
@@ -1148,13 +1149,13 @@ fn print_report(result: &Import) {
         c.output.keyframe_interval_sec,
         c.output.audio_bitrate_kbps
     );
-    println!("Grabación: MP4 en {}", c.output.record_dir);
+    println!("GrabaciÃ³n: MP4 en {}", c.output.record_dir);
     let a = &c.audio;
     println!(
-        "Micro:     {} · volumen {:.0} %{}",
+        "Micro:     {} Â· volumen {:.0} %{}",
         a.mic_device.as_deref().unwrap_or("predeterminado"),
         a.mic_volume * 100.0,
-        if a.mic_muted { " · silenciado" } else { "" }
+        if a.mic_muted { " Â· silenciado" } else { "" }
     );
     println!("Sistema:   {}", if a.system_enabled { format!("activo, {:.0} %", a.system_volume * 100.0) } else { "desactivado".into() });
     println!("\nDestinos:");
@@ -1173,7 +1174,7 @@ fn print_report(result: &Import) {
                 format!(" recorte {}/{}/{}/{}", s.crop.left, s.crop.top, s.crop.right, s.crop.bottom)
             };
             println!(
-                "    - {:<30} {:<12} {:>6} {:>6} {:>5}×{:<5}{}{}",
+                "    - {:<30} {:<12} {:>6} {:>6} {:>5}Ã—{:<5}{}{}",
                 s.name,
                 s.kind.type_label(),
                 s.x,
@@ -1188,7 +1189,7 @@ fn print_report(result: &Import) {
     if !result.notes.is_empty() {
         println!("\nNo importado o aproximado:");
         for note in &result.notes {
-            println!("  · {note}");
+            println!("  Â· {note}");
         }
     }
 }
@@ -1243,7 +1244,7 @@ mod tests {
         v
     }
 
-    /// Instalación de OBS de prueba parecida a una real (claves inventadas).
+    /// InstalaciÃ³n de OBS de prueba parecida a una real (claves inventadas).
     fn fixture() -> PathBuf {
         let dir = std::env::temp_dir().join(format!("midulive-obs-{}", new_id()));
         write(&dir, "user.ini", "[Basic]\nProfileDir=Stream Config\nSceneCollectionFile=Directo.json\n");
@@ -1325,7 +1326,7 @@ mod tests {
         assert_eq!(c.output.record_dir, "/Users/test/Movies");
         assert_eq!(c.output.max_reconnect_attempts, 100);
 
-        // Los destinos rellenan los huecos de cada plataforma; el resto se añaden.
+        // Los destinos rellenan los huecos de cada plataforma; el resto se aÃ±aden.
         let dest = |p: Platform| c.destinations.iter().find(|d| d.platform == p && d.enabled).unwrap();
         assert_eq!(dest(Platform::Twitch).server, Platform::Twitch.default_server());
         assert_eq!(dest(Platform::Twitch).key, "live_twitch_key");
@@ -1333,7 +1334,7 @@ mod tests {
         assert_eq!(dest(Platform::Kick).server, Platform::Kick.default_server(), "se completa la app RTMP");
         assert_eq!(dest(Platform::X).server, "rtmp://fr.pscp.tv:80/x");
         assert_eq!(dest(Platform::Custom).name, "Mi servidor");
-        assert!(!c.destinations.iter().any(|d| d.key == "no"), "sólo el perfil activo de Aitum");
+        assert!(!c.destinations.iter().any(|d| d.key == "no"), "sÃ³lo el perfil activo de Aitum");
         assert_eq!(c.destinations.iter().filter(|d| d.platform == Platform::Twitch).count(), 1);
 
         // Audio: ganancia de -6 dB sobre volumen 1.
@@ -1367,7 +1368,7 @@ mod tests {
         assert_eq!(cam.crop, Crop { left: 740.0, top: 0.0, right: 1472.0, bottom: 0.0 });
         assert_eq!(cam.rect(), (1461.0, 471.0, 459.0, 609.0));
 
-        // La cuenta atrás de navegador pasa a ser nativa, centrada donde estaba el texto.
+        // La cuenta atrÃ¡s de navegador pasa a ser nativa, centrada donde estaba el texto.
         let fondo = &c.scenes[0].sources[0];
         assert_eq!(fondo.kind, SourceKind::Video { path: "/x/fondo.mp4".into(), looping: true, muted: true });
         assert_eq!(fondo.rect(), (0.0, 0.0, 1920.0, 1080.0));
@@ -1382,7 +1383,7 @@ mod tests {
 
         let notes = result.notes.join("\n");
         for expected in ["Chat", "Limitador", "Escena vertical", "29.97", "fragmented_mov"] {
-            assert!(notes.contains(expected), "falta «{expected}» en las notas:\n{notes}");
+            assert!(notes.contains(expected), "falta Â«{expected}Â» en las notas:\n{notes}");
         }
         std::fs::remove_dir_all(dir).ok();
     }

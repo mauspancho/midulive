@@ -1,9 +1,10 @@
-//! Fuente «Chat»: los últimos mensajes en columna; los nuevos entran por abajo.
+﻿//! Fuente Â«ChatÂ»: los Ãºltimos mensajes en columna; los nuevos entran por abajo.
 //!
-//! Cada mensaje se rasteriza una sola vez, fuera del hilo de composición, y los
-//! que caben se juntan en una imagen. Quieta es una capa más; cuando llegan
-//! mensajes, la GPU sólo desplaza esa imagen. Por muy rápido que vaya el chat, se
+//! Cada mensaje se rasteriza una sola vez, fuera del hilo de composiciÃ³n, y los
+//! que caben se juntan en una imagen. Quieta es una capa mÃ¡s; cuando llegan
+//! mensajes, la GPU sÃ³lo desplaza esa imagen. Por muy rÃ¡pido que vaya el chat, se
 //! prepara como mucho una imagen por `STEP`: los que llegan mientras tanto entran juntos.
+#[cfg(target_os = "macos")]
 
 use super::*;
 use crate::config::{ChatBackground, ChatFeed, Platform};
@@ -15,31 +16,31 @@ use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// Al desplazar varias filas damos más tiempo para seguir leyendo el texto.
+/// Al desplazar varias filas damos mÃ¡s tiempo para seguir leyendo el texto.
 fn slide_time(distance: f32) -> Duration {
     Duration::from_millis(300 + (distance * 0.8).min(260.0).round() as u64)
 }
 
-/// Lo mínimo entre una tanda de mensajes y la siguiente.
+/// Lo mÃ­nimo entre una tanda de mensajes y la siguiente.
 const STEP: Duration = Duration::from_millis(360);
-/// Lo que se añade si la tanda cambió la columna entera (menos, en proporción):
-/// con un chat muy rápido, da tiempo a leer y no se dibuja lo que nadie ve.
+/// Lo que se aÃ±ade si la tanda cambiÃ³ la columna entera (menos, en proporciÃ³n):
+/// con un chat muy rÃ¡pido, da tiempo a leer y no se dibuja lo que nadie ve.
 const READ: Duration = Duration::from_millis(1000);
 
-/// Una fuente «Chat» en un lienzo.
+/// Una fuente Â«ChatÂ» en un lienzo.
 pub struct Feed {
     style: ChatFeed,
-    /// Tamaño de la columna de mensajes.
+    /// TamaÃ±o de la columna de mensajes.
     size: (u32, u32),
-    /// Los mensajes han cambiado desde la última columna pedida.
+    /// Los mensajes han cambiado desde la Ãºltima columna pedida.
     stale: bool,
-    /// Lo han hecho el estilo o el tamaño, o se ha borrado un mensaje a la vista: no espera.
+    /// Lo han hecho el estilo o el tamaÃ±o, o se ha borrado un mensaje a la vista: no espera.
     urgent: bool,
     job: Option<Receiver<Column>>,
     column: Option<Column>,
     image: Option<std::rc::Rc<Raster>>,
-    // Si una ráfaga reemplaza toda la columna, la anterior se desvanece
-    // desde su posición real, aunque ya no esté en el historial del chat.
+    // Si una rÃ¡faga reemplaza toda la columna, la anterior se desvanece
+    // desde su posiciÃ³n real, aunque ya no estÃ© en el historial del chat.
     outgoing: Option<(std::rc::Rc<Raster>, f32)>,
     since: Instant,
     elapsed: Duration,
@@ -54,14 +55,14 @@ struct Column {
     size: (u32, u32),
     buffer: Option<PixelBuffer>,
     pool: Option<BufferPool>,
-    /// Alto de los que se van y de los que entran, con su separación.
+    /// Alto de los que se van y de los que entran, con su separaciÃ³n.
     leaving: f32,
     entering: f32,
     /// Claves de los mensajes que quedan a la vista.
     keys: Vec<u64>,
     /// Son los mensajes de ejemplo.
     sample: bool,
-    /// Se preparó con la interfaz en inglés (los de ejemplo van en su idioma).
+    /// Se preparÃ³ con la interfaz en inglÃ©s (los de ejemplo van en su idioma).
     english: bool,
     /// Ya rasterizados, para la siguiente columna.
     rows: Vec<Row>,
@@ -72,8 +73,8 @@ impl Column {
         self.entering > 0.0 && self.entering == image.height() as f32
     }
 
-    /// ¿Se ha borrado alguno de los mensajes que enseña? Los que sólo han quedado
-    /// atrás (más antiguos que los de su plataforma) no cuentan.
+    /// Â¿Se ha borrado alguno de los mensajes que enseÃ±a? Los que sÃ³lo han quedado
+    /// atrÃ¡s (mÃ¡s antiguos que los de su plataforma) no cuentan.
     fn lost(&self, messages: &[ChatMessage]) -> bool {
         !self.sample
             && self.rows.iter().map(|row| &row.message).filter(|shown| self.keys.contains(&shown.content.key)).any(|shown| {
@@ -155,7 +156,7 @@ impl Feed {
         {
             shown = Some((column.keys.clone(), column.sample));
             // Comparte los bitmaps. Conserva las claves para poder detectar
-            // borrados de moderación mientras se prepara la nueva columna.
+            // borrados de moderaciÃ³n mientras se prepara la nueva columna.
             rows = column.rows.clone();
         }
         let pool = self.column.as_mut().and_then(|column| column.pool.take());
@@ -166,9 +167,9 @@ impl Feed {
         });
     }
 
-    /// Añade sus capas. En directo (`live`) nunca pinta los mensajes de ejemplo.
+    /// AÃ±ade sus capas. En directo (`live`) nunca pinta los mensajes de ejemplo.
     pub fn draw(&mut self, source: &Source, style: &ChatFeed, live: bool, layers: &mut Vec<Layer>) {
-        // En píxeles enteros: el texto se ve tan nítido como se rasterizó.
+        // En pÃ­xeles enteros: el texto se ve tan nÃ­tido como se rasterizÃ³.
         let (mut x, mut y) = (source.x.round(), source.y.round());
         let (mut w, mut h) = (source.w.round(), source.h.round());
         if style.background == ChatBackground::Panel {
@@ -208,8 +209,8 @@ impl Feed {
             1.
         };
         self.moving = t < 1.;
-        // Una sola traslación subpíxel para todas las filas. El recorte
-        // también desplaza las UV para no estirar el texto al entrar.
+        // Una sola traslaciÃ³n subpÃ­xel para todas las filas. El recorte
+        // tambiÃ©n desplaza las UV para no estirar el texto al entrar.
         let mut part = |raster: &std::rc::Rc<Raster>, top: f32, from: f32, to: f32, opacity: f32, edge: Option<(f32, f32)>| {
             let (iw, ih) = (raster.buffer.width() as f32, raster.buffer.height() as f32);
             let above = (y - top - from).max(0.);
@@ -218,7 +219,7 @@ impl Feed {
             if to <= from || opacity <= 0.0 {
                 return;
             }
-            // Sólo mientras se está recortando texto en movimiento. El
+            // SÃ³lo mientras se estÃ¡ recortando texto en movimiento. El
             // fundido desaparece junto con el recorte, sin apagar la base.
             let feather = |clipped: f32| (clipped * 1.5).min(style.size * 1.15) / (to - from);
             let fade = if let Some((clear, opaque)) = edge {
@@ -246,7 +247,7 @@ impl Feed {
             self.outgoing = None;
             part(image, bottom - ih, column.leaving, ih, 1., None);
         } else if let Some((old, from)) = &self.outgoing {
-            // Una ráfaga sustituye toda la columna. Un borde suave avanza
+            // Una rÃ¡faga sustituye toda la columna. Un borde suave avanza
             // de abajo arriba sin superponer letras ni apagar todo el chat.
             let height = old.buffer.height() as f32;
             let span = (height - from).max(ih).min(h);
@@ -264,8 +265,8 @@ impl Feed {
     }
 }
 
-/// Junta los últimos mensajes que caben en `size`. `shown` son las claves de la
-/// columna anterior (y si eran de ejemplo); sin ella, aparecen sin animación.
+/// Junta los Ãºltimos mensajes que caben en `size`. `shown` son las claves de la
+/// columna anterior (y si eran de ejemplo); sin ella, aparecen sin animaciÃ³n.
 fn build(
     style: ChatFeed,
     size: (u32, u32),
@@ -289,7 +290,7 @@ fn build(
     let newest = shown.as_ref().map(|keys| keys.iter().copied().max().unwrap_or(0));
     let (width, limit, gap) = (size.0 as usize, size.1 as usize, style.gap.round() as usize);
 
-    // Del más nuevo al más antiguo: los que caben y, si entra alguno, los que se van.
+    // Del mÃ¡s nuevo al mÃ¡s antiguo: los que caben y, si entra alguno, los que se van.
     let (mut column, mut rows, mut keys) = (Vec::new(), Vec::new(), Vec::new());
     let (mut height, mut entering, mut leaving) = (0, 0, 0);
     let mut full = false;
@@ -347,7 +348,7 @@ fn stack(
     {
         let mut lock = buffer.lock()?;
         let plane = lock.plane_mut(0)?;
-        // Las filas se sobrescriben enteras. Sólo hay que limpiar márgenes y separaciones.
+        // Las filas se sobrescriben enteras. SÃ³lo hay que limpiar mÃ¡rgenes y separaciones.
         let mut bottom = height;
         for (image, h) in rows {
             let top = bottom.checked_sub(*h)?;
@@ -366,8 +367,8 @@ fn stack(
     Some(buffer.into_shared())
 }
 
-/// Un mensaje: el logo de su plataforma, el nombre y el texto seguido, en líneas
-/// de como mucho `width` píxeles.
+/// Un mensaje: el logo de su plataforma, el nombre y el texto seguido, en lÃ­neas
+/// de como mucho `width` pÃ­xeles.
 fn message_card(message: &ChatMessage, style: &ChatFeed, width: f64, logo: Option<CFRetained<CGImage>>) -> Option<Card> {
     let chat = &message.content;
     let size = style.size as f64;
@@ -382,7 +383,7 @@ fn message_card(message: &ChatMessage, style: &ChatFeed, width: f64, logo: Optio
         None => (style.rgb, style.name_rgb.unwrap_or(chat.color)),
     };
     let shadow = if style.shadow && chat.background.is_none() { size * 0.2 } else { 0.0 };
-    // Sin fondo, sólo el hueco para que la sombra no se corte.
+    // Sin fondo, sÃ³lo el hueco para que la sombra no se corte.
     let (pad_x, pad_y) = match fill {
         Some(_) => ((size * 0.5).round(), (size * 0.32).round()),
         None => (shadow.ceil(), (shadow * 0.75).ceil()),
@@ -412,7 +413,7 @@ fn message_card(message: &ChatMessage, style: &ChatFeed, width: f64, logo: Optio
 
     let fills = fill.map(|(rgb, alpha)| Fill::whole((w, h), rgb, alpha, style.bg_radius as f64));
     let mut card = Card { size: (w, h), fills: fills.into_iter().collect(), images: Vec::new(), texts: Vec::new(), shadow };
-    // Centrados en la primera línea.
+    // Centrados en la primera lÃ­nea.
     let at = |x: f64, height: f64| CGPoint::new(pad_x + x, h - pad_y - ((first - height) / 2.0).round() - height);
     if let Some(logo) = logo {
         let area = CGRect::new(at(0.0, logo_size), CGSize::new(logo_size, logo_size));
@@ -443,13 +444,13 @@ impl Logos {
     }
 }
 
-/// Lo que se ve al colocar la fuente y elegir su estilo si el chat está vacío,
-/// en el idioma de la interfaz. Nunca sale en el directo ni en la grabación.
+/// Lo que se ve al colocar la fuente y elegir su estilo si el chat estÃ¡ vacÃ­o,
+/// en el idioma de la interfaz. Nunca sale en el directo ni en la grabaciÃ³n.
 fn sample_messages() -> Vec<ChatMessage> {
     [
-        (Platform::Twitch, "ana_dev", 0xFF8FB1, tr("¡Hola a todos! 👋", "Hi everyone! 👋")),
-        (Platform::YouTube, "@carlos", 0x7FB2FF, tr("¿Qué toca hoy?", "What's on today?")),
-        (Platform::Twitch, "lucia", 0x6FE3C1, tr("Qué ganas de empezar 🔥", "Can't wait to get started 🔥")),
+        (Platform::Twitch, "ana_dev", 0xFF8FB1, tr("Â¡Hola a todos! ðŸ‘‹", "Hi everyone! ðŸ‘‹")),
+        (Platform::YouTube, "@carlos", 0x7FB2FF, tr("Â¿QuÃ© toca hoy?", "What's on today?")),
+        (Platform::Twitch, "lucia", 0x6FE3C1, tr("QuÃ© ganas de empezar ðŸ”¥", "Can't wait to get started ðŸ”¥")),
         (
             Platform::YouTube,
             "@pablo",
@@ -462,7 +463,7 @@ fn sample_messages() -> Vec<ChatMessage> {
             tr("@ejemplo", "@example"),
             0xFF9D7A,
             tr(
-                "Así se verá tu chat. Estos mensajes no salen en el directo.",
+                "AsÃ­ se verÃ¡ tu chat. Estos mensajes no salen en el directo.",
                 "This is how your chat will look. These messages never go out on stream.",
             ),
         ),
@@ -502,8 +503,8 @@ mod tests {
         messages.push(message(40, Platform::YouTube, "hola"));
         let mut style = ChatFeed::default();
         let both = next(None, &style, &messages, true);
-        assert_eq!(both.keys.first(), Some(&40), "el último, abajo");
-        assert!(both.keys.len() > 2 && both.keys.len() < 20, "sólo los que caben: {:?}", both.keys);
+        assert_eq!(both.keys.first(), Some(&40), "el Ãºltimo, abajo");
+        assert!(both.keys.len() > 2 && both.keys.len() < 20, "sÃ³lo los que caben: {:?}", both.keys);
         assert!(both.entering == 0.0 && both.leaving == 0.0, "al aparecer no se anima");
         let buffer = both.buffer.as_ref().unwrap();
         assert!(buffer.width() == 400 && buffer.height() <= 300 + style.gap as usize);
@@ -522,9 +523,9 @@ mod tests {
         let second = next(Some(first), &style, &twitch(1..42), true);
         assert_eq!((second.entering, second.leaving), (row * 2.0, row * 2.0));
         assert_eq!(second.keys, (42 - visible as u64..42).rev().collect::<Vec<_>>());
-        // Cada mensaje se rasteriza una vez: la siguiente columna reutiliza los demás.
+        // Cada mensaje se rasteriza una vez: la siguiente columna reutiliza los demÃ¡s.
         assert!(second.rows.len() >= visible);
-        // Al borrar uno (moderación) se recoloca sin animación.
+        // Al borrar uno (moderaciÃ³n) se recoloca sin animaciÃ³n.
         let mut left = twitch(1..42);
         left.remove(38);
         let third = next(Some(second), &style, &left, true);
@@ -546,7 +547,7 @@ mod tests {
         };
         let narrow = twitch(1..5);
         let reference = pixels(&next(None, &style, &narrow, true));
-        let wide = (1..5).map(|key| message(key, Platform::Twitch, "Mucho más ancho")).collect::<Vec<_>>();
+        let wide = (1..5).map(|key| message(key, Platform::Twitch, "Mucho mÃ¡s ancho")).collect::<Vec<_>>();
         let mut column = next(None, &style, &wide, true);
         for _ in 0..4 {
             column = next(Some(column), &style, &narrow, true);
@@ -562,7 +563,7 @@ mod tests {
         let column = next(None, &style, &messages, true);
         let shown = column.keys[1];
         assert!(!column.lost(&messages) && !column.lost(&twitch(10..80)));
-        assert!(!column.lost(&twitch(60..90)), "los que han quedado atrás no corren prisa");
+        assert!(!column.lost(&twitch(60..90)), "los que han quedado atrÃ¡s no corren prisa");
         assert!(column.lost(&messages.iter().filter(|m| m.content.key != shown).cloned().collect::<Vec<_>>()));
         assert!(column.lost(&[]), "chat vaciado");
     }
@@ -658,15 +659,15 @@ mod tests {
                 staying.y + staying.h
             };
             let y = frame(&mut feed);
-            assert_eq!(y, frame(&mut feed), "mismo tick, misma posición");
-            assert!(y <= last + 0.001, "a los {ms} ms: {last} → {y}");
+            assert_eq!(y, frame(&mut feed), "mismo tick, misma posiciÃ³n");
+            assert!(y <= last + 0.001, "a los {ms} ms: {last} â†’ {y}");
             last = y;
         }
         feed.update(&messages, true, false, start + Duration::from_secs(1));
         feed.draw(&source, &style, true, &mut layers);
         let old = std::rc::Rc::downgrade(feed.image.as_ref().unwrap());
         layers.clear();
-        // La ráfaga ya ha expulsado del historial toda la columna anterior.
+        // La rÃ¡faga ya ha expulsado del historial toda la columna anterior.
         messages = Arc::new(twitch(100..160));
         feed.update(&messages, true, true, start + Duration::from_secs(1));
         settle(&mut feed, &messages, true);
@@ -696,7 +697,7 @@ mod tests {
             platform::ci::write_png(column.buffer.as_ref().unwrap(), &format!("{dir}/{name}.png")).unwrap();
         }
         let style = ChatFeed::default();
-        let text = "Este es un mensaje de longitud normal para medir cuánto cuesta prepararlo";
+        let text = "Este es un mensaje de longitud normal para medir cuÃ¡nto cuesta prepararlo";
         let messages: Vec<_> = (1..60).map(|key| message(key, Platform::Twitch, text)).collect();
         let start = Instant::now();
         let mut column = next(None, &style, &messages[..30], true);
@@ -705,6 +706,6 @@ mod tests {
         for end in 31..59 {
             column = next(Some(column), &style, &messages[..end], true);
         }
-        println!("un mensaje más: {:?}", start.elapsed() / 28);
+        println!("un mensaje mÃ¡s: {:?}", start.elapsed() / 28);
     }
 }

@@ -10,25 +10,28 @@ publish = false
 name = "platform"
 
 [dependencies]
-block2 = "0.6.2"
-dispatch2 = "0.3.1"
+block2 = { path = "../../vendor/block2" }
+dispatch2 = { path = "../../vendor/dispatch2" }
 libc = "0.2.191"
 log = "0.4.35"
-objc2 = "0.6"
-objc2-app-kit = "0.3"
-objc2-audio-toolbox = "0.3"
-objc2-av-foundation = { version = "0.3", features = ["objc2-core-media"] }
-objc2-core-audio-types = "0.3"
-objc2-core-foundation = "0.3"
-objc2-core-graphics = "0.3"
-objc2-core-image = "0.3"
-objc2-core-media = "0.3"
-objc2-core-text = "0.3"
-objc2-core-video = { version = "0.3", features = ["objc2-io-surface", "objc2-metal"] }
-objc2-foundation = "0.3"
-objc2-io-surface = "0.3"
-objc2-metal = { version = "0.3", features = ["objc2-io-surface"] }
-objc2-screen-capture-kit = "0.3"
-objc2-video-toolbox = "0.3"
-objc2-vision = { version = "0.3", features = ["objc2-core-video", "objc2-core-foundation"] }
-objc2-web-kit = { version = "0.3", features = ["block2", "objc2-app-kit", "objc2-core-foundation"] }
+objc2 = { path = "../../vendor/objc2" }
+objc2-app-kit = { path = "../../vendor/objc2_app_kit" }
+objc2-audio-toolbox = { path = "../../vendor/objc2_audio_toolbox" }
+objc2-av-foundation = { path = "../../vendor/objc2_av_foundation" }
+objc2-core-audio-types = { path = "../../vendor/objc2_core_audio_types" }
+objc2-core-foundation = { path = "../../vendor/objc2_core_foundation" }
+objc2-core-graphics = { path = "../../vendor/objc2_core_graphics" }
+objc2-core-image = { path = "../../vendor/objc2_core_image" }
+objc2-core-media = { path = "../../vendor/objc2_core_media" }
+objc2-core-text = { path = "../../vendor/objc2_core_text" }
+objc2-core-video = { path = "../../vendor/objc2_core_video" }
+objc2-image-io = { path = "../../vendor/objc2_image_io" }
+objc2-io-surface = { path = "../../vendor/objc2_io_surface" }
+objc2-javascript-core = { path = "../../vendor/objc2_javascript_core" }
+objc2-metal = { path = "../../vendor/objc2_metal" }
+objc2-screen-capture-kit = { path = "../../vendor/objc2_screen_capture_kit" }
+objc2-security = { path = "../../vendor/objc2_security" }
+objc2-uniform-type-identifiers = { path = "../../vendor/objc2_uniform_type_identifiers" }
+objc2-video-toolbox = { path = "../../vendor/objc2_video_toolbox" }
+objc2-vision = { path = "../../vendor/objc2_vision" }
+objc2-web-kit = { path = "../../vendor/objc2_web_kit" }

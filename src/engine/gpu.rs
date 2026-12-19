@@ -1,6 +1,6 @@
-//! Estado de la GPU para la barra de estado: uso, dispositivo Metal, límites
-//! que impone macOS (temperatura, bajo consumo) y qué parte del pipeline se
-//! está haciendo de verdad en la GPU o, sin avisar, en la CPU.
+﻿#[cfg(target_os = "macos")]\n//! Estado de la GPU para la barra de estado: uso, dispositivo Metal, lÃ­mites
+//! que impone macOS (temperatura, bajo consumo) y quÃ© parte del pipeline se
+//! estÃ¡ haciendo de verdad en la GPU o, sin avisar, en la CPU.
 
 use crate::config::EncoderKind;
 use crate::i18n::tr;
@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 /// Estado del compositor Metal.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Renderer {
-    /// Todavía no se ha compuesto nada.
+    /// TodavÃ­a no se ha compuesto nada.
     #[default]
     Pending,
     /// Compone en la GPU con este dispositivo.
@@ -35,7 +35,7 @@ pub struct EncoderStatus {
     pub kind: EncoderKind,
     /// `None`: VideoToolbox no lo informa.
     pub hardware: Option<bool>,
-    /// Para quién es, si no es el codificador del lienzo (p. ej. «Twitch 1280×720»).
+    /// Para quiÃ©n es, si no es el codificador del lienzo (p. ej. Â«Twitch 1280Ã—720Â»).
     pub detail: Option<String>,
 }
 
@@ -44,7 +44,7 @@ pub struct GpuStats {
     pub renderer: Renderer,
     /// Uso de la GPU en todo el sistema (%), como el Monitor de Actividad.
     pub utilization: Option<f32>,
-    /// Media de los últimos segundos: los avisos no saltan por un pico suelto.
+    /// Media de los Ãºltimos segundos: los avisos no saltan por un pico suelto.
     pub utilization_avg: Option<f32>,
     pub thermal: Thermal,
     pub low_power_mode: bool,
@@ -97,13 +97,13 @@ impl GpuSampler {
 
 // ---------- IOKit ----------
 
-/// «Device Utilization %» de las estadísticas del acelerador (IOAccelerator).
-/// Con varias GPU se queda con la del compositor; si no la encuentra, la más usada.
+/// Â«Device Utilization %Â» de las estadÃ­sticas del acelerador (IOAccelerator).
+/// Con varias GPU se queda con la del compositor; si no la encuentra, la mÃ¡s usada.
 fn device_utilization(registry_id: Option<u64>) -> Option<f32> {
     platform::iokit::accelerator_utilization(registry_id)
 }
 
-// ---------- Diagnóstico ----------
+// ---------- DiagnÃ³stico ----------
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Level {
@@ -112,7 +112,7 @@ pub enum Level {
     Bad,
 }
 
-/// Arreglo que el panel puede aplicar con un botón.
+/// Arreglo que el panel puede aplicar con un botÃ³n.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fix {
     UseHardwareEncoder,
@@ -124,9 +124,9 @@ pub enum Fix {
 pub struct Finding {
     pub level: Level,
     pub title: String,
-    /// Por qué pasa.
+    /// Por quÃ© pasa.
     pub why: String,
-    /// Qué hacer.
+    /// QuÃ© hacer.
     pub fix: String,
     pub action: Option<Fix>,
 }
@@ -134,7 +134,7 @@ pub struct Finding {
 /// Uso de GPU (media de unos segundos) a partir del que se avisa.
 pub const BUSY_PERCENT: f32 = 90.;
 
-/// Qué no va como debería, de más a menos grave. `configured` es el
+/// QuÃ© no va como deberÃ­a, de mÃ¡s a menos grave. `configured` es el
 /// codificador elegido en Ajustes (para avisar antes de emitir).
 pub fn diagnose(
     gpu: &GpuStats,
@@ -146,14 +146,14 @@ pub fn diagnose(
     if gpu.renderer == Renderer::Failed {
         out.push(Finding {
             level: Level::Bad,
-            title: tr("La composición no tiene GPU", "Compositing has no GPU").into(),
+            title: tr("La composiciÃ³n no tiene GPU", "Compositing has no GPU").into(),
             why: tr(
-                "No se pudo crear el dispositivo Metal del compositor: la escena no se compone y el preview, la emisión y la grabación se quedan sin imagen.",
+                "No se pudo crear el dispositivo Metal del compositor: la escena no se compone y el preview, la emisiÃ³n y la grabaciÃ³n se quedan sin imagen.",
                 "Could not create the compositor's Metal device: the scene is not composited and the preview, stream and recording get no picture.",
             )
             .into(),
             fix: tr(
-                "Reinicia Midulive y, si sigue igual, el Mac. En una máquina virtual, activa la aceleración gráfica (Metal).",
+                "Reinicia Midulive y, si sigue igual, el Mac. En una mÃ¡quina virtual, activa la aceleraciÃ³n grÃ¡fica (Metal).",
                 "Restart Midulive and, if it persists, the Mac. In a virtual machine, turn on graphics acceleration (Metal).",
             )
             .into(),
@@ -169,12 +169,12 @@ pub fn diagnose(
                 e.canvas.label().to_lowercase()
             ),
             why: trf!(
-                "Se pidió {} pero VideoToolbox informa de que no usa el codificador del chip: la CPU hace el trabajo.",
+                "Se pidiÃ³ {} pero VideoToolbox informa de que no usa el codificador del chip: la CPU hace el trabajo.",
                 "{} was requested but VideoToolbox reports it is not using the chip's encoder: the CPU is doing the work.",
                 e.kind.label()
             ),
             fix: tr(
-                "Detén y vuelve a iniciar la emisión. Si se repite, cierra otras apps que codifiquen vídeo (videollamadas, otra app de streaming o grabación): el chip admite pocas sesiones a la vez.",
+                "DetÃ©n y vuelve a iniciar la emisiÃ³n. Si se repite, cierra otras apps que codifiquen vÃ­deo (videollamadas, otra app de streaming o grabaciÃ³n): el chip admite pocas sesiones a la vez.",
                 "Stop and restart the stream. If it happens again, close other apps that encode video (video calls, another streaming or recording app): the chip only supports a few sessions at once.",
             )
             .into(),
@@ -185,15 +185,15 @@ pub fn diagnose(
     if software_live || (encoders.is_empty() && configured == EncoderKind::H264Software) {
         out.push(Finding {
             level: Level::Warn,
-            title: tr("Codificación por software", "Software encoding").into(),
+            title: tr("CodificaciÃ³n por software", "Software encoding").into(),
             why: trf!(
-                "{} codifica en la CPU: más carga y más calor que el codificador por hardware, que deja la CPU libre.",
+                "{} codifica en la CPU: mÃ¡s carga y mÃ¡s calor que el codificador por hardware, que deja la CPU libre.",
                 "{} encodes on the CPU: more load and more heat than the hardware encoder, which leaves the CPU free.",
                 EncoderKind::H264Software.label()
             ),
             fix: if software_live {
                 tr(
-                    "Cambia a H.264 por hardware; se aplicará en la próxima emisión.",
+                    "Cambia a H.264 por hardware; se aplicarÃ¡ en la prÃ³xima emisiÃ³n.",
                     "Switch to hardware H.264; it will apply on the next stream.",
                 )
                 .into()
@@ -207,21 +207,21 @@ pub fn diagnose(
         let critical = gpu.thermal == Thermal::Critical;
         out.push(Finding {
             level: if critical { Level::Bad } else { Level::Warn },
-            title: tr("El Mac se está calentando", "The Mac is heating up").into(),
+            title: tr("El Mac se estÃ¡ calentando", "The Mac is heating up").into(),
             why: if critical {
                 tr(
-                    "Estado térmico crítico: macOS baja la frecuencia de la GPU y la CPU para enfriarse y pueden perderse frames.",
+                    "Estado tÃ©rmico crÃ­tico: macOS baja la frecuencia de la GPU y la CPU para enfriarse y pueden perderse frames.",
                     "Critical thermal state: macOS lowers the GPU and CPU clock speeds to cool down and frames may be dropped.",
                 )
             } else {
                 tr(
-                    "Estado térmico alto: macOS baja la frecuencia de la GPU y la CPU para enfriarse y pueden perderse frames.",
+                    "Estado tÃ©rmico alto: macOS baja la frecuencia de la GPU y la CPU para enfriarse y pueden perderse frames.",
                     "High thermal state: macOS lowers the GPU and CPU clock speeds to cool down and frames may be dropped.",
                 )
             }
             .into(),
             fix: tr(
-                "Deja espacio para la ventilación, cierra apps pesadas o baja los fps o la resolución.",
+                "Deja espacio para la ventilaciÃ³n, cierra apps pesadas o baja los fps o la resoluciÃ³n.",
                 "Leave room for ventilation, close heavy apps or lower the fps or resolution.",
             )
             .into(),
@@ -233,13 +233,13 @@ pub fn diagnose(
             level: Level::Warn,
             title: tr("Modo de bajo consumo activado", "Low Power Mode is on").into(),
             why: tr(
-                "macOS limita el rendimiento de la GPU y la CPU para ahorrar batería.",
+                "macOS limita el rendimiento de la GPU y la CPU para ahorrar baterÃ­a.",
                 "macOS limits GPU and CPU performance to save battery.",
             )
             .into(),
             fix: tr(
-                "Desactívalo en Ajustes del Sistema → Batería (o conecta el cargador si sólo se activa con batería).",
-                "Turn it off in System Settings → Battery (or plug in the charger if it only turns on while on battery).",
+                "DesactÃ­valo en Ajustes del Sistema â†’ BaterÃ­a (o conecta el cargador si sÃ³lo se activa con baterÃ­a).",
+                "Turn it off in System Settings â†’ Battery (or plug in the charger if it only turns on while on battery).",
             )
             .into(),
             action: Some(Fix::OpenBatterySettings),
@@ -256,13 +256,13 @@ pub fn diagnose(
         };
         out.push(Finding {
             level: Level::Warn,
-            title: trf!("GPU casi al límite ({avg:.0} %)", "GPU almost maxed out ({avg:.0}%)"),
+            title: trf!("GPU casi al lÃ­mite ({avg:.0} %)", "GPU almost maxed out ({avg:.0}%)"),
             why: trf!(
-                "La GPU de todo el sistema está ocupada: la composición puede no llegar a tiempo a cada frame.{lagged}",
+                "La GPU de todo el sistema estÃ¡ ocupada: la composiciÃ³n puede no llegar a tiempo a cada frame.{lagged}",
                 "The system-wide GPU is busy: compositing may not make it in time for every frame.{lagged}"
             ),
             fix: tr(
-                "Cierra apps que usen la GPU (juegos, vídeo en el navegador), quita fuentes de navegador o vídeo que no se vean, o baja los fps o la resolución.",
+                "Cierra apps que usen la GPU (juegos, vÃ­deo en el navegador), quita fuentes de navegador o vÃ­deo que no se vean, o baja los fps o la resoluciÃ³n.",
                 "Close apps that use the GPU (games, video in the browser), remove browser or video sources that are not visible, or lower the fps or resolution.",
             )
             .into(),
@@ -273,7 +273,7 @@ pub fn diagnose(
     out
 }
 
-/// Nivel global (el del aviso más grave).
+/// Nivel global (el del aviso mÃ¡s grave).
 pub fn level(findings: &[Finding]) -> Level {
     findings.iter().map(|f| f.level).max().unwrap_or(Level::Ok)
 }
@@ -314,7 +314,7 @@ mod tests {
         assert_eq!(f[0].action, Some(Fix::UseHardwareEncoder));
         let enc = [EncoderStatus { canvas: Canvas::Main, kind: EncoderKind::H264Software, hardware: Some(false), detail: None }];
         let f = diagnose(&metal(), &enc, EncoderKind::H264Software, 0);
-        assert_eq!(f.len(), 1, "el software elegido no es una caída a CPU");
+        assert_eq!(f.len(), 1, "el software elegido no es una caÃ­da a CPU");
         assert_eq!(level(&f), Level::Warn);
     }
 
@@ -326,13 +326,13 @@ mod tests {
         gpu.low_power_mode = true;
         let f = diagnose(&gpu, &[], EncoderKind::H264Hardware, 12);
         assert_eq!(f.len(), 3);
-        assert_eq!(f[0].level, Level::Bad, "lo más grave primero");
+        assert_eq!(f[0].level, Level::Bad, "lo mÃ¡s grave primero");
         assert!(f.iter().any(|f| f.why.contains("12 frames")));
     }
 
     #[test]
     fn lee_el_uso_de_gpu() {
-        // En cualquier Mac con GPU hay un IOAccelerator con estadísticas.
+        // En cualquier Mac con GPU hay un IOAccelerator con estadÃ­sticas.
         let u = device_utilization(None).expect("uso de GPU");
         assert!((0.0..=100.0).contains(&u));
     }

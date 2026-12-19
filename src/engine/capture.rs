@@ -1,4 +1,4 @@
-//! Tipos comunes de captura de vídeo.
+﻿#[cfg(target_os = "macos")]\n//! Tipos comunes de captura de vÃ­deo.
 
 use super::sys::PixelBuffer;
 use crate::config::{BrowserSource, SourceKind};
@@ -25,7 +25,7 @@ impl DisplayRef {
         }
     }
 
-    /// El id que tiene ahora entre `ids`, si está.
+    /// El id que tiene ahora entre `ids`, si estÃ¡.
     pub fn resolve(&self, ids: impl IntoIterator<Item = u32>, uuid_of: impl Fn(u32) -> String) -> Option<u32> {
         let mut ids = ids.into_iter();
         match self {
@@ -35,15 +35,15 @@ impl DisplayRef {
     }
 }
 
-/// Identifica una sesión de captura; varias fuentes pueden compartir la misma.
+/// Identifica una sesiÃ³n de captura; varias fuentes pueden compartir la misma.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum CaptureKey {
     Display { display: DisplayRef, cursor: bool },
     Window(u32),
     Camera(String),
-    /// Archivo de vídeo (las fuentes con la misma ruta comparten reproducción).
+    /// Archivo de vÃ­deo (las fuentes con la misma ruta comparten reproducciÃ³n).
     Video(String),
-    /// Página web: las fuentes con la misma URL, tamaño, fps y CSS comparten página.
+    /// PÃ¡gina web: las fuentes con la misma URL, tamaÃ±o, fps y CSS comparten pÃ¡gina.
     Browser(BrowserSource),
 }
 
@@ -65,18 +65,18 @@ impl CaptureKey {
 /// Frames con PTS futuro que se retienen como mucho por captura.
 const MAX_SCHEDULED: usize = 12;
 
-/// Identidad de la publicación, incluso si CoreVideo recicla la IOSurface
+/// Identidad de la publicaciÃ³n, incluso si CoreVideo recicla la IOSurface
 /// o se reabre la captura. El sello se lee bajo el mismo cerrojo que la imagen.
 fn next_stamp() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
-/// Último frame de una captura. La generación permite saltarse la
-/// composición cuando nada ha cambiado.
+/// Ãšltimo frame de una captura. La generaciÃ³n permite saltarse la
+/// composiciÃ³n cuando nada ha cambiado.
 #[derive(Default)]
 pub struct FrameSlot {
-    /// Sesión abierta para otra escena. No se cierra al bajar la cadencia.
+    /// SesiÃ³n abierta para otra escena. No se cierra al bajar la cadencia.
     pub standby: AtomicBool,
     last_standby_ns: AtomicU64,
     pub video_users: AtomicUsize,
@@ -88,7 +88,7 @@ pub struct FrameSlot {
 
 impl FrameSlot {
     /// AVCapture sigue caliente para cambiar de escena sin renegociar la
-    /// cámara. En espera basta una imagen reciente, sin retener toda la cola.
+    /// cÃ¡mara. En espera basta una imagen reciente, sin retener toda la cola.
     pub fn camera_due(&self, now: u64) -> bool {
         if !self.standby.load(Ordering::Relaxed) {
             return true;
@@ -157,8 +157,8 @@ impl FrameSlot {
         self.generation.load(Ordering::Acquire)
     }
 
-    /// Espera (como mucho `timeout`) a un frame posterior a la generación `after`.
-    /// Devuelve el frame y su generación.
+    /// Espera (como mucho `timeout`) a un frame posterior a la generaciÃ³n `after`.
+    /// Devuelve el frame y su generaciÃ³n.
     pub fn wait_newer(&self, after: u64, timeout: Duration) -> Option<(PixelBuffer, u64)> {
         let mut frame = self.frame.lock();
         if self.generation() == after {
@@ -172,10 +172,10 @@ impl FrameSlot {
     }
 }
 
-/// Frame con la máscara de la persona calculada sobre él (quitar el fondo).
+/// Frame con la mÃ¡scara de la persona calculada sobre Ã©l (quitar el fondo).
 #[derive(Default)]
 pub struct MaskedSlot {
-    /// Cada entrada que aporta píxeles (ambos lienzos y escenas del fundido).
+    /// Cada entrada que aporta pÃ­xeles (ambos lienzos y escenas del fundido).
     consumers: AtomicUsize,
     pair: Mutex<Option<(PixelBuffer, PixelBuffer, u64)>>,
     generation: AtomicU64,
@@ -232,11 +232,11 @@ mod tests {
             3 => "BBBB-MSI".to_string(),
             _ => String::new(),
         };
-        // Se apagó (era la 2) y volvió como la 9.
+        // Se apagÃ³ (era la 2) y volviÃ³ como la 9.
         let screen = DisplayRef::of(2, Some("aaaa-msi"));
         assert_eq!(screen.resolve([1, 3, 9], uuid_of), Some(9));
-        assert_eq!(screen.resolve([1, 3], uuid_of), None, "si no está, no se captura otra");
-        // Sin UUID sólo vale su id.
+        assert_eq!(screen.resolve([1, 3], uuid_of), None, "si no estÃ¡, no se captura otra");
+        // Sin UUID sÃ³lo vale su id.
         assert_eq!(DisplayRef::of(2, None).resolve([1, 9], uuid_of), None);
         assert_eq!(DisplayRef::of(3, Some("")).resolve([1, 3], uuid_of), Some(3));
     }

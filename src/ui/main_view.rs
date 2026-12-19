@@ -1,7 +1,8 @@
-//! Ventana principal: barra superior, preview interactivo y paneles inferiores.
+﻿//! Ventana principal: barra superior, preview interactivo y paneles inferiores.
 //!
-//! El preview vive en su propia vista: sólo ella se repinta a 30/60 fps; el
+//! El preview vive en su propia vista: sÃ³lo ella se repinta a 30/60 fps; el
 //! resto de la ventana queda cacheado y no consume CPU mientras no cambie.
+#[cfg(target_os = "macos")]
 
 use super::clipboard::{self, Clip};
 use super::dialogs;
@@ -63,29 +64,29 @@ fn debug_ui() -> bool {
 /// Altura por defecto del panel inferior (sin la barra de estado).
 const DOCK_HEIGHT: f32 = 268.;
 const DOCK_MIN_HEIGHT: f32 = 160.;
-/// Lo mínimo que se deja al preview al agrandar el panel inferior.
+/// Lo mÃ­nimo que se deja al preview al agrandar el panel inferior.
 const PREVIEW_MIN_HEIGHT: f32 = 140.;
 const STATUS_HEIGHT: f32 = 28.;
 pub(crate) const TOP_HEIGHT: f32 = 40.;
 
-/// Cuando no se está emitiendo ni grabando, el preview se repinta como máximo
-/// una vez por este intervalo. Así se evita asignar buffers BGRA de varios MB
-/// a 30-60 fps cuando la app solo está abierta sin hacer nada.
+/// Cuando no se estÃ¡ emitiendo ni grabando, el preview se repinta como mÃ¡ximo
+/// una vez por este intervalo. AsÃ­ se evita asignar buffers BGRA de varios MB
+/// a 30-60 fps cuando la app solo estÃ¡ abierta sin hacer nada.
 #[allow(dead_code)]
 const IDLE_PREVIEW_INTERVAL: Duration = Duration::from_millis(500);
 const STAGE_PADDING: f32 = 18.;
 const HANDLE: f32 = 9.;
 
-// Bordes que mueve un tirador (máscara de bits).
+// Bordes que mueve un tirador (mÃ¡scara de bits).
 pub(super) const LEFT: u8 = 1;
 pub(super) const TOP: u8 = 2;
 pub(super) const RIGHT: u8 = 4;
 pub(super) const BOTTOM: u8 = 8;
 
 /// Recorte y caja resultantes de arrastrar los bordes `edges` de una fuente de
-/// tamaño original `native` un desplazamiento `delta` en píxeles de lienzo.
+/// tamaÃ±o original `native` un desplazamiento `delta` en pÃ­xeles de lienzo.
 pub(super) fn drag_crop(edges: u8, delta: (f32, f32), native: (f32, f32), rect: Rect, crop: Crop) -> (Rect, Crop) {
-    // El recorte va en píxeles originales: se convierte con la escala de la fuente.
+    // El recorte va en pÃ­xeles originales: se convierte con la escala de la fuente.
     let (_, scale) = crate::config::contain(rect, crop.visible(native));
     let (ux, uy) = (delta.0 / scale.max(1e-6), delta.1 / scale.max(1e-6));
     let start = crop.clamped(native);
@@ -108,7 +109,7 @@ pub(super) fn drag_crop(edges: u8, delta: (f32, f32), native: (f32, f32), rect: 
     (start.recrop_rect(next, rect, native), next)
 }
 
-/// Tiradores de la caja de selección: posición y bordes que arrastran.
+/// Tiradores de la caja de selecciÃ³n: posiciÃ³n y bordes que arrastran.
 /// Las esquinas van primero para que ganen si se solapan con un lateral.
 fn handles((x, y, w, h): Rect) -> [((f32, f32), u8); 8] {
     [
@@ -128,7 +129,7 @@ enum DragKind {
     Move,
     /// Escala la fuente desde los bordes indicados.
     Resize(u8),
-    /// Recorta la fuente (de tamaño original conocido) por los bordes indicados.
+    /// Recorta la fuente (de tamaÃ±o original conocido) por los bordes indicados.
     Crop(u8, (f32, f32)),
 }
 
@@ -140,21 +141,21 @@ struct Drag {
     start_crop: Crop,
 }
 
-/// Estado de la aplicación y toda la lógica de edición. No es una vista.
+/// Estado de la aplicaciÃ³n y toda la lÃ³gica de ediciÃ³n. No es una vista.
 pub struct MainView {
     pub config: Config,
     pub engine: Engine,
     pub selected: Option<u64>,
     pub stats: Stats,
-    /// Micrófonos conectados y el predeterminado del sistema (se refrescan cada segundo).
+    /// MicrÃ³fonos conectados y el predeterminado del sistema (se refrescan cada segundo).
     pub mics: Vec<DeviceInfo>,
     pub default_mic: Option<DeviceInfo>,
     drag: Option<Drag>,
     dirty: bool,
     /// Hay un guardado en segundo plano en curso: el siguiente espera a que
-    /// acabe, para que uno antiguo nunca quede escrito encima de otro más nuevo.
+    /// acabe, para que uno antiguo nunca quede escrito encima de otro mÃ¡s nuevo.
     saving: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    /// Micros y predeterminado leídos en segundo plano (ver `tick`), y si hay
+    /// Micros y predeterminado leÃ­dos en segundo plano (ver `tick`), y si hay
     /// una lectura en curso.
     device_probe: std::sync::Arc<parking_lot::Mutex<Option<(Vec<DeviceInfo>, Option<DeviceInfo>)>>>,
     probing: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -163,51 +164,51 @@ pub struct MainView {
     mic_slider: Entity<SliderState>,
     system_slider: Entity<SliderState>,
     history: History,
-    /// Pantallas conectadas en la última comprobación (`sync_displays`).
+    /// Pantallas conectadas en la Ãºltima comprobaciÃ³n (`sync_displays`).
     displays_seen: Vec<u32>,
     clipboard: Option<Clip>,
-    /// Panel con el que se interactuó por última vez: decide qué copia ⌘C.
+    /// Panel con el que se interactuÃ³ por Ãºltima vez: decide quÃ© copia âŒ˜C.
     target: EditTarget,
-    /// Cuentas atrás de todas las escenas y si se ven ahora mismo.
+    /// Cuentas atrÃ¡s de todas las escenas y si se ven ahora mismo.
     countdowns_shown: HashMap<u64, bool>,
     /// Chat combinado de Twitch y YouTube.
     pub chat: Entity<Chat>,
-    /// Sesión de Twitch: inicio de sesión, chat e información del canal.
+    /// SesiÃ³n de Twitch: inicio de sesiÃ³n, chat e informaciÃ³n del canal.
     pub twitch: Entity<Twitch>,
-    /// Sesión de YouTube: inicio de sesión y chat.
+    /// SesiÃ³n de YouTube: inicio de sesiÃ³n y chat.
     pub youtube: Entity<YouTube>,
-    /// Versiones nuevas de la app: el botón «Actualizar» de la barra superior.
+    /// Versiones nuevas de la app: el botÃ³n Â«ActualizarÂ» de la barra superior.
     pub updater: Entity<Updater>,
     /// Mensaje del chat que se muestra ahora en el directo.
     pub chat_highlight: Option<crate::config::ChatHighlight>,
     /// Lienzo que se edita en el preview (ver `editing_canvas`).
     pub editing: Canvas,
-    /// Espectadores en directo según cada plataforma (`None`: sin dato).
+    /// Espectadores en directo segÃºn cada plataforma (`None`: sin dato).
     pub viewers: Viewers,
     /// Se notifica cada segundo (CPU, memoria y fps de la barra de estado). El
-    /// resto de vistas sólo se repinta si cambia algo más (ver `tick`).
+    /// resto de vistas sÃ³lo se repinta si cambia algo mÃ¡s (ver `tick`).
     pub ticker: Entity<Ticker>,
-    /// Se notifica al arrastrar en el preview: sólo cambia el recuadro de la
-    /// selección, así que no hace falta reconstruir el resto de la ventana.
+    /// Se notifica al arrastrar en el preview: sÃ³lo cambia el recuadro de la
+    /// selecciÃ³n, asÃ­ que no hace falta reconstruir el resto de la ventana.
     pub preview_signal: Entity<Ticker>,
-    /// En directo, cada segundo: reloj, kbps y estado de los destinos. Sólo la
+    /// En directo, cada segundo: reloj, kbps y estado de los destinos. SÃ³lo la
     /// observan las vistas que los muestran; el resto de la ventana no se rehace.
     pub live_signal: Entity<Ticker>,
-    /// Al arrastrar el volumen del mezclador: sólo repinta la columna del mezclador.
+    /// Al arrastrar el volumen del mezclador: sÃ³lo repinta la columna del mezclador.
     pub audio_signal: Entity<Ticker>,
-    /// Cuentas atrás en marcha en el último tick: al terminar una cambia su botón.
+    /// Cuentas atrÃ¡s en marcha en el Ãºltimo tick: al terminar una cambia su botÃ³n.
     running_countdowns: Vec<u64>,
-    /// Captura de los botones extra del ratón; se crea al asignar el primero.
+    /// Captura de los botones extra del ratÃ³n; se crea al asignar el primero.
     mouse_hook: Option<::platform::input::MouseButtonHook>,
-    /// Ajustes → Ratón espera a que se pulse el botón que se va a asignar.
+    /// Ajustes â†’ RatÃ³n espera a que se pulse el botÃ³n que se va a asignar.
     pub mouse_learning: bool,
-    /// Escena en pantalla y la anterior, para «volver a la escena de antes».
+    /// Escena en pantalla y la anterior, para Â«volver a la escena de antesÂ».
     scene_now: u64,
     scene_before: Option<u64>,
     _subs: Vec<Subscription>,
 }
 
-/// Señal sin estado: de un segundo para la barra de estado o de arrastre para el preview.
+/// SeÃ±al sin estado: de un segundo para la barra de estado o de arrastre para el preview.
 pub struct Ticker;
 
 /// Espectadores en directo que informan Twitch y YouTube.
@@ -253,7 +254,7 @@ impl MainView {
             }),
         ];
 
-        // Estadísticas, dispositivos de audio y guardado (1 Hz). Los vúmetros van aparte (`meters`).
+        // EstadÃ­sticas, dispositivos de audio y guardado (1 Hz). Los vÃºmetros van aparte (`meters`).
         cx.spawn(async move |this, cx| {
             let mut tick = 0u32;
             loop {
@@ -329,8 +330,8 @@ impl MainView {
         self.sync_displays(cx);
         let stats = self.engine.stats();
         // Los dispositivos se consultan en segundo plano: AVFoundation puede
-        // tardar mientras se conecta uno (Bluetooth, USB) y aquí congelaría la
-        // ventana. Lo leído llega en el siguiente tick.
+        // tardar mientras se conecta uno (Bluetooth, USB) y aquÃ­ congelarÃ­a la
+        // ventana. Lo leÃ­do llega en el siguiente tick.
         let probed = self.device_probe.lock().take();
         let (mics, default_mic) = probed.unwrap_or_else(|| (self.mics.clone(), self.default_mic.clone()));
         if !self.probing.swap(true, std::sync::atomic::Ordering::AcqRel) {
@@ -347,9 +348,9 @@ impl MainView {
         }
         let running = self.running_countdowns();
         // En directo cambian cada segundo el reloj, los kbps y el estado de los
-        // destinos: sólo se rehacen las vistas que los muestran (`live_signal`).
+        // destinos: sÃ³lo se rehacen las vistas que los muestran (`live_signal`).
         // La barra de estado (CPU, memoria, fps) sigue a `ticker`. El resto de
-        // la ventana sólo al empezar o terminar el directo o si cambia otra cosa.
+        // la ventana sÃ³lo al empezar o terminar el directo o si cambia otra cosa.
         let live = stats.streaming || stats.recording || self.stats.streaming || self.stats.recording;
         let changed = stats.streaming != self.stats.streaming
             || stats.recording != self.stats.recording
@@ -372,7 +373,7 @@ impl MainView {
             let save_failed = self.save_failed.clone();
             cx.background_spawn(async move {
                 if let Err(e) = config.save_seq(seq) {
-                    log::warn!("No se pudo guardar la configuración: {e}");
+                    log::warn!("No se pudo guardar la configuraciÃ³n: {e}");
                     save_failed.store(true, std::sync::atomic::Ordering::Release);
                 }
                 saving.store(false, std::sync::atomic::Ordering::Release);
@@ -387,7 +388,7 @@ impl MainView {
         self.ticker.update(cx, |_, cx| cx.notify());
     }
 
-    /// Ids de las cuentas atrás que siguen en marcha (en todas las escenas).
+    /// Ids de las cuentas atrÃ¡s que siguen en marcha (en todas las escenas).
     fn running_countdowns(&self) -> Vec<u64> {
         let now = now_ms();
         self.config
@@ -399,7 +400,7 @@ impl MainView {
             .collect()
     }
 
-    /// Tamaño del lienzo que se edita.
+    /// TamaÃ±o del lienzo que se edita.
     pub fn canvas(&self) -> (u32, u32) {
         self.config.canvas_size(self.editing_canvas())
     }
@@ -410,7 +411,7 @@ impl MainView {
         if shown.contains(&self.editing) { self.editing } else { shown[0] }
     }
 
-    /// Lienzos que se ven en el preview, en orden: el vertical sólo si está
+    /// Lienzos que se ven en el preview, en orden: el vertical sÃ³lo si estÃ¡
     /// activado, y nunca ninguno.
     pub fn shown_canvases(&self) -> &'static [Canvas] {
         let hidden = &self.config.ui.hidden_canvases;
@@ -424,12 +425,12 @@ impl MainView {
         }
     }
 
-    /// Lienzos visibles con su tamaño, tal como los reparte el preview.
+    /// Lienzos visibles con su tamaÃ±o, tal como los reparte el preview.
     fn shown_canvas_sizes(&self) -> ArrayVec<(Canvas, (u32, u32)), 2> {
         self.shown_canvases().iter().map(|&c| (c, self.config.canvas_size(c))).collect()
     }
 
-    /// Cambia el lienzo que se edita (sólo entre los que se ven).
+    /// Cambia el lienzo que se edita (sÃ³lo entre los que se ven).
     pub fn set_editing(&mut self, canvas: Canvas, cx: &mut Context<Self>) {
         if self.editing_canvas() != canvas && self.shown_canvases().contains(&canvas) {
             self.editing = canvas;
@@ -460,7 +461,7 @@ impl MainView {
         self.settings_changed(cx);
     }
 
-    /// Tras cambiar los ajustes del lienzo vertical: da posición vertical a las
+    /// Tras cambiar los ajustes del lienzo vertical: da posiciÃ³n vertical a las
     /// fuentes que no la tengan y avisa al motor.
     pub fn vertical_changed(&mut self, cx: &mut Context<Self>) {
         let vertical = &self.config.vertical;
@@ -477,8 +478,8 @@ impl MainView {
     }
 
     /// Enciende o apaga el lienzo vertical. Al encenderlo, Instagram y TikTok
-    /// pasan a él; al apagarlo, se desactivan los destinos que sólo tienen
-    /// sentido en vertical (como una segunda señal de YouTube).
+    /// pasan a Ã©l; al apagarlo, se desactivan los destinos que sÃ³lo tienen
+    /// sentido en vertical (como una segunda seÃ±al de YouTube).
     pub fn set_vertical_enabled(&mut self, on: bool, cx: &mut Context<Self>) {
         self.config.vertical.enabled = on;
         for dest in self.config.destinations.iter_mut() {
@@ -492,15 +493,15 @@ impl MainView {
         self.vertical_changed(cx);
     }
 
-    /// Activa o desactiva un destino, también en pleno directo: se suma al
-    /// momento y, para quitarlo, se pide confirmación. Un destino del lienzo
+    /// Activa o desactiva un destino, tambiÃ©n en pleno directo: se suma al
+    /// momento y, para quitarlo, se pide confirmaciÃ³n. Un destino del lienzo
     /// vertical enciende ese lienzo.
     pub fn set_destination_enabled(&mut self, id: u64, on: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(dest) = self.config.destinations.iter().find(|d| d.id == id).cloned() else { return };
         let streaming = self.engine.is_streaming();
         if on {
             if !dest.is_configured() {
-                // Sin clave no se puede activar: se abre su configuración, desplegada.
+                // Sin clave no se puede activar: se abre su configuraciÃ³n, desplegada.
                 settings::open_destination(self, id, window, cx);
                 return;
             }
@@ -529,13 +530,13 @@ impl MainView {
         let last = sending.iter().all(|other| *other == id);
         let (title, detail, confirm) = if last {
             (
-                tr("¿Detener la transmisión?", "Stop streaming?").to_string(),
-                trf!("{} es el único destino en directo.", "{} is the only live destination.", dest.name),
+                tr("Â¿Detener la transmisiÃ³n?", "Stop streaming?").to_string(),
+                trf!("{} es el Ãºnico destino en directo.", "{} is the only live destination.", dest.name),
                 tr("Detener", "Stop"),
             )
         } else {
             (
-                trf!("¿Dejar de emitir a {}?", "Stop streaming to {}?", dest.name),
+                trf!("Â¿Dejar de emitir a {}?", "Stop streaming to {}?", dest.name),
                 tr("El resto de destinos sigue en directo.", "The other destinations stay live.").to_string(),
                 tr("Dejar de emitir", "Stop streaming"),
             )
@@ -619,7 +620,7 @@ impl MainView {
     }
 
     /// Muestra (o quita) un mensaje del chat en el directo. Si la escena activa
-    /// no tiene fuente «Chat individual», se añade una abajo a la izquierda.
+    /// no tiene fuente Â«Chat individualÂ», se aÃ±ade una abajo a la izquierda.
     pub fn show_chat_highlight(&mut self, highlight: Option<crate::config::ChatHighlight>, cx: &mut Context<Self>) {
         self.engine.set_chat_highlight(highlight.clone());
         let missing =
@@ -628,7 +629,7 @@ impl MainView {
         if missing {
             let selected = self.selected;
             self.add_source(tr("Chat individual", "Chat message").into(), SourceKind::Chat(Default::default()), cx);
-            // Que aparezca no debe quitar la selección con la que se estaba trabajando.
+            // Que aparezca no debe quitar la selecciÃ³n con la que se estaba trabajando.
             self.selected = selected;
         }
         cx.notify();
@@ -636,7 +637,7 @@ impl MainView {
 
     // ----- cambios -----
 
-    // La escena puede cambiar dentro de una actualización del propio chat.
+    // La escena puede cambiar dentro de una actualizaciÃ³n del propio chat.
     fn refresh_chat_feed(&self, cx: &mut Context<Self>) {
         let chat = self.chat.downgrade();
         cx.defer(move |cx| {
@@ -657,10 +658,10 @@ impl MainView {
         cx.notify();
     }
 
-    /// Al cambiar las pantallas conectadas, pone al día las capturas: macOS da
+    /// Al cambiar las pantallas conectadas, pone al dÃ­a las capturas: macOS da
     /// otro id a la que se apaga y vuelve, y se reconoce por su UUID. Las de
-    /// antes, sin UUID, lo toman de la pantalla que tienen si está conectada.
-    /// No es una edición: no deja paso de deshacer.
+    /// antes, sin UUID, lo toman de la pantalla que tienen si estÃ¡ conectada.
+    /// No es una ediciÃ³n: no deja paso de deshacer.
     fn sync_displays(&mut self, cx: &mut Context<Self>) {
         let ids = ::platform::cg::active_displays();
         if ids == self.displays_seen {
@@ -694,7 +695,7 @@ impl MainView {
 
     pub fn undo(&mut self, cx: &mut Context<Self>) {
         self.drag = None;
-        // Lo que aún no se hubiera registrado (p. ej. un arrastre a medias) es el último paso.
+        // Lo que aÃºn no se hubiera registrado (p. ej. un arrastre a medias) es el Ãºltimo paso.
         self.history.record(&self.config.scenes, self.config.active_scene, false);
         if let Some(step) = self.history.undo() {
             self.restore(step, cx);
@@ -725,7 +726,7 @@ impl MainView {
         self.clipboard.is_some()
     }
 
-    /// ⌘C: la fuente seleccionada si se estaba trabajando con fuentes; si no, la escena activa.
+    /// âŒ˜C: la fuente seleccionada si se estaba trabajando con fuentes; si no, la escena activa.
     fn copy_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.selected.filter(|_| self.target == EditTarget::Sources) {
             Some(id) => self.copy_source(id, window, cx),
@@ -739,7 +740,7 @@ impl MainView {
     }
 
     pub fn copy_source(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
-        // La fuente completa, con su posición en cada lienzo.
+        // La fuente completa, con su posiciÃ³n en cada lienzo.
         let Some(source) = self.config.active_scene().sources.iter().find(|s| s.id == id) else { return };
         self.set_clip(Clip::Source(source.clone()), window, cx);
     }
@@ -750,7 +751,7 @@ impl MainView {
         cx.notify();
     }
 
-    /// ⌘V: una escena se pega tras la activa; una fuente, encima de todo en la escena activa.
+    /// âŒ˜V: una escena se pega tras la activa; una fuente, encima de todo en la escena activa.
     pub fn paste(&mut self, cx: &mut Context<Self>) {
         match self.clipboard.clone() {
             Some(Clip::Scene(scene)) => self.paste_scene(&scene, cx),
@@ -777,14 +778,14 @@ impl MainView {
         self.scene_changed(cx);
     }
 
-    /// Clic en una fila de escena: la activa y hace que ⌘C copie escenas.
+    /// Clic en una fila de escena: la activa y hace que âŒ˜C copie escenas.
     fn focus_scene(&mut self, id: u64, cx: &mut Context<Self>) {
         self.target = EditTarget::Scenes;
         self.select_scene(id, cx);
         cx.notify();
     }
 
-    /// Clic en una fila de fuente: la selecciona y hace que ⌘C copie fuentes.
+    /// Clic en una fila de fuente: la selecciona y hace que âŒ˜C copie fuentes.
     fn focus_source(&mut self, id: u64, cx: &mut Context<Self>) {
         self.target = EditTarget::Sources;
         self.selected = Some(id);
@@ -809,8 +810,8 @@ impl MainView {
         cx.notify();
     }
 
-    /// Cambia los fps del lienzo. Como en Ajustes → Vídeo, no mientras se
-    /// emite o se graba: el motor no los aplicaría y la configuración mentiría.
+    /// Cambia los fps del lienzo. Como en Ajustes â†’ VÃ­deo, no mientras se
+    /// emite o se graba: el motor no los aplicarÃ­a y la configuraciÃ³n mentirÃ­a.
     pub fn set_fps(&mut self, fps: u32, cx: &mut Context<Self>) {
         if self.is_live() || self.config.video.fps == fps {
             return;
@@ -832,7 +833,7 @@ impl MainView {
     pub fn save_now(&mut self) {
         self.dirty = false;
         if let Err(e) = self.config.save() {
-            log::warn!("No se pudo guardar la configuración: {e}");
+            log::warn!("No se pudo guardar la configuraciÃ³n: {e}");
         }
     }
 
@@ -856,8 +857,8 @@ impl MainView {
         }
     }
 
-    /// Apunta qué escena había antes si la activa ha cambiado (por cualquier
-    /// camino: clic, atajo, deshacer, borrar…).
+    /// Apunta quÃ© escena habÃ­a antes si la activa ha cambiado (por cualquier
+    /// camino: clic, atajo, deshacer, borrarâ€¦).
     fn note_scene_switch(&mut self) {
         if self.config.active_scene != self.scene_now {
             self.scene_before = Some(self.scene_now);
@@ -874,7 +875,7 @@ impl MainView {
         }
     }
 
-    /// Inicia las cuentas atrás de la escena activa o, si alguna corre, las pausa.
+    /// Inicia las cuentas atrÃ¡s de la escena activa o, si alguna corre, las pausa.
     fn toggle_countdowns(&mut self, cx: &mut Context<Self>) {
         let now = now_ms();
         let countdowns: Vec<(u64, bool)> = self
@@ -922,7 +923,7 @@ impl MainView {
         }
     }
 
-    /// Pulsación de un botón extra del ratón (llega del hilo del event tap).
+    /// PulsaciÃ³n de un botÃ³n extra del ratÃ³n (llega del hilo del event tap).
     pub(super) fn mouse_button_pressed(&mut self, button: i64, cx: &mut Context<Self>) {
         if self.mouse_learning {
             self.mouse_learning = false;
@@ -938,14 +939,14 @@ impl MainView {
         }
     }
 
-    /// Ajustes → Ratón: el siguiente botón extra que se pulse se asigna.
+    /// Ajustes â†’ RatÃ³n: el siguiente botÃ³n extra que se pulse se asigna.
     pub fn learn_mouse_button(&mut self, on: bool, cx: &mut Context<Self>) {
         self.mouse_learning = on;
         self.apply_mouse_buttons(cx);
         cx.notify();
     }
 
-    /// Cambia el idioma de la interfaz: menús y ventanas salen ya en el nuevo.
+    /// Cambia el idioma de la interfaz: menÃºs y ventanas salen ya en el nuevo.
     pub fn set_language(&mut self, language: crate::i18n::Language, cx: &mut Context<Self>) {
         self.config.ui.language = language;
         crate::i18n::apply(language);
@@ -954,14 +955,14 @@ impl MainView {
         cx.refresh_windows();
     }
 
-    /// Ajustes → General: los avisos de macOS no salen en las capturas.
+    /// Ajustes â†’ General: los avisos de macOS no salen en las capturas.
     pub fn set_hide_notifications(&mut self, on: bool, cx: &mut Context<Self>) {
         self.config.hide_notifications = on;
         self.engine.set_hide_notifications(on);
         self.settings_changed(cx);
     }
 
-    /// Ajustes → General: buscar versiones nuevas de la app.
+    /// Ajustes â†’ General: buscar versiones nuevas de la app.
     pub fn set_check_updates(&mut self, on: bool, cx: &mut Context<Self>) {
         self.config.check_updates = on;
         self.updater.update(cx, |u, cx| u.set_auto(on, cx));
@@ -981,11 +982,11 @@ impl MainView {
         self.settings_changed(cx);
     }
 
-    /// El tap se crea al asignar el primer botón (y entonces macOS pide el
-    /// permiso de Accesibilidad); después sólo cambia qué botones captura.
+    /// El tap se crea al asignar el primer botÃ³n (y entonces macOS pide el
+    /// permiso de Accesibilidad); despuÃ©s sÃ³lo cambia quÃ© botones captura.
     fn apply_mouse_buttons(&mut self, cx: &mut Context<Self>) {
         let wanted = self.mouse_learning || !self.config.mouse_buttons.is_empty();
-        // En los tests no se toca el ratón del sistema.
+        // En los tests no se toca el ratÃ³n del sistema.
         if self.mouse_hook.is_none() && wanted && !cfg!(test) {
             let (tx, rx) = async_channel::unbounded::<i64>();
             self.mouse_hook = Some(::platform::input::MouseButtonHook::start(move |button| {
@@ -1006,7 +1007,7 @@ impl MainView {
         }
     }
 
-    /// Atajos ⌘1…⌘9.
+    /// Atajos âŒ˜1â€¦âŒ˜9.
     fn select_scene_index(&mut self, index: usize, cx: &mut Context<Self>) {
         if let Some(id) = self.config.scenes.get(index).map(|s| s.id) {
             self.select_scene(id, cx);
@@ -1066,20 +1067,20 @@ impl MainView {
 
     // ----- fuentes -----
 
-    /// La fuente tal como está en el lienzo que se edita (posición, recorte y
+    /// La fuente tal como estÃ¡ en el lienzo que se edita (posiciÃ³n, recorte y
     /// visibilidad de ese lienzo).
     pub fn source(&self, id: u64) -> Option<Source> {
         let canvas = self.editing_canvas();
         self.config.active_scene().sources.iter().find(|s| s.id == id).map(|s| s.view(canvas))
     }
 
-    /// La fuente tal como está guardada (posición del lienzo principal).
+    /// La fuente tal como estÃ¡ guardada (posiciÃ³n del lienzo principal).
     pub fn source_mut(&mut self, id: u64) -> Option<&mut Source> {
         self.config.active_scene_mut().sources.iter_mut().find(|s| s.id == id)
     }
 
-    /// Edita la fuente tal como está en el lienzo que se edita: los cambios de
-    /// posición, recorte y visibilidad van a ese lienzo; el resto, a la fuente.
+    /// Edita la fuente tal como estÃ¡ en el lienzo que se edita: los cambios de
+    /// posiciÃ³n, recorte y visibilidad van a ese lienzo; el resto, a la fuente.
     pub fn edit_source<R>(&mut self, id: u64, edit: impl FnOnce(&mut Source) -> R) -> Option<R> {
         let canvas = self.editing_canvas();
         let source = self.source_mut(id)?;
@@ -1092,7 +1093,7 @@ impl MainView {
         Some(result)
     }
 
-    /// Cambia la fuente guardada (`source_mut`). Sólo si `change` devuelve
+    /// Cambia la fuente guardada (`source_mut`). SÃ³lo si `change` devuelve
     /// `true` cuenta como cambio de la escena (deshacer, motor, guardar).
     pub fn change_source(&mut self, id: u64, cx: &mut Context<Self>, change: impl FnOnce(&mut Source) -> bool) {
         if self.source_mut(id).is_some_and(change) {
@@ -1107,7 +1108,7 @@ impl MainView {
         }
     }
 
-    /// Vuelve a abrir la captura de una fuente (p. ej. recargar una página web).
+    /// Vuelve a abrir la captura de una fuente (p. ej. recargar una pÃ¡gina web).
     pub fn reload_source(&mut self, id: u64) {
         if let Some(source) = self.config.active_scene().sources.iter().find(|s| s.id == id) {
             self.engine.restart_capture(&source.kind);
@@ -1162,7 +1163,7 @@ impl MainView {
         });
     }
 
-    /// Ajusta la fuente al lienzo respetando su proporción nativa.
+    /// Ajusta la fuente al lienzo respetando su proporciÃ³n nativa.
     pub fn fit_to_canvas(&mut self, id: u64, cx: &mut Context<Self>) {
         let (cw, ch) = (self.canvas().0 as f32, self.canvas().1 as f32);
         let native = self.engine.native_size(id);
@@ -1187,9 +1188,9 @@ impl MainView {
         });
     }
 
-    // ----- cuenta atrás -----
+    // ----- cuenta atrÃ¡s -----
 
-    /// Modifica una cuenta atrás sin notificar todavía (`(cambió, redimensionó)`).
+    /// Modifica una cuenta atrÃ¡s sin notificar todavÃ­a (`(cambiÃ³, redimensionÃ³)`).
     pub(super) fn edit_countdown_silent(&mut self, id: u64, edit: impl FnOnce(&mut Countdown)) -> (bool, bool) {
         let editing_canvas = self.editing_canvas();
         let Some(source) = self.source_mut(id) else { return (false, false) };
@@ -1200,7 +1201,7 @@ impl MainView {
             return (false, false);
         }
         let after = countdown.clone();
-        // La caja se reajusta en cada lienzo que tenga su propia posición.
+        // La caja se reajusta en cada lienzo que tenga su propia posiciÃ³n.
         let mut resized = relayout_countdown(source, &before, &after);
         if source.vertical.is_some() {
             let mut view = source.view(Canvas::Vertical);
@@ -1212,7 +1213,7 @@ impl MainView {
         (true, resized)
     }
 
-    /// Modifica una cuenta atrás. Si cambia el tamaño de su texto, la caja se
+    /// Modifica una cuenta atrÃ¡s. Si cambia el tamaÃ±o de su texto, la caja se
     /// redimensiona alrededor de su centro conservando la escala que tuviera.
     /// Devuelve `true` si la caja ha cambiado.
     pub fn edit_countdown(&mut self, id: u64, edit: impl FnOnce(&mut Countdown), cx: &mut Context<Self>) -> bool {
@@ -1223,20 +1224,20 @@ impl MainView {
         resized
     }
 
-    /// Inicia, pausa o reanuda (y, si había terminado, vuelve a empezar).
+    /// Inicia, pausa o reanuda (y, si habÃ­a terminado, vuelve a empezar).
     pub fn countdown_toggle(&mut self, id: u64, cx: &mut Context<Self>) {
         let now = now_ms();
         self.edit_countdown(id, |c| c.toggle(now), cx);
     }
 
-    /// Para la cuenta atrás y la devuelve a la duración completa.
+    /// Para la cuenta atrÃ¡s y la devuelve a la duraciÃ³n completa.
     pub fn countdown_reset(&mut self, id: u64, cx: &mut Context<Self>) {
         self.edit_countdown(id, Countdown::reset, cx);
     }
 
-    /// Aplica «al mostrar» a las cuentas atrás que acaban de pasar a verse
-    /// (mostrada con el ojo o al cambiar a su escena). Las recién creadas o
-    /// pegadas no cuentan: antes no existían.
+    /// Aplica Â«al mostrarÂ» a las cuentas atrÃ¡s que acaban de pasar a verse
+    /// (mostrada con el ojo o al cambiar a su escena). Las reciÃ©n creadas o
+    /// pegadas no cuentan: antes no existÃ­an.
     fn countdowns_on_shown(&mut self) {
         let now = now_ms();
         for source in &mut self.config.active_scene_mut().sources {
@@ -1250,7 +1251,7 @@ impl MainView {
         self.countdowns_shown = countdowns_shown(&self.config);
     }
 
-    /// Devuelve la caja de la cuenta atrás a su tamaño real (1:1), sin moverle el centro.
+    /// Devuelve la caja de la cuenta atrÃ¡s a su tamaÃ±o real (1:1), sin moverle el centro.
     pub fn countdown_actual_size(&mut self, id: u64, cx: &mut Context<Self>) {
         self.change_source_view(id, cx, |source| {
             let SourceKind::Countdown(countdown) = &source.kind else { return false };
@@ -1261,7 +1262,7 @@ impl MainView {
         });
     }
 
-    /// Recorta una fuente manteniendo en su sitio lo que ya se veía.
+    /// Recorta una fuente manteniendo en su sitio lo que ya se veÃ­a.
     pub fn set_crop(&mut self, id: u64, crop: Crop, cx: &mut Context<Self>) {
         let native = self.engine.native_size(id);
         self.change_source_view(id, cx, |source| {
@@ -1273,9 +1274,9 @@ impl MainView {
         });
     }
 
-    // ----- interacción con el preview (coordenadas de lienzo) -----
+    // ----- interacciÃ³n con el preview (coordenadas de lienzo) -----
 
-    /// `crop_modifier` (⌥): las esquinas recortan en vez de escalar. Los
+    /// `crop_modifier` (âŒ¥): las esquinas recortan en vez de escalar. Los
     /// tiradores laterales siempre recortan las fuentes que lo admiten.
     fn preview_mouse_down(&mut self, pos: (f32, f32), handle_radius: f32, crop_modifier: bool, cx: &mut Context<Self>) {
         self.target = EditTarget::Sources;
@@ -1286,7 +1287,7 @@ impl MainView {
             });
             if let Some((_, edges)) = hit {
                 let corner = edges.count_ones() == 2;
-                // Sin un frame todavía no se conoce el tamaño original y no se puede recortar.
+                // Sin un frame todavÃ­a no se conoce el tamaÃ±o original y no se puede recortar.
                 let native = self.engine.native_size(source.id).filter(|_| source.kind.supports_crop());
                 let kind = match native {
                     Some(native) if !corner || crop_modifier => DragKind::Crop(edges, native),
@@ -1302,7 +1303,7 @@ impl MainView {
                 return;
             }
         }
-        // 2) Fuente bajo el cursor, de delante hacia atrás.
+        // 2) Fuente bajo el cursor, de delante hacia atrÃ¡s.
         let canvas = self.editing_canvas();
         let hit = self.config.active_scene().sources.iter().rev().find_map(|source| {
             let l = source.layout(canvas);
@@ -1390,10 +1391,10 @@ impl MainView {
         }
     }
 
-    // ----- emisión y grabación -----
+    // ----- emisiÃ³n y grabaciÃ³n -----
 
-    /// Botón y atajo de emisión: al iniciar, antes revisa que todo esté en
-    /// orden y, si algo no lo está, pregunta si emitir igualmente.
+    /// BotÃ³n y atajo de emisiÃ³n: al iniciar, antes revisa que todo estÃ© en
+    /// orden y, si algo no lo estÃ¡, pregunta si emitir igualmente.
     pub fn toggle_stream(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.engine.is_streaming() {
             self.engine.stop_stream();
@@ -1407,7 +1408,7 @@ impl MainView {
             self.start_stream(window, cx);
             return;
         }
-        let detail = problems.iter().map(|p| format!("• {p}")).collect::<Vec<_>>().join("\n");
+        let detail = problems.iter().map(|p| format!("â€¢ {p}")).collect::<Vec<_>>().join("\n");
         let answer = window.prompt(
             PromptLevel::Warning,
             tr("Revisa esto antes de emitir", "Check this before streaming"),
@@ -1423,12 +1424,12 @@ impl MainView {
         .detach();
     }
 
-    /// Inicia la emisión sin más comprobaciones.
+    /// Inicia la emisiÃ³n sin mÃ¡s comprobaciones.
     pub fn start_stream(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Err(error) = self.engine.start_stream(&self.config) {
             window.push_notification(
                 Notification::error(format!("{error:#}"))
-                    .title(tr("No se pudo iniciar la transmisión", "Couldn't start streaming")),
+                    .title(tr("No se pudo iniciar la transmisiÃ³n", "Couldn't start streaming")),
                 cx,
             );
         } else {
@@ -1438,8 +1439,8 @@ impl MainView {
         cx.notify();
     }
 
-    /// Páginas donde se prepara el directo de los destinos activos, sin repetir
-    /// (YouTube puede tener dos señales).
+    /// PÃ¡ginas donde se prepara el directo de los destinos activos, sin repetir
+    /// (YouTube puede tener dos seÃ±ales).
     fn live_pages(&self, cx: &App) -> Vec<String> {
         let mut pages = Vec::new();
         for dest in self.config.destinations.iter().filter(|d| d.enabled) {
@@ -1462,7 +1463,7 @@ impl MainView {
             return;
         }
         let mut open = std::process::Command::new("/usr/bin/open");
-        // `-n`: con Helium ya abierto, `open` ignoraría los argumentos; Helium los pasa a su instancia.
+        // `-n`: con Helium ya abierto, `open` ignorarÃ­a los argumentos; Helium los pasa a su instancia.
         open.args(["-n", "-a", "Helium", "--args", "--new-window"]).args(pages);
         let opened = cx.background_spawn(async move { open.output() });
         cx.spawn_in(window, async move |this, cx| {
@@ -1482,8 +1483,8 @@ impl MainView {
         .detach();
     }
 
-    /// Lo que conviene revisar antes de emitir: micrófono silenciado o sin
-    /// señal, fuentes en negro o sin imagen y destinos activos sin clave.
+    /// Lo que conviene revisar antes de emitir: micrÃ³fono silenciado o sin
+    /// seÃ±al, fuentes en negro o sin imagen y destinos activos sin clave.
     pub fn preflight(&self) -> Vec<String> {
         let mic_live = self.engine.mixer().mic.is_live();
         let health = self.engine.frame_health(self.config.active_scene());
@@ -1496,7 +1497,7 @@ impl MainView {
                 let reveal = path.clone();
                 window.push_notification(
                     Notification::success(path.file_name().unwrap_or_default().to_string_lossy().to_string())
-                        .title(tr("Grabación guardada", "Recording saved"))
+                        .title(tr("GrabaciÃ³n guardada", "Recording saved"))
                         .on_click(move |_, _, cx| cx.reveal_path(&reveal)),
                     cx,
                 );
@@ -1504,7 +1505,7 @@ impl MainView {
         } else if let Err(error) = self.engine.start_record(&self.config) {
             window.push_notification(
                 Notification::error(format!("{error:#}"))
-                    .title(tr("No se pudo iniciar la grabación", "Couldn't start recording")),
+                    .title(tr("No se pudo iniciar la grabaciÃ³n", "Couldn't start recording")),
                 cx,
             );
         }
@@ -1535,7 +1536,7 @@ impl MainView {
     }
 }
 
-/// Crea un manejador de eventos que actúa sobre `MainView`.
+/// Crea un manejador de eventos que actÃºa sobre `MainView`.
 pub fn on<E: 'static>(
     main: &Entity<MainView>,
     f: impl Fn(&mut MainView, &E, &mut Window, &mut Context<MainView>) + 'static,
@@ -1545,7 +1546,7 @@ pub fn on<E: 'static>(
 }
 
 // =====================================================================
-// Shell: raíz de la ventana
+// Shell: raÃ­z de la ventana
 // =====================================================================
 
 #[derive(PartialEq, Eq)]
@@ -1562,7 +1563,7 @@ pub struct Shell {
     preview: Entity<PreviewView>,
     dock: Entity<Dock>,
     status: Entity<StatusBar>,
-    /// Vúmetros (~60 Hz): su nivel lo pinta `Shell` encima del panel inferior.
+    /// VÃºmetros (~60 Hz): su nivel lo pinta `Shell` encima del panel inferior.
     meters: Entity<Meters>,
     meter_slots: MeterSlots,
     chat_panel: Entity<LivePanel>,
@@ -1604,7 +1605,7 @@ impl Shell {
         youtube.update(cx, |y, cx| y.start(youtube_account, handle, cx));
         let updater = main.read(cx).updater.clone();
         updater.update(cx, |u, cx| u.start(handle, cx));
-        // Desde el menú, también con el foco en un diálogo.
+        // Desde el menÃº, tambiÃ©n con el foco en un diÃ¡logo.
         App::on_action(cx, move |_: &super::CheckForUpdates, cx| updater.update(cx, |u, cx| u.check(true, cx)));
         let chat_panel = cx.new(|cx| LivePanel::new(main.clone(), chat, twitch, youtube, window, cx));
         let show_chat = chat_panel_visible(&main, cx);
@@ -1618,7 +1619,7 @@ impl Shell {
             }),
             cx.observe(&meters, |_, _, cx| cx.notify()),
         ];
-        // Al cambiar de app con ⌘ pulsado no llega la suelta de la tecla.
+        // Al cambiar de app con âŒ˜ pulsado no llega la suelta de la tecla.
         cx.observe_window_activation(window, |this: &mut Self, window, cx| {
             if !window.is_window_active() {
                 this.dock.update(cx, |dock, cx| dock.set_scene_hints(false, cx));
@@ -1631,7 +1632,7 @@ impl Shell {
             shell.update(cx, |s, cx| s.request_close(window, cx)).ok();
             false
         });
-        // El menú y ⌘Q también funcionan con el foco en un diálogo de ajustes.
+        // El menÃº y âŒ˜Q tambiÃ©n funcionan con el foco en un diÃ¡logo de ajustes.
         let shell = cx.weak_entity();
         App::on_action(cx, move |_: &super::Quit, cx| {
             let shell = shell.clone();
@@ -1649,7 +1650,7 @@ impl Shell {
         })
         .detach();
 
-        // Flags de depuración: --settings[=N], --stream, --record (se ejecutan tras abrir la ventana).
+        // Flags de depuraciÃ³n: --settings[=N], --stream, --record (se ejecutan tras abrir la ventana).
         let args: Vec<String> = std::env::args().collect();
         if args.iter().any(|a| a.starts_with("--settings") || a == "--stream" || a == "--record") {
             let main = main.clone();
@@ -1687,15 +1688,15 @@ impl Shell {
         let engine = &self.main.read(cx).engine;
         let detail = match (engine.is_streaming(), engine.is_recording()) {
             (true, true) => tr(
-                "Se detendrá la retransmisión y se guardará la grabación antes de salir.",
+                "Se detendrÃ¡ la retransmisiÃ³n y se guardarÃ¡ la grabaciÃ³n antes de salir.",
                 "The stream will stop and the recording will be saved before quitting.",
             ),
             (true, false) => tr(
-                "Se detendrá la retransmisión antes de salir.",
+                "Se detendrÃ¡ la retransmisiÃ³n antes de salir.",
                 "The stream will stop before quitting.",
             ),
             (false, true) => tr(
-                "Se guardará la grabación antes de salir.",
+                "Se guardarÃ¡ la grabaciÃ³n antes de salir.",
                 "The recording will be saved before quitting.",
             ),
             (false, false) => return self.finish_close(window, cx),
@@ -1703,7 +1704,7 @@ impl Shell {
         self.close_state = CloseState::Confirming;
         let answer = window.prompt(
             PromptLevel::Warning,
-            tr("¿Quieres salir de Midulive?", "Quit Midulive?"),
+            tr("Â¿Quieres salir de Midulive?", "Quit Midulive?"),
             Some(detail),
             &[
                 PromptButton::cancel(tr("Cancelar", "Cancel")),
@@ -1729,7 +1730,7 @@ impl Shell {
     fn shutdown(&mut self, cx: &mut Context<Self>) -> Engine {
         if self.close_state != CloseState::Stopping {
             self.close_state = CloseState::Stopping;
-            // Los tokens renovados en segundo plano, antes del último guardado.
+            // Los tokens renovados en segundo plano, antes del Ãºltimo guardado.
             let (twitch, youtube) = self.main.read_with(cx, |m, _| (m.twitch.clone(), m.youtube.clone()));
             twitch.update(cx, |t, cx| t.sync_tokens(cx));
             youtube.update(cx, |y, cx| y.sync_tokens(cx));
@@ -1759,13 +1760,13 @@ impl Shell {
         &self.main
     }
 
-    /// Rectángulo del vídeo en pantalla tal como lo registró el último frame pintado.
+    /// RectÃ¡ngulo del vÃ­deo en pantalla tal como lo registrÃ³ el Ãºltimo frame pintado.
     #[cfg(test)]
     pub fn preview_video_rect(&self, cx: &App) -> Option<Bounds<Pixels>> {
         self.preview_canvas_rect(self.main.read(cx).editing_canvas(), cx)
     }
 
-    /// Rectángulo en pantalla de un lienzo visible en el preview.
+    /// RectÃ¡ngulo en pantalla de un lienzo visible en el preview.
     #[cfg(test)]
     pub fn preview_canvas_rect(&self, canvas: Canvas, cx: &App) -> Option<Bounds<Pixels>> {
         self.preview.read(cx).rects(cx).into_iter().find(|(c, _)| *c == canvas).map(|(_, r)| r)
@@ -1806,7 +1807,7 @@ impl Shell {
         self.preview.read(cx).renders
     }
 
-    /// Dónde se pintan las barras de los vúmetros.
+    /// DÃ³nde se pintan las barras de los vÃºmetros.
     #[cfg(test)]
     pub fn meter_slots(&self) -> [Option<(Bounds<Pixels>, Bounds<Pixels>)>; 6] {
         *self.meter_slots.borrow()
@@ -1818,7 +1819,7 @@ impl Shell {
         self.preview.update(cx, |_, cx| cx.notify());
     }
 
-    /// Vúmetros del mezclador.
+    /// VÃºmetros del mezclador.
     #[cfg(test)]
     pub fn dock_meters(&self) -> Entity<Meters> {
         self.meters.clone()
@@ -1829,7 +1830,7 @@ impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.close_state == CloseState::Stopping {
             return v_flex().size_full().bg(cx.theme().background).items_center().justify_center()
-                .child(tr("Cerrando Midulive…", "Closing Midulive…")).into_any_element();
+                .child(tr("Cerrando Miduliveâ€¦", "Closing Miduliveâ€¦")).into_any_element();
         }
         let main = &self.main;
         let top_style = StyleRefinement::default().w_full().h(px(TOP_HEIGHT)).flex_none();
@@ -1891,7 +1892,7 @@ impl Render for Shell {
                     .min_h(px(PREVIEW_MIN_HEIGHT))
                     .w_full()
                     .child(self.preview.clone())
-                    // Cacheado: si no, se volvería a construir con cada frame del preview.
+                    // Cacheado: si no, se volverÃ­a a construir con cada frame del preview.
                     .when(self.show_chat, |el| {
                         let style = StyleRefinement::default()
                             .w(px(super::live_panel::PANEL_WIDTH))
@@ -1912,7 +1913,7 @@ impl Render for Shell {
                         AnyView::from(self.status.clone())
                             .cached(StyleRefinement::default().w_full().flex_none().h(px(STATUS_HEIGHT))),
                     )
-                    // El nivel de los vúmetros, encima de sus pistas (ver `MeterSlots`).
+                    // El nivel de los vÃºmetros, encima de sus pistas (ver `MeterSlots`).
                     .child({
                         let slots = self.meter_slots.clone();
                         let db = self.meters.read(cx).db;
@@ -1991,7 +1992,7 @@ impl Render for DockResize {
 }
 
 /// Altura del panel inferior (sin la barra de estado): la guardada o la de por
-/// defecto, sin bajar del mínimo ni dejar el preview sin sitio.
+/// defecto, sin bajar del mÃ­nimo ni dejar el preview sin sitio.
 fn clamp_dock_height(saved: f32, window_height: f32) -> f32 {
     let wanted = if saved.is_finite() && saved > 0. { saved } else { DOCK_HEIGHT };
     let max = (window_height - TOP_HEIGHT - STATUS_HEIGHT - PREVIEW_MIN_HEIGHT).max(DOCK_MIN_HEIGHT);
@@ -2020,8 +2021,8 @@ impl TopBar {
 }
 
 /// Que un clic en un control de la barra superior no llegue a la propia barra:
-/// su `on_double_click` maximiza la ventana, y dos clics seguidos en un botón
-/// (p. ej. «Horizontal») no deben hacerlo.
+/// su `on_double_click` maximiza la ventana, y dos clics seguidos en un botÃ³n
+/// (p. ej. Â«HorizontalÂ») no deben hacerlo.
 fn own_clicks<E: InteractiveElement>(el: E) -> E {
     el.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
 }
@@ -2072,10 +2073,10 @@ impl Render for TopBar {
                     .map(|el| {
                         if !m.config.vertical.enabled {
                             return el.child(
-                                div().text_xs().text_color(theme.muted_foreground).child(format!("{cw}×{ch}")),
+                                div().text_xs().text_color(theme.muted_foreground).child(format!("{cw}Ã—{ch}")),
                             );
                         }
-                        // Con dos lienzos: qué lienzos se ven en el preview (uno o los dos, nunca ninguno).
+                        // Con dos lienzos: quÃ© lienzos se ven en el preview (uno o los dos, nunca ninguno).
                         let shown = m.shown_canvases();
                         let segment = |canvas: Canvas| {
                             let (id, icon) = match canvas {
@@ -2090,7 +2091,7 @@ impl Render for TopBar {
                             } else if on_ {
                                 trf!("Ocultar el lienzo {name} del preview", "Hide the {name} canvas from the preview").into()
                             } else {
-                                trf!("Ver también el lienzo {name} en el preview", "Also show the {name} canvas in the preview")
+                                trf!("Ver tambiÃ©n el lienzo {name} en el preview", "Also show the {name} canvas in the preview")
                                     .into()
                             };
                             h_flex()
@@ -2150,7 +2151,7 @@ impl Render for TopBar {
                                     .ghost()
                                     .small()
                                     .icon(lucide("undo-2"))
-                                    .tooltip(tr("Deshacer (⌘Z)", "Undo (⌘Z)"))
+                                    .tooltip(tr("Deshacer (âŒ˜Z)", "Undo (âŒ˜Z)"))
                                     .disabled(!m.can_undo())
                                     .on_click(on(&main, |m, _: &ClickEvent, _, cx| m.undo(cx))),
                             )
@@ -2159,7 +2160,7 @@ impl Render for TopBar {
                                     .ghost()
                                     .small()
                                     .icon(lucide("redo-2"))
-                                    .tooltip(tr("Rehacer (⇧⌘Z)", "Redo (⇧⌘Z)"))
+                                    .tooltip(tr("Rehacer (â‡§âŒ˜Z)", "Redo (â‡§âŒ˜Z)"))
                                     .disabled(!m.can_redo())
                                     .on_click(on(&main, |m, _: &ClickEvent, _, cx| m.redo(cx))),
                             ),
@@ -2169,7 +2170,7 @@ impl Render for TopBar {
                             .ghost()
                             .small()
                             .icon(IconName::Settings)
-                            .tooltip(tr("Ajustes (⌘,)", "Settings (⌘,)"))
+                            .tooltip(tr("Ajustes (âŒ˜,)", "Settings (âŒ˜,)"))
                             .on_click(on(&main, |m, _: &ClickEvent, window, cx| settings::open(m, window, cx))),
                     )),
             )
@@ -2191,12 +2192,12 @@ struct PreviewView {
 
 /// Alto reservado sobre cada lienzo para su nombre cuando se ven los dos.
 const CANVAS_LABEL: f32 = 22.;
-/// Separación entre lienzos cuando se ven los dos.
+/// SeparaciÃ³n entre lienzos cuando se ven los dos.
 const CANVAS_GAP: f32 = 16.;
 
 type CanvasRects = ArrayVec<(Canvas, Bounds<Pixels>), 2>;
 
-/// Dónde se pinta cada lienzo dentro del contenedor. Uno solo ocupa todo lo
+/// DÃ³nde se pinta cada lienzo dentro del contenedor. Uno solo ocupa todo lo
 /// que puede ("contain"); varios van uno al lado del otro, a la misma altura y
 /// con su nombre encima, centrados como grupo.
 fn canvas_rects(container: Bounds<Pixels>, canvases: &[(Canvas, (u32, u32))]) -> CanvasRects {
@@ -2225,7 +2226,7 @@ fn canvas_rects(container: Bounds<Pixels>, canvases: &[(Canvas, (u32, u32))]) ->
         .collect()
 }
 
-/// Nombre del lienzo encima de él; el que se edita, resaltado y con un punto de acento.
+/// Nombre del lienzo encima de Ã©l; el que se edita, resaltado y con un punto de acento.
 fn paint_canvas_label(
     canvas: Canvas,
     rect: Bounds<Pixels>,
@@ -2261,7 +2262,7 @@ fn paint_canvas_label(
     let _ = line.paint(point(x, top), line_height, TextAlign::Left, None, window, cx);
 }
 
-/// Rectángulo del vídeo dentro del contenedor (ajuste "contain").
+/// RectÃ¡ngulo del vÃ­deo dentro del contenedor (ajuste "contain").
 fn video_rect(container: Bounds<Pixels>, canvas: (u32, u32)) -> Bounds<Pixels> {
     let (cw, ch): (f32, f32) = (container.size.width.into(), container.size.height.into());
     let aspect = canvas.0.max(1) as f32 / canvas.1.max(1) as f32;
@@ -2293,7 +2294,7 @@ impl PreviewView {
                 if n % 30 == 0 && debug_ui() {
                     eprintln!("[ui] preview frame {n}");
                 }
-                // Cuando no hay emisión ni grabación, detener el compositor para
+                // Cuando no hay emisiÃ³n ni grabaciÃ³n, detener el compositor para
                 // no asignar buffers de GPU/CPU continuamente solo por tener la
                 // ventana abierta. Cuando hay directo, se mantiene el FPS completo.
                 let is_live = main.update(cx, |m, _| m.is_live()).unwrap_or(false);
@@ -2304,7 +2305,7 @@ impl PreviewView {
                     continue;
                 }
                 last_idle_notify = Instant::now();
-                // Los vúmetros se leen en el mismo repintado que el frame.
+                // Los vÃºmetros se leen en el mismo repintado que el frame.
                 if this.update(cx, |_, cx| {
                     cx.notify();
                     meters.update(cx, |m, cx| m.preview_frame(cx));
@@ -2329,7 +2330,7 @@ impl PreviewView {
         }
     }
 
-    /// Rectángulos en pantalla de los lienzos visibles según el último frame pintado.
+    /// RectÃ¡ngulos en pantalla de los lienzos visibles segÃºn el Ãºltimo frame pintado.
     fn rects(&self, cx: &App) -> CanvasRects {
         let Some(container) = self.bounds.get() else { return CanvasRects::new() };
         canvas_rects(container, &self.main.read(cx).shown_canvas_sizes())
@@ -2373,7 +2374,7 @@ impl PreviewView {
         self.rects(cx).into_iter().filter_map(button).collect()
     }
 
-    /// Marca de las fuentes que sólo salen en Twitch: un marco discontinuo y una
+    /// Marca de las fuentes que sÃ³lo salen en Twitch: un marco discontinuo y una
     /// etiqueta. Es de la interfaz: no sale en el directo.
     fn twitch_marks(&self, cx: &App) -> Vec<AnyElement> {
         let m = self.main.read(cx);
@@ -2400,7 +2401,7 @@ impl PreviewView {
                     .text_color(gpui_kit::white())
                     .text_xs()
                     .child(super::twitch_glyph().with_size(px(11.)))
-                    .child(tr("Sólo Twitch", "Twitch only"));
+                    .child(tr("SÃ³lo Twitch", "Twitch only"));
                 marks.push(
                     div()
                         .debug_selector(|| "twitch-only".into())
@@ -2429,8 +2430,8 @@ impl PreviewView {
             .map_or_else(|| self.main.read(cx).editing_canvas(), |(canvas, _)| canvas)
     }
 
-    /// Convierte una posición de ventana a coordenadas de un lienzo y devuelve
-    /// también cuántos píxeles de lienzo equivalen a un píxel de pantalla.
+    /// Convierte una posiciÃ³n de ventana a coordenadas de un lienzo y devuelve
+    /// tambiÃ©n cuÃ¡ntos pÃ­xeles de lienzo equivalen a un pÃ­xel de pantalla.
     fn to_canvas(&self, position: Point<Pixels>, canvas: Canvas, cx: &App) -> Option<((f32, f32), f32)> {
         let rect = self.rects(cx).into_iter().find(|(c, _)| *c == canvas)?.1;
         let (rw, rh): (f32, f32) = (rect.size.width.into(), rect.size.height.into());
@@ -2558,10 +2559,10 @@ impl Render for PreviewView {
                                 .gap_1()
                                 .text_color(muted)
                                 .child(AppIcon::Layers.icon().with_size(px(28.)))
-                                .child(div().text_sm().child(tr("Escena vacía", "Empty scene")))
+                                .child(div().text_sm().child(tr("Escena vacÃ­a", "Empty scene")))
                                 .child(div().text_xs().child(tr(
-                                    "Añade una fuente con «+» en el panel Fuentes",
-                                    "Add a source with “+” in the Sources panel",
+                                    "AÃ±ade una fuente con Â«+Â» en el panel Fuentes",
+                                    "Add a source with â€œ+â€ in the Sources panel",
                                 ))),
                         )
                     })
@@ -2631,27 +2632,27 @@ struct Dock {
     /// Cada columna es una vista cacheada propia (ver `DockColumn`).
     panels: [Entity<DockColumn>; 5],
     meters: Entity<Meters>,
-    /// Dónde quedó cada barra de los vúmetros (ver `paint_meter_levels`).
+    /// DÃ³nde quedÃ³ cada barra de los vÃºmetros (ver `paint_meter_levels`).
     meter_slots: MeterSlots,
-    /// Señal en el micrófono y en el audio del sistema, y si el micro llega
-    /// saturado, al último repintado.
+    /// SeÃ±al en el micrÃ³fono y en el audio del sistema, y si el micro llega
+    /// saturado, al Ãºltimo repintado.
     live: (bool, bool, bool),
-    /// ⌘ pulsado: las escenas muestran su atajo (⌘1…⌘9).
+    /// âŒ˜ pulsado: las escenas muestran su atajo (âŒ˜1â€¦âŒ˜9).
     scene_hints: bool,
-    /// Botón de emisión: cuánto lleva pulsado (ver `Hold`).
+    /// BotÃ³n de emisiÃ³n: cuÃ¡nto lleva pulsado (ver `Hold`).
     hold: Hold,
-    /// Se soltó antes de tiempo: debajo se recuerda que hay que mantenerlo.
+    /// Se soltÃ³ antes de tiempo: debajo se recuerda que hay que mantenerlo.
     hold_hint: bool,
-    /// Al pulsar, inicia o detiene la emisión cuando se cumple el tiempo; al
+    /// Al pulsar, inicia o detiene la emisiÃ³n cuando se cumple el tiempo; al
     /// soltar, quita el aviso al rato. Soltar o volver a pulsar la cancela.
     hold_task: Option<Task<()>>,
-    /// Veces que se ha construido (para comprobar qué se repinta).
+    /// Veces que se ha construido (para comprobar quÃ© se repinta).
     #[cfg(test)]
     renders: usize,
     _subs: [Subscription; 4],
 }
 
-/// Qué muestra cada columna del panel inferior.
+/// QuÃ© muestra cada columna del panel inferior.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum DockPanel {
     Scenes,
@@ -2667,10 +2668,10 @@ impl DockPanel {
 }
 
 /// Una columna del panel inferior como vista cacheada propia. Cada una se
-/// rehace sólo cuando cambia lo que muestra: en directo, el tick de cada
+/// rehace sÃ³lo cuando cambia lo que muestra: en directo, el tick de cada
 /// segundo rehace destinos y controles, no escenas, fuentes ni mezclador.
-/// (GPUI rehace todas las vistas que contienen a una que cambia, así que con
-/// el panel entero en una sola vista se reconstruían las cinco columnas.)
+/// (GPUI rehace todas las vistas que contienen a una que cambia, asÃ­ que con
+/// el panel entero en una sola vista se reconstruÃ­an las cinco columnas.)
 struct DockColumn {
     dock: WeakEntity<Dock>,
     main: Entity<MainView>,
@@ -2720,7 +2721,7 @@ impl Render for DockColumn {
             DockPanel::Mixer => d.mixer_panel(m, cx),
             DockPanel::Destinations => d.destinations_panel(m, cx),
             DockPanel::Controls => {
-                // Relleno del botón de emisión: mientras se anima, un frame tras otro.
+                // Relleno del botÃ³n de emisiÃ³n: mientras se anima, un frame tras otro.
                 let hold = d.hold.progress(cx.background_executor().now());
                 match d.hold {
                     Hold::Idle => {}
@@ -2730,20 +2731,20 @@ impl Render for DockColumn {
                 d.controls_panel(m, hold, self.dock.clone(), cx)
             }
         };
-        // Como raíz de una vista cacheada, ocupa todo el hueco de su columna.
+        // Como raÃ­z de una vista cacheada, ocupa todo el hueco de su columna.
         root.child(content)
     }
 }
 
-/// Lo que hay que mantener pulsado el botón para iniciar o detener la emisión.
+/// Lo que hay que mantener pulsado el botÃ³n para iniciar o detener la emisiÃ³n.
 pub const HOLD_TO_TOGGLE: Duration = Duration::from_millis(1200);
 /// Lo que tarda la barra en vaciarse del todo al soltar antes de tiempo.
 const HOLD_RELEASE: Duration = Duration::from_millis(250);
-/// Lo que se ve el aviso «Mantén pulsado…» tras soltar antes de tiempo.
+/// Lo que se ve el aviso Â«MantÃ©n pulsadoâ€¦Â» tras soltar antes de tiempo.
 const HOLD_HINT: Duration = Duration::from_millis(2500);
 
-/// Estado del botón de mantener pulsado. Mientras no está en reposo, el panel
-/// se repinta en cada frame para animar el relleno (sólo dura lo que la pulsación).
+/// Estado del botÃ³n de mantener pulsado. Mientras no estÃ¡ en reposo, el panel
+/// se repinta en cada frame para animar el relleno (sÃ³lo dura lo que la pulsaciÃ³n).
 #[derive(Clone, Copy, Default, PartialEq)]
 enum Hold {
     #[default]
@@ -2755,7 +2756,7 @@ enum Hold {
 }
 
 impl Hold {
-    /// Fracción del botón rellena (0–1).
+    /// FracciÃ³n del botÃ³n rellena (0â€“1).
     fn progress(self, now: Instant) -> f32 {
         let secs = |since: Instant| now.saturating_duration_since(since).as_secs_f32();
         match self {
@@ -2766,21 +2767,21 @@ impl Hold {
     }
 }
 
-/// Rectángulo de cada barra de los vúmetros (micro, sistema y máster; L y R)
-/// y la zona visible que la recorta, según el último repintado del panel.
+/// RectÃ¡ngulo de cada barra de los vÃºmetros (micro, sistema y mÃ¡ster; L y R)
+/// y la zona visible que la recorta, segÃºn el Ãºltimo repintado del panel.
 ///
-/// El panel inferior está cacheado y sólo pinta las pistas, que no cambian; el
+/// El panel inferior estÃ¡ cacheado y sÃ³lo pinta las pistas, que no cambian; el
 /// nivel lo pinta encima `Shell` (que se reconstruye en cada frame de todos
-/// modos). Así los vúmetros (~60 Hz) no reconstruyen el panel: GPUI repinta
+/// modos). AsÃ­ los vÃºmetros (~60 Hz) no reconstruyen el panel: GPUI repinta
 /// una vista cacheada si cambia cualquiera de sus descendientes, y entonces
-/// rehace también todas las que contiene.
+/// rehace tambiÃ©n todas las que contiene.
 type MeterSlots = Rc<std::cell::RefCell<[Option<(Bounds<Pixels>, Bounds<Pixels>)>; 6]>>;
 
 /// Barra de estado: vista cacheada propia, que se repinta cada segundo (CPU,
 /// memoria, fps) sin reconstruir el resto de la ventana.
 struct StatusBar {
     main: Entity<MainView>,
-    /// Veces que se ha construido (para comprobar qué se repinta).
+    /// Veces que se ha construido (para comprobar quÃ© se repinta).
     #[cfg(test)]
     renders: usize,
     _subs: [Subscription; 2],
@@ -2805,13 +2806,13 @@ impl Render for StatusBar {
         {
             self.renders += 1;
         }
-        // Vista cacheada: se maqueta como raíz y necesita su ancho explícito.
+        // Vista cacheada: se maqueta como raÃ­z y necesita su ancho explÃ­cito.
         status_bar(&self.main, cx).w_full()
     }
 }
 
 /// Una columna del panel inferior. Las fijas conservan su ancho al cambiar el
-/// tamaño de la ventana; las demás se reparten el espacio que queda.
+/// tamaÃ±o de la ventana; las demÃ¡s se reparten el espacio que queda.
 struct Column {
     default: Option<f32>,
     min: f32,
@@ -2827,7 +2828,7 @@ const COLUMNS: [Column; 5] = [
     Column { default: None, min: 180., max: f32::MAX, fixed: false },
     Column { default: Some(236.), min: 200., max: 360., fixed: true },
 ];
-/// Separación horizontal entre columnas (la mitad a cada lado de cada una).
+/// SeparaciÃ³n horizontal entre columnas (la mitad a cada lado de cada una).
 const COLUMN_GAP: f32 = 8.;
 
 impl Dock {
@@ -2838,7 +2839,7 @@ impl Dock {
         let _subs = [
             // Los anchos guardados de las columnas.
             cx.observe(&main, |_, _, cx| cx.notify()),
-            // De los vúmetros, el mezclador sólo muestra si hay señal; el nivel lo pinta `Shell`.
+            // De los vÃºmetros, el mezclador sÃ³lo muestra si hay seÃ±al; el nivel lo pinta `Shell`.
             cx.observe(&meters, |this: &mut Self, meters, cx| {
                 let m = meters.read(cx);
                 let live = (m.mic_live, m.system_live, m.mic_clipping);
@@ -2876,12 +2877,12 @@ impl Dock {
         }
     }
 
-    /// La columna `panel` muestra estado del propio panel (atajos, botón de emisión…).
+    /// La columna `panel` muestra estado del propio panel (atajos, botÃ³n de emisiÃ³nâ€¦).
     fn notify_panel(&self, panel: DockPanel, cx: &mut Context<Self>) {
         self.panels[panel as usize].update(cx, |_, cx| cx.notify());
     }
 
-    /// Pulsar el botón de emisión: si se mantiene `HOLD_TO_TOGGLE`, la inicia o la detiene.
+    /// Pulsar el botÃ³n de emisiÃ³n: si se mantiene `HOLD_TO_TOGGLE`, la inicia o la detiene.
     fn press_stream(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.hold = Hold::Pressed(cx.background_executor().now());
         self.hold_hint = false;
@@ -2900,8 +2901,8 @@ impl Dock {
         self.notify_panel(DockPanel::Controls, cx);
     }
 
-    /// Soltar el botón (o salir de él) antes de tiempo: no hace nada, el relleno
-    /// se vacía y debajo se recuerda que hay que mantenerlo pulsado.
+    /// Soltar el botÃ³n (o salir de Ã©l) antes de tiempo: no hace nada, el relleno
+    /// se vacÃ­a y debajo se recuerda que hay que mantenerlo pulsado.
     fn release_stream(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !matches!(self.hold, Hold::Pressed(_)) {
             return;
@@ -2928,7 +2929,7 @@ impl Dock {
     }
 
     /// Anchos con los que arrancan las columnas: los guardados, reajustados a
-    /// la ventana actual (las fijas se respetan; las demás, en proporción).
+    /// la ventana actual (las fijas se respetan; las demÃ¡s, en proporciÃ³n).
     fn initial_widths(saved: &[f32], available: f32) -> [Option<f32>; 5] {
         if saved.len() != COLUMNS.len() || saved.iter().any(|w| !w.is_finite() || *w <= 0.) {
             return COLUMNS.each_ref().map(|c| c.default);
@@ -2944,7 +2945,7 @@ impl Dock {
     }
 }
 
-/// Divisor (entre columnas o sobre el panel inferior): una línea fina en
+/// Divisor (entre columnas o sobre el panel inferior): una lÃ­nea fina en
 /// reposo y una barra de acento al pasar por encima o arrastrar.
 fn divider_handle() -> ResizeHandleRenderer {
     Rc::new(|handle, _, cx| {
@@ -2954,7 +2955,7 @@ fn divider_handle() -> ResizeHandleRenderer {
             ResizeHandleState::Pressed => (52., 0.85),
             ResizeHandleState::Dragging => (72., 1.),
         };
-        // Vertical: el tirador cambia alturas, así que la línea es horizontal.
+        // Vertical: el tirador cambia alturas, asÃ­ que la lÃ­nea es horizontal.
         let horizontal = handle.axis() == Axis::Vertical;
         let line = div().flex_none().flex().bg(cx.theme().border.opacity(0.6));
         let line = if horizontal { line.h(px(1.)).w_full().justify_center() } else { line.w(px(1.)).h_full().items_center() };
@@ -2982,8 +2983,8 @@ fn column(ix: usize, width: Option<f32>, content: Div) -> ResizablePanel {
         .child(content.flex_1())
 }
 
-/// `title` y `title_en`: el título en español y en inglés. El selector de los
-/// tests usa siempre el español.
+/// `title` y `title_en`: el tÃ­tulo en espaÃ±ol y en inglÃ©s. El selector de los
+/// tests usa siempre el espaÃ±ol.
 fn panel(
     title: &'static str,
     title_en: &'static str,
@@ -2993,7 +2994,7 @@ fn panel(
 ) -> Div {
     let theme = cx.theme();
     v_flex()
-        // El selector sólo existe para comprobar en los tests que ocupa toda su columna.
+        // El selector sÃ³lo existe para comprobar en los tests que ocupa toda su columna.
         .debug_selector(move || format!("panel-{title}"))
         .h_full()
         .min_w_0()
@@ -3022,7 +3023,7 @@ fn tool(id: &'static str, icon: impl Into<Icon>, tip: &'static str) -> Button {
 }
 
 /// Icono del set Lucide incluido en gpui-kit que no tiene variante en `IconName`.
-/// Opción de menú contextual que actúa sobre `MainView`.
+/// OpciÃ³n de menÃº contextual que actÃºa sobre `MainView`.
 fn menu_item(
     main: &WeakEntity<MainView>,
     label: &'static str,
@@ -3049,7 +3050,7 @@ fn scene_menu(menu: PopupMenu, main: &WeakEntity<MainView>, id: u64, can_paste: 
             m.duplicate_scene(cx);
         }))
         .separator()
-        .item(menu_item(main, tr("Renombrar…", "Rename…"), move |m, window, cx| {
+        .item(menu_item(main, tr("Renombrarâ€¦", "Renameâ€¦"), move |m, window, cx| {
             m.focus_scene(id, cx);
             dialogs::rename_scene(m, window, cx);
         }))
@@ -3066,7 +3067,7 @@ fn source_menu(menu: PopupMenu, main: &WeakEntity<MainView>, id: u64, can_paste:
     menu.item(menu_item(main, tr("Copiar fuente", "Copy source"), move |m, window, cx| m.copy_source(id, window, cx)).action(Box::new(CopyItem)))
         .item(menu_item(main, tr("Pegar", "Paste"), |m, _, cx| m.paste(cx)).action(Box::new(PasteItem)).disabled(!can_paste))
         .separator()
-        .item(menu_item(main, tr("Propiedades…", "Properties…"), move |m, window, cx| {
+        .item(menu_item(main, tr("Propiedadesâ€¦", "Propertiesâ€¦"), move |m, window, cx| {
             m.focus_source(id, cx);
             dialogs::edit_source(m, id, window, cx);
         }))
@@ -3079,16 +3080,16 @@ fn source_menu(menu: PopupMenu, main: &WeakEntity<MainView>, id: u64, can_paste:
         )
 }
 
-/// Problemas que conviene revisar antes de emitir (vacío: todo en orden).
+/// Problemas que conviene revisar antes de emitir (vacÃ­o: todo en orden).
 pub fn preflight_problems(config: &Config, mic_live: bool, health: &[(u64, FrameHealth)]) -> Vec<String> {
     let mut problems = Vec::new();
     let audio = &config.audio;
     if audio.mic_enabled && audio.mic_muted {
-        problems.push(tr("El micrófono está silenciado.", "The microphone is muted.").to_string());
+        problems.push(tr("El micrÃ³fono estÃ¡ silenciado.", "The microphone is muted.").to_string());
     } else if audio.mic_enabled && !mic_live {
         problems.push(
             tr(
-                "El micrófono no recibe señal: revisa que esté conectado y que Midulive tenga permiso.",
+                "El micrÃ³fono no recibe seÃ±al: revisa que estÃ© conectado y que Midulive tenga permiso.",
                 "The microphone has no signal: check that it's connected and that Midulive has permission.",
             )
             .into(),
@@ -3099,17 +3100,17 @@ pub fn preflight_problems(config: &Config, mic_live: bool, health: &[(u64, Frame
         let Some(source) = scene.sources.iter().find(|s| s.id == *id) else { continue };
         match state {
             FrameHealth::Missing => problems.push(trf!(
-                "«{}» no muestra imagen: revisa el permiso, el dispositivo o la ventana capturada.",
-                "“{}” shows no image: check the permission, the device or the captured window.",
+                "Â«{}Â» no muestra imagen: revisa el permiso, el dispositivo o la ventana capturada.",
+                "â€œ{}â€ shows no image: check the permission, the device or the captured window.",
                 source.name
             )),
-            FrameHealth::Black => problems.push(trf!("«{}» se ve en negro.", "“{}” is showing black.", source.name)),
+            FrameHealth::Black => problems.push(trf!("Â«{}Â» se ve en negro.", "â€œ{}â€ is showing black.", source.name)),
             FrameHealth::Ok => {}
         }
     }
     for dest in config.destinations.iter().filter(|d| d.enabled) {
         if dest.key.trim().is_empty() {
-            problems.push(trf!("{}: falta la clave de emisión.", "{}: stream key missing.", dest.name));
+            problems.push(trf!("{}: falta la clave de emisiÃ³n.", "{}: stream key missing.", dest.name));
         } else if dest.server.trim().is_empty() {
             problems.push(trf!("{}: falta la URL del servidor.", "{}: server URL missing.", dest.name));
         } else if config.dest_canvas(dest) == Canvas::Main
@@ -3118,14 +3119,14 @@ pub fn preflight_problems(config: &Config, mic_live: bool, health: &[(u64, Frame
             && !dest.uses_enhanced(config)
         {
             problems.push(trf!(
-                "{} no admite HEVC: elige H.264 en Ajustes → Salida.",
-                "{} doesn't support HEVC: choose H.264 in Settings → Output.",
+                "{} no admite HEVC: elige H.264 en Ajustes â†’ Salida.",
+                "{} doesn't support HEVC: choose H.264 in Settings â†’ Output.",
                 dest.name
             ));
         }
         if dest.test_mode() {
             problems.push(trf!(
-                "{} está en modo prueba: no saldrás en directo ahí.",
+                "{} estÃ¡ en modo prueba: no saldrÃ¡s en directo ahÃ­.",
                 "{} is in test mode: you won't go live there.",
                 dest.name
             ));
@@ -3134,7 +3135,7 @@ pub fn preflight_problems(config: &Config, mic_live: bool, health: &[(u64, Frame
     problems
 }
 
-/// "1.234" (separador de miles español; en inglés, "1,234").
+/// "1.234" (separador de miles espaÃ±ol; en inglÃ©s, "1,234").
 pub fn format_count(n: u64) -> String {
     let separator = if crate::i18n::is_english() { ',' } else { '.' };
     let digits = n.to_string();
@@ -3148,7 +3149,7 @@ pub fn format_count(n: u64) -> String {
     out
 }
 
-/// Cada cuenta atrás de todas las escenas y si se ve (visible en la escena activa).
+/// Cada cuenta atrÃ¡s de todas las escenas y si se ve (visible en la escena activa).
 fn countdowns_shown(config: &Config) -> HashMap<u64, bool> {
     config
         .scenes
@@ -3164,7 +3165,7 @@ fn countdowns_shown(config: &Config) -> HashMap<u64, bool> {
         .collect()
 }
 
-/// Lo que influye en el tamaño de la caja de una cuenta atrás (no los colores).
+/// Lo que influye en el tamaÃ±o de la caja de una cuenta atrÃ¡s (no los colores).
 fn countdown_layout(c: &Countdown) -> (Vec<String>, CountdownStyle) {
     let mut style = c.style.clone();
     (style.rgb, style.bg_rgb, style.bg_opacity, style.bg_radius) = (0, 0, 0., 0.);
@@ -3246,7 +3247,7 @@ impl Dock {
                 )
                 .child(div().flex_1().min_w_0().truncate().text_sm().child(scene.name.clone()))
                 .when(self.scene_hints && ix < 9, |el| {
-                    el.child(div().text_xs().text_color(theme.muted_foreground).child(format!("⌘{}", ix + 1)))
+                    el.child(div().text_xs().text_color(theme.muted_foreground).child(format!("âŒ˜{}", ix + 1)))
                 })
                 .context_menu({
                     let weak = main.downgrade();
@@ -3269,7 +3270,7 @@ impl Dock {
         let theme = cx.theme();
         let has_selection = m.selected.is_some();
         let weak = main.downgrade();
-        let add = Button::new("source-add").ghost().xsmall().icon(IconName::Plus).tooltip(tr("Añadir fuente", "Add source")).dropdown_menu(
+        let add = Button::new("source-add").ghost().xsmall().icon(IconName::Plus).tooltip(tr("AÃ±adir fuente", "Add source")).dropdown_menu(
             move |menu, _, _| {
                 let item = |label: &'static str, icon: Icon, kind: dialogs::NewSource| {
                     let weak = weak.clone();
@@ -3279,13 +3280,13 @@ impl Dock {
                 };
                 menu.item(item(tr("Captura de pantalla", "Screen capture"), AppIcon::Monitor.icon(), dialogs::NewSource::Display))
                     .item(item(tr("Captura de ventana", "Window capture"), AppIcon::Window.icon(), dialogs::NewSource::Window))
-                    .item(item(tr("Cámara", "Camera"), AppIcon::Camera.icon(), dialogs::NewSource::Camera))
+                    .item(item(tr("CÃ¡mara", "Camera"), AppIcon::Camera.icon(), dialogs::NewSource::Camera))
                     .separator()
                     .item(item(tr("Imagen", "Image"), AppIcon::Image.icon(), dialogs::NewSource::Image))
-                    .item(item(tr("Vídeo", "Video"), AppIcon::Film.icon(), dialogs::NewSource::Video))
+                    .item(item(tr("VÃ­deo", "Video"), AppIcon::Film.icon(), dialogs::NewSource::Video))
                     .item(item(tr("Texto", "Text"), AppIcon::Type.icon(), dialogs::NewSource::Text))
                     .item(item("Color", Icon::new(IconName::Palette), dialogs::NewSource::Color))
-                    .item(item(tr("Cuenta atrás", "Countdown"), AppIcon::Timer.icon(), dialogs::NewSource::Countdown))
+                    .item(item(tr("Cuenta atrÃ¡s", "Countdown"), AppIcon::Timer.icon(), dialogs::NewSource::Countdown))
                     .item(item("Chat", AppIcon::MessagesSquare.icon(), dialogs::NewSource::ChatFeed))
                     .item(item(tr("Chat individual", "Chat message"), AppIcon::MessageSquare.icon(), dialogs::NewSource::Chat))
                     .item(item(tr("Alertas de Twitch", "Twitch alerts"), super::twitch_glyph(), dialogs::NewSource::TwitchAlerts))
@@ -3301,7 +3302,7 @@ impl Dock {
                     .on_click(on(main, |m, _: &ClickEvent, _, cx| m.reorder_selected(1, cx))),
             )
             .child(
-                tool("source-down", IconName::ArrowDown, tr("Enviar atrás", "Send backward"))
+                tool("source-down", IconName::ArrowDown, tr("Enviar atrÃ¡s", "Send backward"))
                     .disabled(!has_selection)
                     .on_click(on(main, |m, _: &ClickEvent, _, cx| m.reorder_selected(-1, cx))),
             )
@@ -3315,7 +3316,7 @@ impl Dock {
                     })),
             )
             .child(
-                tool("source-del", IconName::Delete, tr("Eliminar fuente (⌫)", "Delete source (⌫)"))
+                tool("source-del", IconName::Delete, tr("Eliminar fuente (âŒ«)", "Delete source (âŒ«)"))
                     .disabled(!has_selection)
                     .on_click(on(main, |m, _: &ClickEvent, _, cx| m.delete_selected(cx))),
             );
@@ -3339,7 +3340,7 @@ impl Dock {
                 .h(px(30.))
                 .pl_2()
                 .pr_1()
-                // El hueco de la raya que marca dónde caerá una fuente arrastrada.
+                // El hueco de la raya que marca dÃ³nde caerÃ¡ una fuente arrastrada.
                 .py(px(2.))
                 .gap_2()
                 .rounded(theme.radius)
@@ -3369,17 +3370,17 @@ impl Dock {
                             .ghost()
                             .xsmall()
                             .icon(if running { AppIcon::Pause.icon() } else { AppIcon::Play.icon() })
-                            .tooltip(if running { tr("Pausar cuenta atrás", "Pause countdown") } else { tr("Iniciar cuenta atrás", "Start countdown") })
+                            .tooltip(if running { tr("Pausar cuenta atrÃ¡s", "Pause countdown") } else { tr("Iniciar cuenta atrÃ¡s", "Start countdown") })
                             .on_click(on(main, move |m, _: &ClickEvent, _, cx| m.countdown_toggle(id, cx))),
                     )
-                    // Siempre presente (deshabilitado si está parada) para que los
+                    // Siempre presente (deshabilitado si estÃ¡ parada) para que los
                     // botones de la fila no se desplacen al pulsar play.
                     .child(
                         Button::new(("source-timer-reset", ix))
                             .ghost()
                             .xsmall()
                             .icon(AppIcon::RotateCcw.icon())
-                            .tooltip(tr("Reiniciar cuenta atrás", "Reset countdown"))
+                            .tooltip(tr("Reiniciar cuenta atrÃ¡s", "Reset countdown"))
                             .disabled(stopped)
                             .on_click(on(main, move |m, _: &ClickEvent, _, cx| m.countdown_reset(id, cx))),
                     )
@@ -3389,7 +3390,7 @@ impl Dock {
                         .ghost()
                         .xsmall()
                         .icon(if source.locked { AppIcon::Lock.icon() } else { AppIcon::Unlock.icon() })
-                        .tooltip(if source.locked { tr("Desbloquear", "Unlock") } else { tr("Bloquear posición", "Lock position") })
+                        .tooltip(if source.locked { tr("Desbloquear", "Unlock") } else { tr("Bloquear posiciÃ³n", "Lock position") })
                         .on_click(on(main, move |m, _: &ClickEvent, _, cx| {
                             m.change_source(id, cx, |s| {
                                 s.locked = !s.locked;
@@ -3439,10 +3440,10 @@ impl Dock {
     }
 
     /// Par de barras L/R (huecos `slot` y `slot + 1` de `meter_slots`). Activas,
-    /// el fondo deja ver tenue la escala de color (verde → amarillo → rojo según
+    /// el fondo deja ver tenue la escala de color (verde â†’ amarillo â†’ rojo segÃºn
     /// la zona de dB) y el nivel la pinta entera encima; desactivadas o en
-    /// silencio, en gris. Aquí sólo se pinta la pista, que no cambia: el nivel
-    /// lo pinta `paint_meter_levels` en la posición que se anota aquí.
+    /// silencio, en gris. AquÃ­ sÃ³lo se pinta la pista, que no cambia: el nivel
+    /// lo pinta `paint_meter_levels` en la posiciÃ³n que se anota aquÃ­.
     fn meter(&self, slot: usize, active: bool, cx: &App) -> Div {
         let theme = cx.theme();
         let bar = |slot: usize| {
@@ -3464,8 +3465,8 @@ impl Dock {
         v_flex().gap(px(3.)).child(bar(slot)).child(bar(slot + 1))
     }
 
-    /// Selector del micrófono del mezclador. Los dispositivos se vuelven a listar al
-    /// abrirlo, así aparece lo que se acabe de enchufar.
+    /// Selector del micrÃ³fono del mezclador. Los dispositivos se vuelven a listar al
+    /// abrirlo, asÃ­ aparece lo que se acabe de enchufar.
     fn mic_device_menu(&self, m: &MainView) -> impl IntoElement {
         let current = m.config.audio.mic_device.clone();
         let label = settings::mic_choices(&m.mics, m.default_mic.as_ref(), &current)
@@ -3483,8 +3484,8 @@ impl Dock {
             .dropdown_caret(true)
             .tooltip(tr("Dispositivo de entrada", "Input device"))
             .dropdown_menu(move |mut menu, _, cx| {
-                // Usa la caché refrescada cada segundo en segundo plano para no bloquear
-                // el hilo de la UI en CoreAudio al abrir el menú.
+                // Usa la cachÃ© refrescada cada segundo en segundo plano para no bloquear
+                // el hilo de la UI en CoreAudio al abrir el menÃº.
                 let (mics, default, current) = weak
                     .read_with(cx, |m, _| (m.mics.clone(), m.default_mic.clone(), m.config.audio.mic_device.clone()))
                     .unwrap_or_default();
@@ -3521,15 +3522,15 @@ impl Dock {
                        icons: (Icon, Icon),
                        toggle: fn(&mut MainView),
                        enable: fn(&mut MainView)| {
-            let db = if volume <= 0.001 { "-∞ dB".to_string() } else { format!("{:+.1} dB", 20. * volume.log10()) };
+            let db = if volume <= 0.001 { "-âˆž dB".to_string() } else { format!("{:+.1} dB", 20. * volume.log10()) };
             let state = if !enabled {
                 tr("desactivado", "disabled")
             } else if live {
                 ""
             } else {
-                tr("sin señal", "no signal")
+                tr("sin seÃ±al", "no signal")
             };
-            // Lo que llega recortado del dispositivo no se puede reparar aquí.
+            // Lo que llega recortado del dispositivo no se puede reparar aquÃ­.
             let clipping = enabled && live && clipping;
             v_flex()
                 .gap_1p5()
@@ -3552,12 +3553,12 @@ impl Dock {
                                             .child(tr("satura", "clipping"))
                                             .tooltip(|window, cx| {
                                                 Tooltip::new(tr(
-                                                    "La señal ya llega recortada del micrófono o de la interfaz. \
+                                                    "La seÃ±al ya llega recortada del micrÃ³fono o de la interfaz. \
                                                      Baja su ganancia de entrada (o el volumen de entrada en \
-                                                     Ajustes del Sistema → Sonido) hasta que deje de aparecer.",
+                                                     Ajustes del Sistema â†’ Sonido) hasta que deje de aparecer.",
                                                     "The signal is already clipped when it leaves the microphone \
                                                      or the interface. Lower its input gain (or the input volume \
-                                                     in System Settings → Sound) until this goes away.",
+                                                     in System Settings â†’ Sound) until this goes away.",
                                                 ))
                                                 .build(window, cx)
                                             }),
@@ -3600,8 +3601,8 @@ impl Dock {
             .overflow_y_scrollbar()
             .child(channel(
                 "mute-mic",
-                tr("Micrófono", "Microphone"),
-                // El selector sólo existe para localizar el desplegable en los tests de clic.
+                tr("MicrÃ³fono", "Microphone"),
+                // El selector sÃ³lo existe para localizar el desplegable en los tests de clic.
                 h_flex().min_w_0().debug_selector(|| "mixer-mic-device".into()).child(self.mic_device_menu(m)).into_any_element(),
                 audio.mic_enabled,
                 audio.mic_muted,
@@ -3645,7 +3646,7 @@ impl Dock {
                     .gap_1p5()
                     .px_3()
                     .py_2()
-                    .child(div().text_xs().text_color(theme.muted_foreground).child(tr("Salida (máster)", "Output (master)")))
+                    .child(div().text_xs().text_color(theme.muted_foreground).child(tr("Salida (mÃ¡ster)", "Output (master)")))
                     .child(self.meter(4, true, cx)),
             );
         panel("Mezclador de audio", "Audio mixer", div(), body, cx)
@@ -3656,7 +3657,7 @@ impl Dock {
         let theme = cx.theme();
         let id = dest.id;
         let stat = m.dest_stats(id);
-        // Una señal vertical sigue siéndolo aunque el lienzo esté apagado (se enciende con ella).
+        // Una seÃ±al vertical sigue siÃ©ndolo aunque el lienzo estÃ© apagado (se enciende con ella).
         let canvas = if dest.needs_vertical() { Canvas::Vertical } else { m.config.dest_canvas(dest) };
         // Twitch con Enhanced Broadcasting lleva sus propios codificadores.
         let enhanced = dest.uses_enhanced(&m.config);
@@ -3669,17 +3670,17 @@ impl Dock {
         let (status, status_color, detail): (String, Hsla, Option<String>) = match stat.and_then(|s| Some((s, s.state.clone()?))) {
             Some((s, DestState::Live)) => {
                 let dropped = if s.dropped_frames > 0 {
-                    trf!(" · {} perdidos", " · {} dropped", s.dropped_frames)
+                    trf!(" Â· {} perdidos", " Â· {} dropped", s.dropped_frames)
                 } else {
                     String::new()
                 };
-                // En modo prueba Twitch recibe la emisión pero no la publica.
+                // En modo prueba Twitch recibe la emisiÃ³n pero no la publica.
                 let on_air =
-                    if dest.test_mode() { tr("Prueba (no público)", "Test (not public)") } else { tr("En vivo", "Live") };
-                let live = format!("{on_air} · {} kbps{dropped}", s.kbps);
+                    if dest.test_mode() { tr("Prueba (no pÃºblico)", "Test (not public)") } else { tr("En vivo", "Live") };
+                let live = format!("{on_air} Â· {} kbps{dropped}", s.kbps);
                 match enhanced_state {
                     Some(EnhancedState::Active { summary, warning }) => (
-                        format!("{on_air} · Enhanced · {} kbps{dropped}", s.kbps),
+                        format!("{on_air} Â· Enhanced Â· {} kbps{dropped}", s.kbps),
                         palette::ok(),
                         Some(match warning {
                             Some(w) => format!("Enhanced Broadcasting: {summary}\n{w}"),
@@ -3690,7 +3691,7 @@ impl Dock {
                         live,
                         palette::warn(),
                         Some(trf!(
-                            "Enhanced Broadcasting no disponible ({reason}). Twitch recibe la emisión normal.",
+                            "Enhanced Broadcasting no disponible ({reason}). Twitch recibe la emisiÃ³n normal.",
                             "Enhanced Broadcasting unavailable ({reason}). Twitch gets the regular stream."
                         )),
                     ),
@@ -3698,9 +3699,9 @@ impl Dock {
                 }
             }
             Some((_, DestState::Connecting)) if enhanced_state == Some(EnhancedState::Preparing) => {
-                (tr("Pidiendo calidades a Twitch…", "Asking Twitch for qualities…").into(), palette::warn(), None)
+                (tr("Pidiendo calidades a Twitchâ€¦", "Asking Twitch for qualitiesâ€¦").into(), palette::warn(), None)
             }
-            Some((_, DestState::Connecting)) => (tr("Conectando…", "Connecting…").into(), palette::warn(), None),
+            Some((_, DestState::Connecting)) => (tr("Conectandoâ€¦", "Connectingâ€¦").into(), palette::warn(), None),
             Some((_, DestState::Reconnecting { attempt, error })) => (
                 trf!("Reconectando (intento {attempt})", "Reconnecting (attempt {attempt})"),
                 palette::warn(),
@@ -3709,25 +3710,25 @@ impl Dock {
             Some((_, DestState::Failed(error))) => ("Error".into(), palette::live(), Some(error)),
             Some((_, DestState::Stopped)) => (tr("Detenido", "Stopped").into(), theme.muted_foreground, None),
             None if !dest.is_configured() => {
-                (tr("Falta la clave de emisión", "Stream key missing").into(), theme.muted_foreground, None)
+                (tr("Falta la clave de emisiÃ³n", "Stream key missing").into(), theme.muted_foreground, None)
             }
             None if hevc_unsupported && dest.enabled => {
                 (tr("No admite HEVC: usa H.264", "No HEVC support: use H.264").into(), palette::warn(), None)
             }
             None if over_bitrate && dest.enabled => (
                 trf!(
-                    "Listo · el directo irá a {} kbps",
-                    "Ready · will stream at {} kbps",
+                    "Listo Â· el directo irÃ¡ a {} kbps",
+                    "Ready Â· will stream at {} kbps",
                     m.config.stream_bitrate(canvas)
                 ),
                 palette::warn(),
                 None,
             ),
             None if dest.test_mode() && dest.enabled => {
-                (tr("Listo · modo prueba", "Ready · test mode").into(), palette::warn(), None)
+                (tr("Listo Â· modo prueba", "Ready Â· test mode").into(), palette::warn(), None)
             }
             None if enhanced && dest.enabled => (
-                tr("Listo · Enhanced Broadcasting", "Ready · Enhanced Broadcasting").into(),
+                tr("Listo Â· Enhanced Broadcasting", "Ready Â· Enhanced Broadcasting").into(),
                 theme.muted_foreground,
                 None,
             ),
@@ -3753,7 +3754,7 @@ impl Dock {
                     .flex_1()
                     .min_w_0()
                     .gap_2()
-                    // Desactivado: logo y textos atenuados; el interruptor queda nítido.
+                    // Desactivado: logo y textos atenuados; el interruptor queda nÃ­tido.
                     .when(!dest.enabled, |el| el.opacity(0.4))
                     .child(super::platform_logo(dest.platform, theme.muted_foreground))
                     .child(
@@ -3793,7 +3794,7 @@ impl Dock {
         let main = &self.main;
         let actions = h_flex()
             .child(
-                tool("dest-pages", lucide("globe"), tr("Abrir las páginas de los destinos activos", "Open the pages of the active destinations"))
+                tool("dest-pages", lucide("globe"), tr("Abrir las pÃ¡ginas de los destinos activos", "Open the pages of the active destinations"))
                     .disabled(m.live_pages(cx).is_empty())
                     .on_click(on(main, |m, _: &ClickEvent, window, cx| m.open_live_pages(window, cx))),
             )
@@ -3806,7 +3807,7 @@ impl Dock {
         panel("Destinos", "Destinations", actions, v_flex().size_full().p_1().overflow_y_scrollbar().children(rows), cx)
     }
 
-    /// `hold`: fracción rellena del botón de emisión, que se mantiene pulsado.
+    /// `hold`: fracciÃ³n rellena del botÃ³n de emisiÃ³n, que se mantiene pulsado.
     fn controls_panel(&self, m: &MainView, hold: f32, dock: WeakEntity<Dock>, cx: &App) -> Div {
         let main = &self.main;
         let theme = cx.theme();
@@ -3816,20 +3817,20 @@ impl Dock {
         let stream = hold_button(
             "toggle-stream",
             if streaming { Icon::new(IconName::Square) } else { AppIcon::Radio.icon() },
-            if streaming { tr("Detener transmisión", "Stop streaming") } else { tr("Iniciar transmisión", "Start streaming") },
+            if streaming { tr("Detener transmisiÃ³n", "Stop streaming") } else { tr("Iniciar transmisiÃ³n", "Start streaming") },
             if streaming { palette::live() } else { palette::accent() },
             hold,
             dock,
         );
-        // Parar una grabación no necesita confirmación: se detiene al hacer clic.
+        // Parar una grabaciÃ³n no necesita confirmaciÃ³n: se detiene al hacer clic.
         let record = Button::new("toggle-record")
             .w_full()
             .icon(if recording { Icon::new(IconName::Square) } else { AppIcon::Record.icon() })
-            .label(if recording { tr("Detener grabación", "Stop recording") } else { tr("Iniciar grabación", "Start recording") })
+            .label(if recording { tr("Detener grabaciÃ³n", "Stop recording") } else { tr("Iniciar grabaciÃ³n", "Start recording") })
             .map(|b| if recording { b.danger() } else { b.outline() })
             .on_click(on(main, |m, _: &ClickEvent, window, cx| m.toggle_record(window, cx)));
         let summary = format!(
-            "{} · {} kbps · AAC {} kbps",
+            "{} Â· {} kbps Â· AAC {} kbps",
             if m.config.output.encoder.is_hevc() { "HEVC" } else { "H.264" },
             m.config.output.video_bitrate_kbps,
             m.config.output.audio_bitrate_kbps
@@ -3837,7 +3838,7 @@ impl Dock {
         let transition = m.config.transition;
         let transition_label = match transition.kind {
             TransitionKind::Cut => transition.kind.label().to_string(),
-            kind => format!("{} · {} ms", kind.label(), transition.duration_ms),
+            kind => format!("{} Â· {} ms", kind.label(), transition.duration_ms),
         };
         let weak = main.downgrade();
         let transition_menu = Button::new("transition")
@@ -3847,9 +3848,9 @@ impl Dock {
             .icon(AppIcon::Blend.icon())
             .label(transition_label)
             .dropdown_caret(true)
-            .tooltip(tr("Transición al cambiar de escena", "Transition between scenes"))
+            .tooltip(tr("TransiciÃ³n al cambiar de escena", "Transition between scenes"))
             .dropdown_menu(move |mut menu, _, _| {
-                menu = menu.label(tr("Transición", "Transition"));
+                menu = menu.label(tr("TransiciÃ³n", "Transition"));
                 for kind in TransitionKind::ALL {
                     let weak = weak.clone();
                     menu = menu.item(PopupMenuItem::new(kind.label()).checked(kind == transition.kind).on_click(
@@ -3858,7 +3859,7 @@ impl Dock {
                         },
                     ));
                 }
-                menu = menu.separator().label(tr("Duración", "Duration"));
+                menu = menu.separator().label(tr("DuraciÃ³n", "Duration"));
                 for ms in TRANSITION_DURATIONS {
                     let weak = weak.clone();
                     let item = PopupMenuItem::new(format!("{ms} ms"))
@@ -3875,7 +3876,7 @@ impl Dock {
             .size_full()
             .p_3()
             .gap_2()
-            // El selector sólo existe para localizar el botón en los tests de clic.
+            // El selector sÃ³lo existe para localizar el botÃ³n en los tests de clic.
             .child(div().w_full().debug_selector(|| "toggle-stream".into()).child(stream))
             .child(
                 div()
@@ -3884,11 +3885,11 @@ impl Dock {
                     .text_xs()
                     .text_color(if self.hold_hint || active == 0 { palette::warn() } else { theme.muted_foreground })
                     .child(match active {
-                        _ if self.hold_hint && streaming => tr("Mantén pulsado para detener", "Hold to stop").to_string(),
-                        _ if self.hold_hint => tr("Mantén pulsado para iniciar", "Hold to start").to_string(),
-                        0 => tr("Ningún destino activo", "No active destinations").to_string(),
-                        1 => tr("Emitirás a 1 destino", "You'll stream to 1 destination").to_string(),
-                        n => trf!("Emitirás a {n} destinos a la vez", "You'll stream to {n} destinations at once"),
+                        _ if self.hold_hint && streaming => tr("MantÃ©n pulsado para detener", "Hold to stop").to_string(),
+                        _ if self.hold_hint => tr("MantÃ©n pulsado para iniciar", "Hold to start").to_string(),
+                        0 => tr("NingÃºn destino activo", "No active destinations").to_string(),
+                        1 => tr("EmitirÃ¡s a 1 destino", "You'll stream to 1 destination").to_string(),
+                        n => trf!("EmitirÃ¡s a {n} destinos a la vez", "You'll stream to {n} destinations at once"),
                     }),
             )
             .when(streaming, |body| {
@@ -3896,7 +3897,7 @@ impl Dock {
                     .w_full()
                     .small()
                     .outline()
-                    .label(tr("Resincronizar audio y vídeo", "Resync audio and video"))
+                    .label(tr("Resincronizar audio y vÃ­deo", "Resync audio and video"))
                     .tooltip(tr(
                         "Retoma el directo desde un fotograma clave y realinea el audio",
                         "Restarts the stream from a keyframe and realigns the audio",
@@ -3904,7 +3905,7 @@ impl Dock {
                     .disabled(!m.stats.dests.iter().any(|d| d.state == Some(DestState::Live)))
                     .on_click(on(main, |m, _: &ClickEvent, window, cx| {
                         let message = if m.engine.resync_stream() {
-                            tr("Resincronización solicitada", "Resync requested")
+                            tr("ResincronizaciÃ³n solicitada", "Resync requested")
                         } else {
                             tr("Esperando a que se conecte un destino", "Waiting for a destination to connect")
                         };
@@ -3925,17 +3926,17 @@ impl Dock {
                     .label(tr("Ajustes", "Settings"))
                     .on_click(on(main, |m, _: &ClickEvent, window, cx| settings::open(m, window, cx))),
             )
-            // Si la columna es demasiado estrecha y el texto ocupa más líneas, se desplaza en vez de recortarse.
+            // Si la columna es demasiado estrecha y el texto ocupa mÃ¡s lÃ­neas, se desplaza en vez de recortarse.
             .overflow_y_scrollbar();
         panel("Controles", "Controls", div(), body, cx)
     }
 
 }
 
-/// Botón que hay que mantener pulsado `HOLD_TO_TOGGLE` (iniciar y detener la
-/// emisión, para que no se haga por un clic sin querer). En reposo va tintado
+/// BotÃ³n que hay que mantener pulsado `HOLD_TO_TOGGLE` (iniciar y detener la
+/// emisiÃ³n, para que no se haga por un clic sin querer). En reposo va tintado
 /// de `color`; al pulsarlo se rellena de izquierda a derecha y, si se suelta o
-/// se sale de él antes de llenarse, se vacía sin hacer nada.
+/// se sale de Ã©l antes de llenarse, se vacÃ­a sin hacer nada.
 fn hold_button(
     id: &'static str,
     icon: Icon,
@@ -3968,7 +3969,7 @@ fn hold_button(
         .hover(|el| el.bg(color.opacity(0.26)))
         .text_base()
         .text_color(gpui_kit::white())
-        // GPUI recorta en rectángulo: el relleno redondea sus propias esquinas (por dentro del borde).
+        // GPUI recorta en rectÃ¡ngulo: el relleno redondea sus propias esquinas (por dentro del borde).
         .child(
             div()
                 .absolute()
@@ -4001,7 +4002,7 @@ fn hold_button(
         })
 }
 
-/// Barra de estado: emisión, grabación, avisos y rendimiento.
+/// Barra de estado: emisiÃ³n, grabaciÃ³n, avisos y rendimiento.
 fn status_bar(main: &Entity<MainView>, cx: &App) -> Div {
     let m = main.read(cx);
     let theme = cx.theme();
@@ -4035,7 +4036,7 @@ fn status_bar(main: &Entity<MainView>, cx: &App) -> Div {
     h_flex()
         .flex_none()
         .h(px(STATUS_HEIGHT))
-        // El selector sólo existe para comprobar en los tests que ocupa todo el ancho.
+        // El selector sÃ³lo existe para comprobar en los tests que ocupa todo el ancho.
         .debug_selector(|| "status-bar".into())
         .px_3()
         .gap_4()
@@ -4047,14 +4048,14 @@ fn status_bar(main: &Entity<MainView>, cx: &App) -> Div {
         .child(if s.streaming {
             item(Some(AppIcon::Radio.icon()), trf!("EN VIVO {}", "LIVE {}", format_clock(s.stream_secs)), palette::live())
         } else {
-            item(Some(AppIcon::Radio.icon()), tr("Sin emisión", "Not streaming"), muted)
+            item(Some(AppIcon::Radio.icon()), tr("Sin emisiÃ³n", "Not streaming"), muted)
         })
         .when(s.recording, |el| {
             el.child(item(
                 Some(AppIcon::Record.icon()),
                 steady(
-                    format!("REC {} · {}", format_clock(s.record_secs), format_bytes(s.record_bytes)),
-                    "REC 00:00:00 · 000.0 MB",
+                    format!("REC {} Â· {}", format_clock(s.record_secs), format_bytes(s.record_bytes)),
+                    "REC 00:00:00 Â· 000.0 MB",
                 ),
                 palette::live(),
             ))
@@ -4069,7 +4070,7 @@ fn status_bar(main: &Entity<MainView>, cx: &App) -> Div {
         .when_some(s.record_error.clone(), |el, error| {
             el.child(item(
                 Some(Icon::new(IconName::TriangleAlert)),
-                trf!("Grabación: {error}", "Recording: {error}"),
+                trf!("GrabaciÃ³n: {error}", "Recording: {error}"),
                 palette::live(),
             ))
         })
@@ -4105,7 +4106,7 @@ fn status_bar(main: &Entity<MainView>, cx: &App) -> Div {
                 palette::warn(),
             )
         }))
-        // Sólo si se ha perdido alguno: a cero no dice nada.
+        // SÃ³lo si se ha perdido alguno: a cero no dice nada.
         .when(dropped > 0, |el| {
             el.child(
                 item(
@@ -4134,7 +4135,7 @@ fn status_bar(main: &Entity<MainView>, cx: &App) -> Div {
         .child(item(Some(Icon::new(IconName::MemoryStick)), steady(format!("{:.0} MB", s.mem_mb), "0000 MB"), muted))
 }
 
-/// Fps de la barra de estado: los que da el render y, al hacer clic, un menú
+/// Fps de la barra de estado: los que da el render y, al hacer clic, un menÃº
 /// para elegir los del lienzo y el modo ahorro del preview.
 fn fps_status(main: &Entity<MainView>, cx: &App) -> Div {
     let m = main.read(cx);
@@ -4143,13 +4144,13 @@ fn fps_status(main: &Entity<MainView>, cx: &App) -> Div {
     let eco = video.eco_preview && video.fps > 30;
     let tooltip = if eco {
         trf!(
-            "Preview en modo ahorro: hasta 30 fps.\nLa emisión y la grabación van a {} fps. Haz clic para cambiarlo.",
+            "Preview en modo ahorro: hasta 30 fps.\nLa emisiÃ³n y la grabaciÃ³n van a {} fps. Haz clic para cambiarlo.",
             "Eco preview: up to 30 fps.\nThe stream and the recording run at {} fps. Click to change it.",
             video.fps
         )
     } else if live {
         trf!(
-            "Lienzo a {} fps. Detén la emisión y la grabación para cambiarlos.",
+            "Lienzo a {} fps. DetÃ©n la emisiÃ³n y la grabaciÃ³n para cambiarlos.",
             "Canvas at {} fps. Stop streaming and recording to change it.",
             video.fps
         )
@@ -4161,10 +4162,10 @@ fn fps_status(main: &Entity<MainView>, cx: &App) -> Div {
         .ghost()
         .xsmall()
         .child(steady(format!("{:.0} fps", m.stats.render_fps), "00 fps"))
-        .when(eco, |el| el.child(tr("· ahorro", "· eco")))
+        .when(eco, |el| el.child(tr("Â· ahorro", "Â· eco")))
         .text_color(cx.theme().muted_foreground)
         .tooltip(tooltip)
-        // La barra está al pie de la ventana: el menú se abre hacia arriba.
+        // La barra estÃ¡ al pie de la ventana: el menÃº se abre hacia arriba.
         .dropdown_menu_with_anchor(Anchor::BottomRight, move |mut menu, _, _| {
             menu = menu.label(tr("Fotogramas por segundo", "Frames per second"));
             for fps in FRAME_RATES {
@@ -4179,7 +4180,7 @@ fn fps_status(main: &Entity<MainView>, cx: &App) -> Div {
             }
             if live {
                 menu = menu.label(tr(
-                    "Detén la emisión y la grabación para cambiarlos",
+                    "DetÃ©n la emisiÃ³n y la grabaciÃ³n para cambiarlos",
                     "Stop streaming and recording to change it",
                 ));
             }
@@ -4192,7 +4193,7 @@ fn fps_status(main: &Entity<MainView>, cx: &App) -> Div {
                 ),
             )
         });
-    // El selector sólo existe para localizar el botón en los tests de clic.
+    // El selector sÃ³lo existe para localizar el botÃ³n en los tests de clic.
     div().debug_selector(|| "fps-status".into()).child(button)
 }
 
@@ -4205,7 +4206,7 @@ impl Render for Dock {
         let main = self.main.clone();
         let m = main.read(cx);
         let cx: &App = cx;
-        // Sólo cuentan hasta que la columna tiene tamaño propio (primer frame).
+        // SÃ³lo cuentan hasta que la columna tiene tamaÃ±o propio (primer frame).
         let available = f32::from(window.viewport_size().width) - COLUMN_GAP;
         let widths = Self::initial_widths(&m.config.ui.dock_columns, available);
         v_flex().size_full().child(
@@ -4230,9 +4231,9 @@ impl Render for Dock {
     }
 }
 
-/// Pinta el nivel de cada vúmetro sobre su pista (ver `MeterSlots`), igual que
-/// lo haría el panel: la escala de color hasta el nivel si el canal está
-/// activo y una barra gris si no. `active`: micro, sistema y máster.
+/// Pinta el nivel de cada vÃºmetro sobre su pista (ver `MeterSlots`), igual que
+/// lo harÃ­a el panel: la escala de color hasta el nivel si el canal estÃ¡
+/// activo y una barra gris si no. `active`: micro, sistema y mÃ¡ster.
 fn paint_meter_levels(window: &mut Window, slots: &[Option<(Bounds<Pixels>, Bounds<Pixels>)>; 6], db: [f32; 6], active: [bool; 3], gray: Hsla) {
     // `rounded_full`: radio de la mitad del lado menor.
     let quad = |bounds: Bounds<Pixels>, background: Background, left: bool, right: bool| {
@@ -4267,7 +4268,7 @@ fn paint_meter_levels(window: &mut Window, slots: &[Option<(Bounds<Pixels>, Boun
     }
 }
 
-/// Datos de dispositivos para los diálogos de «Añadir fuente».
+/// Datos de dispositivos para los diÃ¡logos de Â«AÃ±adir fuenteÂ».
 pub struct Devices {
     pub shareable: ShareableContent,
     pub cameras: Vec<DeviceInfo>,

@@ -1,5 +1,6 @@
-//! Chat combinado (Twitch + YouTube) y el mensaje que se muestra en el directo.
-//! Twitch y YouTube añaden aquí sus mensajes; el panel lateral los pinta.
+﻿//! Chat combinado (Twitch + YouTube) y el mensaje que se muestra en el directo.
+//! Twitch y YouTube aÃ±aden aquÃ­ sus mensajes; el panel lateral los pinta.
+#[cfg(target_os = "macos")]
 
 use super::main_view::MainView;
 use super::twitch::Twitch;
@@ -19,10 +20,10 @@ use std::time::Duration;
 
 mod twitch_alerts;
 
-/// Mensajes que se conservan (los más antiguos se descartan).
+/// Mensajes que se conservan (los mÃ¡s antiguos se descartan).
 const MAX_LINES: usize = 500;
 const EVENT_BATCH: usize = 64;
-/// Mensajes de cada plataforma que reciben las fuentes «Chat»: más de los que caben.
+/// Mensajes de cada plataforma que reciben las fuentes Â«ChatÂ»: mÃ¡s de los que caben.
 const FEED_LINES: usize = 50;
 
 /// Cuando este moderador menciona al canal, quiere avisar de algo: su mensaje se
@@ -33,13 +34,13 @@ const MENTION: &str = "@midudev";
 pub const ALERT_TIME: Duration = Duration::from_secs(120);
 
 /// Los lectores de red esperan si la interfaz se retrasa; cada evento mantiene
-/// su orden, también los borrados de moderación y los cambios de sesión.
+/// su orden, tambiÃ©n los borrados de moderaciÃ³n y los cambios de sesiÃ³n.
 pub(super) fn events<T>() -> (async_channel::Sender<T>, async_channel::Receiver<T>) {
     async_channel::bounded(MAX_LINES)
 }
 
 /// Pasa al panel los eventos de `rx` en tandas de hasta `EVENT_BATCH` mientras
-/// `alive` diga que la sesión es la misma. Tras una tanda llena espera un
+/// `alive` diga que la sesiÃ³n es la misma. Tras una tanda llena espera un
 /// fotograma: durante una raid la interfaz sigue pintando.
 pub(super) fn forward_events<T: 'static, E: 'static>(
     rx: async_channel::Receiver<E>,
@@ -89,12 +90,12 @@ pub enum Badge {
 /// Emoji con imagen dentro del texto de un mensaje.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Emote {
-    /// Qué parte del texto sustituye, en bytes.
+    /// QuÃ© parte del texto sustituye, en bytes.
     pub range: Range<usize>,
     pub url: String,
 }
 
-/// Cabecera de un aviso: suscripción, raid, anuncio…
+/// Cabecera de un aviso: suscripciÃ³n, raid, anuncioâ€¦
 #[derive(Clone, Debug, PartialEq)]
 pub struct Label {
     pub icon: AppIcon,
@@ -104,7 +105,7 @@ pub struct Label {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SuperChat {
-    /// Importe ya formateado («5,00 €»).
+    /// Importe ya formateado (Â«5,00 â‚¬Â»).
     pub amount: String,
     pub background: u32,
     /// El del texto sobre ese fondo.
@@ -145,8 +146,8 @@ impl Message {
 /// Imagen de un emoji.
 enum Picture {
     Loading,
-    /// GPUI conserva los bytes. Sólo las tarjetas en uso necesitan una
-    /// segunda copia, compartida mientras la referencia débil siga viva.
+    /// GPUI conserva los bytes. SÃ³lo las tarjetas en uso necesitan una
+    /// segunda copia, compartida mientras la referencia dÃ©bil siga viva.
     Ready(Arc<Image>, std::cell::RefCell<Option<std::sync::Weak<Vec<u8>>>>),
     Failed,
 }
@@ -184,7 +185,7 @@ pub enum Line {
 }
 
 pub struct ChatLine {
-    /// Identificador estable de la línea (para marcar la que está en el directo).
+    /// Identificador estable de la lÃ­nea (para marcar la que estÃ¡ en el directo).
     pub key: u64,
     pub line: Line,
     pub deleted: bool,
@@ -196,9 +197,9 @@ pub struct Chat {
     lines: VecDeque<ChatLine>,
     next_key: u64,
     pub scroller: Entity<MessageScrollerState>,
-    /// Línea que se muestra ahora en el directo.
+    /// LÃ­nea que se muestra ahora en el directo.
     pub on_stream: Option<u64>,
-    /// Copia de ese mensaje: en un chat con mucho movimiento la línea sale del
+    /// Copia de ese mensaje: en un chat con mucho movimiento la lÃ­nea sale del
     /// historial enseguida, pero sigue en el directo (y moderarla debe quitarlo).
     on_stream_copy: Option<Message>,
     /// Emojis por URL.
@@ -210,12 +211,12 @@ pub struct Chat {
     cached_bytes: usize,
     dirty_emotes: HashSet<String>,
     refresh_pending: bool,
-    /// Avisos del moderador sin descartar, con la clave de su línea.
+    /// Avisos del moderador sin descartar, con la clave de su lÃ­nea.
     alerts: Vec<(u64, Message)>,
     /// Ver `UiSettings::chat_zoom` y `UiSettings::twitch_badges`.
     zoom: i32,
     twitch_badges: bool,
-    /// Alertas para las fuentes «Alertas de Twitch».
+    /// Alertas para las fuentes Â«Alertas de TwitchÂ».
     twitch_alerts: twitch_alerts::AlertQueue,
 }
 
@@ -250,7 +251,7 @@ impl Chat {
         cx.notify();
     }
 
-    /// Por cuánto se multiplican los tamaños del chat.
+    /// Por cuÃ¡nto se multiplican los tamaÃ±os del chat.
     fn scale(&self) -> f32 {
         1. + self.zoom as f32 * 0.1
     }
@@ -272,8 +273,8 @@ impl Chat {
         self.push_batch(std::iter::once(line), cx);
     }
 
-    /// Añade varios mensajes en una sola operación sobre la lista virtual y un
-    /// único `notify` (evita O(N) re-mediciones y notificaciones en raids).
+    /// AÃ±ade varios mensajes en una sola operaciÃ³n sobre la lista virtual y un
+    /// Ãºnico `notify` (evita O(N) re-mediciones y notificaciones en raids).
     pub fn push_batch(&mut self, incoming: impl IntoIterator<Item = Line>, cx: &mut Context<Self>) {
         let mut added = 0usize;
         for line in incoming {
@@ -300,7 +301,7 @@ impl Chat {
         if added == 0 {
             return;
         }
-        // Si entran más de `MAX_LINES` de golpe, parte de los nuevos ya caen por el principio.
+        // Si entran mÃ¡s de `MAX_LINES` de golpe, parte de los nuevos ya caen por el principio.
         let prev_len = self.lines.len() - added;
         let total_overflow = self.lines.len().saturating_sub(MAX_LINES);
         for _ in 0..total_overflow {
@@ -320,8 +321,8 @@ impl Chat {
         cx.notify();
     }
 
-    /// Reutiliza el contenido anterior por clave. Un emoji que llega sólo
-    /// invalida los mensajes que lo contienen. Moderación se aplica al instante.
+    /// Reutiliza el contenido anterior por clave. Un emoji que llega sÃ³lo
+    /// invalida los mensajes que lo contienen. ModeraciÃ³n se aplica al instante.
     pub(super) fn update_feeds(&mut self) {
         let previous = self.engine.chat_messages();
         let dirty = std::mem::take(&mut self.dirty_emotes);
@@ -421,7 +422,7 @@ impl Chat {
             }
         }
         self.alerts.retain(|(_, message)| !matches(message));
-        // Un mensaje borrado por moderación deja de verse también en el directo.
+        // Un mensaje borrado por moderaciÃ³n deja de verse tambiÃ©n en el directo.
         if changed.iter().any(|(_, key)| Some(*key) == self.on_stream) || self.on_stream_copy.as_ref().is_some_and(&matches) {
             self.hide_on_stream(cx);
         }
@@ -453,7 +454,7 @@ impl Chat {
         }
     }
 
-    /// Muestra la línea en el directo, o la quita si ya estaba.
+    /// Muestra la lÃ­nea en el directo, o la quita si ya estaba.
     pub fn toggle_on_stream(&mut self, key: u64, cx: &mut Context<Self>) {
         if self.on_stream == Some(key) {
             self.hide_on_stream(cx);
@@ -473,7 +474,7 @@ impl Chat {
         cx.notify();
     }
 
-    /// Pasa al directo el mensaje elegido con las imágenes que ya han llegado.
+    /// Pasa al directo el mensaje elegido con las imÃ¡genes que ya han llegado.
     fn update_on_stream(&mut self, cx: &mut Context<Self>) {
         let (Some(key), Some(message), Some(main)) = (self.on_stream, &self.on_stream_copy, self.main.upgrade()) else {
             return;
@@ -488,7 +489,7 @@ impl Chat {
         let paid = message.super_chat.as_ref();
         ChatHighlight {
             key,
-            name: paid.map_or_else(|| message.name.clone(), |paid| format!("{} · {}", message.name, paid.amount)),
+            name: paid.map_or_else(|| message.name.clone(), |paid| format!("{} Â· {}", message.name, paid.amount)),
             color: paid.map_or_else(|| rgb_of(name_color(message)), |paid| paid.color),
             background: paid.map(|paid| paid.background),
             text: message.text.clone(),
@@ -617,11 +618,11 @@ const LINK_ENDINGS: [&str; 18] = [
     "com", "net", "org", "dev", "io", "es", "tv", "gg", "app", "ai", "co", "me", "be", "ly", "sh", "xyz", "info", "eu",
 ];
 
-/// Enlace dentro de una palabra: qué parte ocupa (sin la puntuación que lo
-/// rodea) y la dirección que abre.
+/// Enlace dentro de una palabra: quÃ© parte ocupa (sin la puntuaciÃ³n que lo
+/// rodea) y la direcciÃ³n que abre.
 fn find_link(word: &str) -> Option<(Range<usize>, String)> {
-    let start = word.len() - word.trim_start_matches(['(', '[', '<', '"', '\'', '«', '¡', '¿']).len();
-    let mut label = word[start..].trim_end_matches(['.', ',', ';', ':', '!', '?', ']', '>', '"', '\'', '»']);
+    let start = word.len() - word.trim_start_matches(['(', '[', '<', '"', '\'', 'Â«', 'Â¡', 'Â¿']).len();
+    let mut label = word[start..].trim_end_matches(['.', ',', ';', ':', '!', '?', ']', '>', '"', '\'', 'Â»']);
     if !label.contains('(') {
         label = label.trim_end_matches([')', '.', ',']);
     }
@@ -648,7 +649,7 @@ enum Piece<'a> {
 }
 
 /// Los trozos de un texto, cada uno con si le sigue un espacio. Las palabras
-/// van sueltas para que el texto se parta en líneas.
+/// van sueltas para que el texto se parta en lÃ­neas.
 fn pieces<'a>(text: &'a str, emotes: &'a [Emote]) -> Vec<(Piece<'a>, bool)> {
     fn add_text<'a>(out: &mut Vec<(Piece<'a>, bool)>, part: &'a str) {
         if part.starts_with(char::is_whitespace)
@@ -722,7 +723,7 @@ fn badge_box(id: usize, tip: String, scale: f32) -> Stateful<Div> {
         .id(("chat-badge", id))
         .flex()
         .flex_none()
-        // Más alta que la línea: centrada con ella.
+        // MÃ¡s alta que la lÃ­nea: centrada con ella.
         .mt(px(-scale))
         .size(px(18. * scale))
         .items_center()
@@ -750,7 +751,7 @@ fn badge_element(id: usize, badge: &Badge, twitch: &Twitch, scale: f32) -> Optio
     })
 }
 
-/// Tamaños de letra del chat: el de los mensajes y el de avisos y cabeceras.
+/// TamaÃ±os de letra del chat: el de los mensajes y el de avisos y cabeceras.
 fn text_size(scale: f32) -> Rems {
     rems(0.875 * scale)
 }
@@ -759,8 +760,8 @@ fn small_text_size(scale: f32) -> Rems {
     rems(0.75 * scale)
 }
 
-/// Interlineado del chat. El de GPUI (1,618) separa las líneas de un mensaje casi tanto como
-/// los mensajes entre sí.
+/// Interlineado del chat. El de GPUI (1,618) separa las lÃ­neas de un mensaje casi tanto como
+/// los mensajes entre sÃ­.
 fn line_height() -> DefiniteLength {
     relative(1.4)
 }
@@ -781,10 +782,10 @@ fn notice(chat: &Chat, key: u64, text: &str, color: Hsla, bg: Hsla) -> AnyElemen
         .into_any_element()
 }
 
-/// Lo que ocupa un espacio con el tamaño de letra del chat.
+/// Lo que ocupa un espacio con el tamaÃ±o de letra del chat.
 const SPACE: f32 = 3.2;
 
-/// Texto con enlaces o emojis, detrás de `name`. Con `action` (`/me`), en cursiva y de ese color.
+/// Texto con enlaces o emojis, detrÃ¡s de `name`. Con `action` (`/me`), en cursiva y de ese color.
 fn rich_text(chat: &Chat, name: Option<Div>, pieces: Vec<(Piece<'_>, bool)>, action: Option<Hsla>, link: Hsla) -> Div {
     let scale = chat.scale();
     let space_width = px(SPACE * scale);
@@ -879,7 +880,7 @@ pub fn chat_line(chat: &Chat, line: &ChatLine, twitch: &Twitch, handle: WeakEnti
         .line_height(line_height())
         .when_some(tint, |el, color| el.border_l_2().border_color(color).bg(color.opacity(0.14)))
         .when(on_stream, |el| el.bg(palette::accent().opacity(0.18)).debug_selector(|| "chat-line-on-stream".into()))
-        // Un Super Chat conserva su color también en el directo.
+        // Un Super Chat conserva su color tambiÃ©n en el directo.
         .when_some(paid, |el, paid| el.my_0p5().px_2().py_1p5().bg(rgb(paid.background)).text_color(rgb(paid.color)))
         .hover(|s| {
             s.bg(match (paid, tint) {
@@ -927,8 +928,8 @@ pub fn chat_line(chat: &Chat, line: &ChatLine, twitch: &Twitch, handle: WeakEnti
             handle.update(cx, |c, cx| c.toggle_on_stream(key, cx)).ok();
         })
         .child(
-            // Sólo indica qué hace el clic. Centrado en vertical sobre la fila, sea
-            // de una línea o de varias, en el hueco que deja el texto a la derecha.
+            // SÃ³lo indica quÃ© hace el clic. Centrado en vertical sobre la fila, sea
+            // de una lÃ­nea o de varias, en el hueco que deja el texto a la derecha.
             h_flex()
                 .absolute()
                 .top_0()
@@ -992,7 +993,7 @@ pub fn pinned_alert(chat: &Chat, key: u64, message: &Message, handle: WeakEntity
 #[cfg(test)]
 mod tests {
     use super::*;
-    // `gpui_kit::*` también exporta un `test`.
+    // `gpui_kit::*` tambiÃ©n exporta un `test`.
     use core::prelude::v1::test;
 
     fn message(badges: Vec<Badge>, color: Option<u32>) -> Message {
@@ -1106,7 +1107,7 @@ mod tests {
         let found = |label: &str, url: &str| Some((label.to_string(), url.to_string()));
         assert_eq!(link("https://midu.dev/a?b=1#c"), found("https://midu.dev/a?b=1#c", "https://midu.dev/a?b=1#c"));
         assert_eq!(link("(midu.dev)."), found("midu.dev", "https://midu.dev"));
-        assert_eq!(link("¡www.Ejemplo.cat/Ñ!"), found("www.Ejemplo.cat/Ñ", "https://www.Ejemplo.cat/Ñ"));
+        assert_eq!(link("Â¡www.Ejemplo.cat/Ã‘!"), found("www.Ejemplo.cat/Ã‘", "https://www.Ejemplo.cat/Ã‘"));
         assert_eq!(link("https://es.wikipedia.org/wiki/Go_(lenguaje)"), found("https://es.wikipedia.org/wiki/Go_(lenguaje)", "https://es.wikipedia.org/wiki/Go_(lenguaje)"));
         for word in ["hola", "hola...", "3.5", "main.rs", "ana@midu.dev", "https://", ".com", "a..com", "javascript:alert(1)", "file:///etc/hosts"] {
             assert_eq!(link(word), None, "{word}");
@@ -1133,7 +1134,7 @@ mod tests {
                 (text("!"), false),
             ]
         );
-        assert_eq!(words(" a  ñu ").map(|r| &" a  ñu "[r]).collect::<Vec<_>>(), ["a", "ñu"]);
+        assert_eq!(words(" a  Ã±u ").map(|r| &" a  Ã±u "[r]).collect::<Vec<_>>(), ["a", "Ã±u"]);
     }
 
     #[test]
