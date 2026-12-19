@@ -50,6 +50,8 @@ struct Choice {
     detail: String,
     name: String,
     kind: SourceKind,
+    /// Tamaño del contenido si se conoce (pantalla o ventana).
+    size: Option<(u32, u32)>,
 }
 
 pub fn add_source(m: &mut MainView, kind: NewSource, window: &mut Window, cx: &mut Context<MainView>) {
@@ -184,6 +186,7 @@ struct ScreenOption {
     uuid: Option<String>,
     title: String,
     detail: String,
+    size: (u32, u32),
 }
 
 impl ScreenOption {
@@ -227,7 +230,7 @@ fn label_screens(displays: &[DisplayInfo], names: &HashMap<u32, String>, main: u
                 trf!("{w}×{h} puntos", "{w}×{h} points")
             };
             let uuid = (!d.uuid.is_empty()).then(|| d.uuid.clone());
-            ScreenOption { id: d.id, uuid, title, detail }
+            ScreenOption { id: d.id, uuid, title, detail, size: (w, h) }
         })
         .collect()
 }
@@ -244,6 +247,7 @@ fn pick_device(m: &mut MainView, kind: NewSource, found: Devices, window: &mut W
                     title: d.title,
                     detail: d.detail,
                     kind: SourceKind::Display { display_id: d.id, show_cursor: true, uuid: d.uuid },
+                    size: Some(d.size),
                 })
                 .collect(),
         ),
@@ -259,6 +263,7 @@ fn pick_device(m: &mut MainView, kind: NewSource, found: Devices, window: &mut W
                     detail: format!("{} · {}×{}", w.app, w.width, w.height),
                     name: format!("{} — {}", w.app, w.title),
                     kind: SourceKind::Window { window_id: w.id, title: w.title.clone() },
+                    size: Some((w.width, w.height)),
                 })
                 .collect(),
         ),
@@ -273,6 +278,7 @@ fn pick_device(m: &mut MainView, kind: NewSource, found: Devices, window: &mut W
                     detail: tr("Dispositivo de vídeo", "Video device").into(),
                     name: c.name.clone(),
                     kind: SourceKind::Camera { device_id: c.id.clone() },
+                    size: None,
                 })
                 .collect(),
         ),
@@ -280,8 +286,10 @@ fn pick_device(m: &mut MainView, kind: NewSource, found: Devices, window: &mut W
     // Con una sola opción no hace falta preguntar.
     if kind == NewSource::Display && choices.len() == 1 {
         let Some(choice) = choices.into_iter().next() else { return };
-        let id = m.add_source(choice.name, choice.kind, cx);
-        m.fit_to_canvas(id, cx);
+        let id = m.add_source_with_content(choice.name, choice.kind, choice.size, cx);
+        if choice.size.is_none() {
+            m.fit_to_canvas(id, cx);
+        }
         return;
     }
     let main = cx.entity().downgrade();
@@ -300,8 +308,9 @@ fn pick_device(m: &mut MainView, kind: NewSource, found: Devices, window: &mut W
                     let choice = choice2.clone();
                     main.update(cx, |m, cx| {
                         let fit = !matches!(choice.kind, SourceKind::Camera { .. });
-                        let id = m.add_source(choice.name, choice.kind, cx);
-                        if fit {
+                        let known = choice.size.is_some();
+                        let id = m.add_source_with_content(choice.name, choice.kind, choice.size, cx);
+                        if fit && !known {
                             m.fit_to_canvas(id, cx);
                         }
                     })
@@ -1989,5 +1998,8 @@ mod tests {
         assert_eq!(titles, ["Elgato Prompter", "DELL P2419H (1)", "DELL P2419H (2)", "Pantalla 4"]);
         assert_eq!(screens[1].detail, "1920×1080 puntos · principal");
         assert_eq!(screens[0].detail, "1024×600 puntos");
+        // El tamaño se conserva para dar a la fuente nueva la proporción de la pantalla.
+        assert_eq!(screens[0].size, (1024, 600));
+        assert_eq!(screens[3].size, (800, 600));
     }
 }

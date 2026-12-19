@@ -372,6 +372,20 @@ fn even(value: u32) -> u32 {
     value.max(2) & !1
 }
 
+/// Tamaño de los frames de una captura de pantalla o ventana: el original
+/// reducido de forma uniforme para caber en el lienzo, sin ampliarlo. Con
+/// NV12 las dos dimensiones quedan pares (lo exige el submuestreo 4:2:0).
+fn fitted_capture_size((width, height): (u32, u32), canvas: (u32, u32), even_dims: bool) -> (u32, u32) {
+    let fit = (f64::from(canvas.0) / f64::from(width.max(1)))
+        .min(f64::from(canvas.1) / f64::from(height.max(1)))
+        .min(1.0);
+    let side = |value: u32| {
+        let scaled = (f64::from(value) * fit).round() as u32;
+        if even_dims { even(scaled) } else { scaled.max(2) }
+    };
+    (side(width), side(height))
+}
+
 impl ScreenStream {
     pub fn build(
         _content: &Shareable,
@@ -408,13 +422,14 @@ impl ScreenStream {
             }
             StreamTarget::SystemAudio => (Source::AudioOnly, None, (2, 2)),
         };
-        // El lienzo sólo reduce: la captura nunca se amplía.
-        let out = match options.pixel_format {
-            PixelFormat::Nv12Video | PixelFormat::Nv12Full => {
-                (even(width.min(canvas.0)), even(height.min(canvas.1)))
-            }
-            _ => (width.min(canvas.0).max(2), height.min(canvas.1).max(2)),
-        };
+        // El lienzo sólo reduce: la captura nunca se amplía. La reducción es
+        // uniforme para no deformar la imagen (limitar ancho y alto por
+        // separado convertía una pantalla 21:9 en una banda 3:4).
+        let out = fitted_capture_size(
+            (width, height),
+            canvas,
+            matches!(options.pixel_format, PixelFormat::Nv12Video | PixelFormat::Nv12Full),
+        );
         let interval_us = if options.interval.timescale > 0 {
             (options.interval.value.max(1) as u64 * 1_000_000) / options.interval.timescale as u64
         } else {
@@ -1352,8 +1367,8 @@ mod tests {
         let (width, height) = (frame.width() as u32, frame.height() as u32);
         assert!(width > 1 && height > 1);
         let main = monitors().into_iter().find(|m| m.id == id).unwrap();
-        assert_eq!(width, main.width.min(640));
-        assert_eq!(height, main.height.min(360));
+        let expected = fitted_capture_size((main.width, main.height), (640, 360), false);
+        assert_eq!((width, height), expected, "la captura cabe en el lienzo sin deformarse");
         let lock = frame.lock_read().unwrap();
         assert_eq!(lock.plane(0).unwrap().stride, width as usize * 4);
         stream.stop();
@@ -1381,6 +1396,24 @@ mod tests {
         let mut out = vec![0u8; 2 * 2 * 4];
         frame::scale_bgra(&source, 16, 4, 4, &mut out, 2, 2, 8);
         assert!(out.iter().all(|&b| b == 7));
+    }
+
+    #[test]
+    fn capture_size_fits_the_canvas_without_distortion() {
+        // Pantalla 21:9 en un lienzo vertical: se reduce entera, no se recorta
+        // ni se achata a 1080×1440.
+        assert_eq!(fitted_capture_size((3440, 1440), (1080, 1920), false), (1080, 452));
+        // 16:9 en vertical y en horizontal.
+        assert_eq!(fitted_capture_size((1920, 1080), (1080, 1920), false), (1080, 608));
+        assert_eq!(fitted_capture_size((1920, 1080), (1920, 1080), false), (1920, 1080));
+        // Nunca se amplía.
+        assert_eq!(fitted_capture_size((1280, 720), (3840, 2160), false), (1280, 720));
+        // NV12 exige lados pares.
+        let (w, h) = fitted_capture_size((3440, 1440), (1081, 1921), true);
+        assert_eq!((w % 2, h % 2), (0, 0));
+        assert_eq!((w, h), (1080, 452));
+        // Audio del sistema: frame mínimo.
+        assert_eq!(fitted_capture_size((2, 2), (1080, 1920), true), (2, 2));
     }
 
     /// Captura real con WGC, a mano:

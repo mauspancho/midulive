@@ -3,7 +3,7 @@
 use super::{frame, open, open_shell, test_config};
 use crate::config::{BrowserSource, Canvas, Mask, Platform, SourceKind, TransitionKind};
 use crate::engine::FrameHealth;
-use crate::ui::main_view::{format_count, preflight_problems};
+use crate::ui::main_view::{MainView, format_count, preflight_problems};
 use crate::ui::dialogs;
 use gpui_kit::{AppContext as _, TestAppContext};
 use gpui_kit::component::WindowExt as _;
@@ -47,6 +47,124 @@ fn vertical_canvas_has_its_own_positions(cx: &mut TestAppContext) {
             m.vertical_changed(cx);
             assert_eq!(m.editing_canvas(), Canvas::Main);
             assert_eq!(m.canvas(), (1920, 1080));
+        });
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| frame(window, cx)).unwrap();
+    main.update(cx, |m, _| m.engine.shutdown());
+}
+
+#[gpui_kit::test]
+fn desktop_source_in_vertical_keeps_proportion_and_can_be_adjusted(cx: &mut TestAppContext) {
+    let (handle, main) = open(cx);
+    cx.update_window(handle, |_, _, cx| {
+        main.update(cx, |m, cx| {
+            m.config.vertical.enabled = true;
+            m.vertical_changed(cx);
+            m.set_editing(Canvas::Vertical, cx);
+            let id = m.add_source_with_content(
+                "Pantalla".into(),
+                SourceKind::Display { display_id: 1, show_cursor: true, uuid: None },
+                Some((3440, 1440)),
+                cx,
+            );
+            let layout = |m: &mut MainView, canvas| {
+                let l = m.source_mut(id).unwrap().layout(canvas);
+                (l.x, l.y, l.w, l.h)
+            };
+            // 3440×1440 (21:9) encajado y centrado en ambos lienzos.
+            assert_eq!(layout(m, Canvas::Main), (0., 138., 1920., 804.));
+            assert_eq!(layout(m, Canvas::Vertical), (0., 734., 1080., 452.));
+            let aspect: f32 = 1440.0 / 3440.0;
+            let (_, _, w, h) = layout(m, Canvas::Vertical);
+            assert!((h / w - aspect).abs() < 0.002, "la caja conserva la proporción del escritorio");
+
+            // Con el tamaño original conocido, la esquina sin Mayús conserva la
+            // proporción real del contenido.
+            m.engine.set_native_size(id, Some((3440., 1440.)));
+            m.sync_native_sizes(cx);
+            assert_eq!(layout(m, Canvas::Vertical), (0., 734., 1080., 452.), "ya encajada: no cambia");
+
+            // Reducir desde la esquina inferior derecha: la opuesta (arriba a la
+            // izquierda) no se mueve.
+            m.test_drag((1080., 1186.), (780., 1186.), false, cx);
+            let (x, y, w, h) = layout(m, Canvas::Vertical);
+            assert_eq!((x, y), (0., 734.));
+            assert_eq!(w, 780.);
+            assert!((h - 780. * aspect).abs() <= 1., "alto = {h}");
+
+            // Agrandar más allá del lienzo también conserva la proporción.
+            m.test_drag((780., 1061.), (1300., 1061.), false, cx);
+            let (x, y, w, h) = layout(m, Canvas::Vertical);
+            assert_eq!((x, y), (0., 734.));
+            assert_eq!(w, 1300.);
+            assert!((h - 1300. * aspect).abs() <= 1., "alto = {h}");
+
+            // Con Mayús (libre) se puede deformar a propósito.
+            m.test_drag((1300., 1278.), (1100., 1092.), true, cx);
+            let (x, y, w, h) = layout(m, Canvas::Vertical);
+            assert_eq!((x, y, w, h), (0., 734., 1100., 358.));
+            assert!((h / w - aspect).abs() > 0.02, "libre cambia la proporción");
+
+            // «Ajustar al lienzo» recupera el aspecto y el tamaño normales.
+            m.fit_to_canvas(id, cx);
+            assert_eq!(layout(m, Canvas::Vertical), (0., 734., 1080., 452.));
+            assert_eq!(layout(m, Canvas::Main), (0., 138., 1920., 804.));
+        });
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| frame(window, cx)).unwrap();
+    main.update(cx, |m, _| m.engine.shutdown());
+}
+
+#[gpui_kit::test]
+fn image_and_legacy_boxes_fit_when_native_size_arrives(cx: &mut TestAppContext) {
+    let (handle, main) = open(cx);
+    cx.update_window(handle, |_, _, cx| {
+        main.update(cx, |m, cx| {
+            m.config.vertical.enabled = true;
+            m.vertical_changed(cx);
+            m.set_editing(Canvas::Vertical, cx);
+            let layout = |m: &mut MainView, id, canvas| {
+                let l = m.source_mut(id).unwrap().layout(canvas);
+                (l.x, l.y, l.w, l.h)
+            };
+
+            // Imagen recién añadida: hasta que llega su tamaño original ocupa
+            // el lienzo entero y no se toca.
+            let image = m.add_source("Imagen".into(), SourceKind::Image { path: "no-existe.png".into() }, cx);
+            assert_eq!(layout(m, image, Canvas::Vertical), (0., 0., 1080., 1920.));
+            m.fit_to_canvas(image, cx);
+            assert_eq!(layout(m, image, Canvas::Vertical), (0., 0., 1080., 1920.));
+            // Al llegar el tamaño original se encaja con su proporción.
+            m.engine.set_native_size(image, Some((1080., 1920.)));
+            m.sync_native_sizes(cx);
+            assert_eq!(layout(m, image, Canvas::Main), (656., 0., 608., 1080.));
+            assert_eq!(layout(m, image, Canvas::Vertical), (0., 0., 1080., 1920.));
+            // El ajuste no deja un paso de deshacer aparte.
+            m.undo(cx);
+            assert!(m.source_mut(image).is_none(), "deshacer quita la imagen de una vez");
+
+            // Pantalla guardada con la caja antigua (16:9 en un lienzo 9:16):
+            // «Ajustar al lienzo» sin tamaño original no la deforma ni la daña...
+            m.set_editing(Canvas::Main, cx);
+            let display = m.add_source("Pantalla".into(), SourceKind::Display { display_id: 2, show_cursor: true, uuid: None }, cx);
+            assert_eq!(layout(m, display, Canvas::Main), (0., 0., 1920., 1080.));
+            assert_eq!(layout(m, display, Canvas::Vertical), (0., 0., 1080., 1920.));
+            m.fit_to_canvas(display, cx);
+            assert_eq!(layout(m, display, Canvas::Main), (0., 0., 1920., 1080.));
+            // ...y se repara sola en cuanto el motor publica el tamaño real.
+            m.engine.set_native_size(display, Some((3440., 1440.)));
+            m.sync_native_sizes(cx);
+            assert_eq!(layout(m, display, Canvas::Main), (0., 138., 1920., 804.));
+            assert_eq!(layout(m, display, Canvas::Vertical), (0., 734., 1080., 452.));
+            // Sigue siendo un solo paso: deshacer quita la pantalla y rehacer la
+            // devuelve ya encajada (la reparación se aplica también al historial).
+            m.undo(cx);
+            assert!(m.source_mut(display).is_none());
+            m.redo(cx);
+            assert_eq!(layout(m, display, Canvas::Main), (0., 138., 1920., 804.));
+            assert_eq!(layout(m, display, Canvas::Vertical), (0., 734., 1080., 452.));
         });
     })
     .unwrap();

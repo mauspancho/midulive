@@ -110,7 +110,11 @@ On macOS, video never touches the CPU: capture, compositing (Metal), preview and
 
 Requires macOS 14 or later on Apple Silicon.
 
-There is no Windows installer yet: build the Windows port from source with the
+The Windows port is published in this fork's
+[Windows releases](https://github.com/mauspancho/midulive/releases): download
+`Midulive-<version>-windows-x64-setup.exe` (requires Windows 10/11 x64 and the WebView2
+Evergreen runtime) and run it. The installer is per-user and does not ask for UAC. It is not
+signed yet, so SmartScreen may warn; you can also build it from source with the
 [instructions above](#build-on-windows).
 
 ## Build from source

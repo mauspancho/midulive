@@ -337,6 +337,8 @@ struct Inner {
     preview_seen_ns: AtomicU64,
     preview_tx: async_channel::Sender<()>,
     native_sizes: Mutex<HashMap<u64, (f32, f32)>>,
+    /// Cambia cada vez que se publican tamaños originales nuevos.
+    native_sizes_gen: AtomicU64,
     /// Dónde está el mensaje del chat en cada lienzo (ver `Compositor::chat_rect`).
     chat_rects: Mutex<[Option<(f32, f32, f32, f32)>; 2]>,
     mixer: Arc<Mixer>,
@@ -550,6 +552,7 @@ impl Engine {
             preview_seen_ns: AtomicU64::new(super::sys::now_ns()),
             preview_tx,
             native_sizes: Mutex::new(HashMap::new()),
+            native_sizes_gen: AtomicU64::new(0),
             chat_rects: Mutex::default(),
             mixer: Mixer::start(),
             pipeline_init: Mutex::new(()),
@@ -875,6 +878,29 @@ impl Engine {
 
     pub fn native_size(&self, source_id: u64) -> Option<(f32, f32)> {
         self.inner.native_sizes.lock().get(&source_id).copied()
+    }
+
+    /// Aumenta cada vez que cambia la tabla de tamaños originales: la UI sólo
+    /// vuelve a consultarlos cuando ha cambiado.
+    pub fn native_sizes_version(&self) -> u64 {
+        self.inner.native_sizes_gen.load(Ordering::Acquire)
+    }
+
+    /// Fija el tamaño original de una fuente para pruebas sin captura real.
+    #[cfg(test)]
+    pub fn set_native_size(&self, source_id: u64, size: Option<(f32, f32)>) {
+        {
+            let mut sizes = self.inner.native_sizes.lock();
+            match size {
+                Some(size) => {
+                    sizes.insert(source_id, size);
+                }
+                None => {
+                    sizes.remove(&source_id);
+                }
+            }
+        }
+        self.inner.native_sizes_gen.fetch_add(1, Ordering::Release);
     }
 
     // ----- sesión -----
@@ -2152,6 +2178,7 @@ fn compositor_loop(weak: Weak<Inner>, adapt_tx: crossbeam_channel::Sender<()>) {
             let mut sizes = inner.native_sizes.lock();
             if *sizes != merged {
                 *sizes = merged;
+                inner.native_sizes_gen.fetch_add(1, Ordering::Release);
             }
         }
         if preview_removed.contains(&true) || new_preview.iter().any(Option::is_some) {

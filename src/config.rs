@@ -1282,6 +1282,31 @@ impl SourceKind {
         )
     }
 
+    /// Fuentes cuyo contenido tiene una proporción propia: al arrastrar una
+    /// esquina se conserva la de lo que se ve, no la de la caja.
+    pub fn preserves_content_aspect(&self) -> bool {
+        matches!(
+            self,
+            SourceKind::Display { .. }
+                | SourceKind::Window { .. }
+                | SourceKind::Camera { .. }
+                | SourceKind::Image { .. }
+                | SourceKind::Video { .. }
+                | SourceKind::Browser(_)
+        )
+    }
+
+    /// Fuentes que se encajan en el lienzo con la proporción de su contenido
+    /// cuando el tamaño de este se conoce. La cámara tiene su propia posición
+    /// por defecto (abajo a la derecha, 16:9) y el navegador ya mide lo que el
+    /// lienzo que se edita.
+    pub fn fits_content_to_canvas(&self) -> bool {
+        matches!(
+            self,
+            SourceKind::Display { .. } | SourceKind::Window { .. } | SourceKind::Image { .. } | SourceKind::Video { .. }
+        )
+    }
+
     /// Quitar el fondo sólo tiene sentido con una persona delante de la cámara.
     pub fn supports_background_removal(&self) -> bool {
         matches!(self, SourceKind::Camera { .. } | SourceKind::Video { .. })
@@ -1326,6 +1351,17 @@ pub struct Source {
     pub vertical: Option<Layout>,
     #[serde(default, skip_serializing_if = "Effects::is_default")]
     pub effects: Effects,
+}
+
+/// La mayor caja con la proporción de `content` que cabe centrada en un lienzo
+/// de `canvas`, redondeada a píxeles.
+fn content_rect(canvas: (u32, u32), content: (f32, f32)) -> Rect {
+    let (cw, ch) = (canvas.0.max(1) as f32, canvas.1.max(1) as f32);
+    let (rect, _) = contain((0.0, 0.0, cw, ch), (content.0.max(1.0), content.1.max(1.0)));
+    let (_, _, w, h) = rect;
+    let w = w.round().clamp(1.0, cw);
+    let h = h.round().clamp(1.0, ch);
+    (((cw - w) / 2.0).round(), ((ch - h) / 2.0).round(), w, h)
 }
 
 fn one() -> f32 {
@@ -1533,6 +1569,54 @@ impl Source {
                 None => false,
             },
         }
+    }
+
+    /// Si la caja de `canvas` sigue siendo la de por defecto, la cambia por la
+    /// mayor caja centrada con la proporción de `content`. Devuelve si ha
+    /// cambiado algo.
+    ///
+    /// Por defecto se entiende todo el lienzo sin recorte; en el vertical,
+    /// también la proyección centrada del lienzo principal entero (lo que
+    /// `ensure_vertical_layouts` pone a una fuente sin disposición propia). Una
+    /// fuente sin disposición vertical no se toca: al activar el lienzo se
+    /// proyecta la principal, que ya estará encajada.
+    pub fn fit_default_layout(
+        &mut self,
+        canvas: Canvas,
+        main: (u32, u32),
+        vertical: (u32, u32),
+        content: (f32, f32),
+    ) -> bool {
+        if !self.kind.fits_content_to_canvas() || content.0 < 1.0 || content.1 < 1.0 {
+            return false;
+        }
+        let size = match canvas {
+            Canvas::Main => main,
+            Canvas::Vertical => {
+                if self.vertical.is_none() {
+                    return false;
+                }
+                vertical
+            }
+        };
+        let layout = self.layout(canvas);
+        if !layout.crop.is_empty() {
+            return false;
+        }
+        let same = |l: &Layout, x: f32, y: f32, w: f32, h: f32| {
+            (l.x - x).abs() < 0.5 && (l.y - y).abs() < 0.5 && (l.w - w).abs() < 0.5 && (l.h - h).abs() < 0.5
+        };
+        let full = same(&layout, 0.0, 0.0, size.0 as f32, size.1 as f32);
+        let projected_default = canvas == Canvas::Vertical && {
+            let whole = Layout { x: 0.0, y: 0.0, w: main.0 as f32, h: main.1 as f32, ..layout };
+            let projected = whole.mapped(main, vertical);
+            same(&layout, projected.x, projected.y, projected.w, projected.h)
+        };
+        if !full && !projected_default {
+            return false;
+        }
+        let rect = content_rect(size, content);
+        self.set_geometry(canvas, rect, layout.crop)
     }
 
     /// Sin tamaño original conocido sólo se guarda el recorte.
@@ -2116,9 +2200,28 @@ impl Config {
 
     /// Fuente nueva con su disposición por defecto en cada lienzo.
     pub fn new_source(&self, name: impl Into<String>, kind: SourceKind) -> Source {
-        let mut source = Source::new(name, kind.clone(), self.canvas_size(Canvas::Main));
+        self.new_source_with_content(name, kind, None)
+    }
+
+    /// Fuente nueva con su disposición por defecto en cada lienzo. Si se conoce
+    /// el tamaño de su contenido (pantalla o ventana), la caja inicial tiene esa
+    /// proporción y queda centrada en cada lienzo.
+    pub fn new_source_with_content(&self, name: impl Into<String>, kind: SourceKind, content: Option<(u32, u32)>) -> Source {
+        let content = content
+            .filter(|_| kind.fits_content_to_canvas())
+            .map(|(w, h)| (w as f32, h as f32))
+            .filter(|&(w, h)| w >= 1.0 && h >= 1.0);
+        let main_canvas = self.canvas_size(Canvas::Main);
+        let mut source = Source::new(name, kind.clone(), main_canvas);
+        if let Some(content) = content {
+            source.set_rect(content_rect(main_canvas, content));
+        }
         if self.vertical.enabled {
-            let vertical = Source::new("", kind, self.canvas_size(Canvas::Vertical));
+            let vertical_canvas = self.canvas_size(Canvas::Vertical);
+            let mut vertical = Source::new("", kind, vertical_canvas);
+            if let Some(content) = content {
+                vertical.set_rect(content_rect(vertical_canvas, content));
+            }
             source.vertical = Some(vertical.layout(Canvas::Main));
         }
         source
@@ -2446,6 +2549,135 @@ mod canvas_tests {
         assert_eq!(t.duration(), std::time::Duration::from_millis(300));
         t.kind = TransitionKind::Cut;
         assert!(t.duration().is_zero());
+    }
+
+    fn rect_of(source: &Source, canvas: Canvas) -> (f32, f32, f32, f32) {
+        let l = source.layout(canvas);
+        (l.x, l.y, l.w, l.h)
+    }
+
+    #[test]
+    fn desktop_and_window_sources_start_with_their_content_proportion() {
+        let mut config = Config::default();
+        config.vertical.enabled = true;
+        let display = config.new_source_with_content(
+            "Pantalla",
+            SourceKind::Display { display_id: 1, show_cursor: true, uuid: None },
+            Some((3440, 1440)),
+        );
+        // 21:9 encajado y centrado en ambos lienzos, sin deformar.
+        assert_eq!(rect_of(&display, Canvas::Main), (0., 138., 1920., 804.));
+        assert_eq!(rect_of(&display, Canvas::Vertical), (0., 734., 1080., 452.));
+        let aspect = 1440.0 / 3440.0;
+        let vertical = display.layout(Canvas::Vertical);
+        assert!((vertical.h / vertical.w - aspect).abs() < 0.002);
+
+        // Una ventana más cuadrada también conserva su proporción.
+        let window = config.new_source_with_content(
+            "Ventana",
+            SourceKind::Window { window_id: 3, title: "Ventana".into() },
+            Some((800, 600)),
+        );
+        assert_eq!(rect_of(&window, Canvas::Main), (240., 0., 1440., 1080.));
+        assert_eq!(rect_of(&window, Canvas::Vertical), (0., 555., 1080., 810.));
+
+        // Los colores y la cámara no cambian: no tienen una imagen propia que encajar.
+        let color = config.new_source_with_content("Color", SourceKind::Color { rgb: 0 }, Some((3440, 1440)));
+        assert_eq!(rect_of(&color, Canvas::Main), (0., 0., 1920., 1080.));
+        assert_eq!(rect_of(&color, Canvas::Vertical), (0., 0., 1080., 1920.));
+        let camera = config.new_source_with_content(
+            "Cámara",
+            SourceKind::Camera { device_id: String::new() },
+            Some((3440, 1440)),
+        );
+        assert_eq!(rect_of(&camera, Canvas::Main), (1120., 616., 768., 432.));
+        assert_eq!(rect_of(&camera, Canvas::Vertical), (616., 1645., 432., 243.));
+
+        // Sin el vertical activado sólo se coloca en el principal; al activarlo,
+        // la proyección del principal entero cae en la misma caja 21:9 centrada.
+        let mut config = Config::default();
+        let display = config.new_source_with_content(
+            "Pantalla",
+            SourceKind::Display { display_id: 1, show_cursor: true, uuid: None },
+            Some((3440, 1440)),
+        );
+        assert_eq!(rect_of(&display, Canvas::Main), (0., 138., 1920., 804.));
+        assert!(display.vertical.is_none());
+        config.scenes[0].sources.push(display);
+        config.vertical.enabled = true;
+        config.ensure_vertical_layouts();
+        assert_eq!(rect_of(&config.scenes[0].sources[0], Canvas::Vertical), (0., 734., 1080., 452.));
+    }
+
+    #[test]
+    fn default_layouts_are_fitted_to_the_content_proportion_once() {
+        let mut config = Config::default();
+        config.vertical.enabled = true;
+        let (main, vertical) = (config.canvas_size(Canvas::Main), config.canvas_size(Canvas::Vertical));
+        let kind = || SourceKind::Display { display_id: 1, show_cursor: true, uuid: None };
+
+        // La caja antigua (todo el lienzo) se repara una vez con el tamaño real.
+        let mut display = config.new_source("Pantalla", kind());
+        assert_eq!(rect_of(&display, Canvas::Main), (0., 0., 1920., 1080.));
+        assert_eq!(rect_of(&display, Canvas::Vertical), (0., 0., 1080., 1920.));
+        assert!(display.fit_default_layout(Canvas::Main, main, vertical, (3440., 1440.)));
+        assert_eq!(rect_of(&display, Canvas::Main), (0., 138., 1920., 804.));
+        assert!(display.fit_default_layout(Canvas::Vertical, main, vertical, (3440., 1440.)));
+        assert_eq!(rect_of(&display, Canvas::Vertical), (0., 734., 1080., 452.));
+        assert!(!display.fit_default_layout(Canvas::Main, main, vertical, (3440., 1440.)));
+        assert!(!display.fit_default_layout(Canvas::Vertical, main, vertical, (3440., 1440.)));
+
+        // Si el usuario la movió o la recortó, ya no es la de por defecto.
+        let mut moved = display.clone();
+        moved.set_rect((10., 20., 400., 300.));
+        assert!(!moved.fit_default_layout(Canvas::Main, main, vertical, (3440., 1440.)));
+        assert_eq!(rect_of(&moved, Canvas::Main), (10., 20., 400., 300.));
+        let mut cropped = config.new_source("Pantalla", kind());
+        cropped.set_crop(Crop { left: 100., ..Crop::default() }, None);
+        assert!(!cropped.fit_default_layout(Canvas::Main, main, vertical, (3440., 1440.)));
+        assert_eq!(rect_of(&cropped, Canvas::Main), (0., 0., 1920., 1080.));
+        assert_eq!(cropped.layout(Canvas::Main).crop.left, 100.);
+        // El vertical seguía por defecto (sin recorte propio) y sí se encaja.
+        assert!(cropped.fit_default_layout(Canvas::Vertical, main, vertical, (3440., 1440.)));
+        assert_eq!(rect_of(&cropped, Canvas::Vertical), (0., 734., 1080., 452.));
+        let mut cropped_both = config.new_source("Pantalla", kind());
+        for canvas in [Canvas::Main, Canvas::Vertical] {
+            let mut layout = cropped_both.layout(canvas);
+            layout.crop = Crop { left: 100., ..Crop::default() };
+            cropped_both.set_layout(canvas, layout);
+        }
+        assert!(!cropped_both.fit_default_layout(Canvas::Main, main, vertical, (3440., 1440.)));
+        assert!(!cropped_both.fit_default_layout(Canvas::Vertical, main, vertical, (3440., 1440.)));
+
+        // La proyección 16:9 del lienzo principal entero también es por defecto.
+        let mut projected = config.new_source("Ventana", SourceKind::Window { window_id: 1, title: "Ventana".into() });
+        projected.vertical = Some(
+            Layout { x: 0., y: 0., w: 1920., h: 1080., crop: Crop::default(), visible: true }.mapped(main, vertical),
+        );
+        assert_eq!(rect_of(&projected, Canvas::Vertical), (0., 656., 1080., 608.));
+        assert!(projected.fit_default_layout(Canvas::Vertical, main, vertical, (3440., 1440.)));
+        assert_eq!(rect_of(&projected, Canvas::Vertical), (0., 734., 1080., 452.));
+
+        // Imágenes y vídeos: encajan al llegar su tamaño original.
+        let mut image = config.new_source("Imagen", SourceKind::Image { path: "foto.png".into() });
+        assert!(image.fit_default_layout(Canvas::Main, main, vertical, (1080., 1920.)));
+        assert_eq!(rect_of(&image, Canvas::Main), (656., 0., 608., 1080.));
+        let mut video = config.new_source(
+            "Vídeo",
+            SourceKind::Video { path: "clip.mp4".into(), looping: true, muted: false },
+        );
+        assert!(video.fit_default_layout(Canvas::Main, main, vertical, (1440., 1080.)));
+        assert_eq!(rect_of(&video, Canvas::Main), (240., 0., 1440., 1080.));
+
+        // Una fuente sin disposición vertical no se toca hasta activar el lienzo;
+        // los colores no tienen proporción propia que conservar.
+        let mut bare = Source::new("Pantalla", kind(), main);
+        assert!(!bare.fit_default_layout(Canvas::Vertical, main, vertical, (3440., 1440.)));
+        assert!(bare.vertical.is_none());
+        assert!(bare.fit_default_layout(Canvas::Main, main, vertical, (3440., 1440.)));
+        let mut color = config.new_source("Color", SourceKind::Color { rgb: 0 });
+        assert!(!color.fit_default_layout(Canvas::Main, main, vertical, (3440., 1440.)));
+        assert!(!color.fit_default_layout(Canvas::Vertical, main, vertical, (3440., 1440.)));
     }
 }
 

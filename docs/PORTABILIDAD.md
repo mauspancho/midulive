@@ -1244,4 +1244,51 @@ Uso:
 .\scripts\bundle-windows.ps1 -Install  # además lo instala en silencio, por usuario
 ```
 
+## 24. Fuentes de escritorio en lienzo vertical (0.2.1)
+
+Al añadir una fuente de pantalla o ventana a un lienzo vertical (por ejemplo,
+1080×1920), su caja inicial ocupaba todo el lienzo y la imagen quedaba como una
+banda centrada; «Ajustar al lienzo» la dejaba igual porque no había un tamaño
+original con el que calcular la proporción. En Windows había además una causa
+de fondo: `crates/platform/src/windows/capture.rs` limitaba ancho y alto de la
+captura **por separado** al tamaño del lienzo (una pantalla 3440×1440 en un
+lienzo 1080×1920 se capturaba como 1080×1440), deformando el fotograma. macOS
+ya reducía de forma uniforme.
+
+Cambios:
+
+- **Captura de Windows** (`crates/platform/src/windows/capture.rs`):
+  `fitted_capture_size` reduce de forma uniforme para caber en el lienzo sin
+  ampliar ni deformar (misma proporción que el origen); en NV12 redondea los
+  dos lados a par. Prueba `capture_size_fits_the_canvas_without_distortion`.
+- **Caja inicial con proporción** (`src/config.rs`):
+  `Config::new_source_with_content` / `Source::fit_default_layout` /
+  `content_rect`. Pantalla y ventana nuevas reciben el tamaño conocido del
+  dispositivo en `src/ui/dialogs.rs`. Si el tamaño no se conoce al crear la
+  fuente (imagen, vídeo, o una caja por defecto heredada), `sync_native_sizes`
+  la encaja una sola vez cuando el motor publica el tamaño original, sin
+  tocar cajas personalizadas, recortes ni fuentes con posición vertical
+  propia; el cambio se aplica al historial con `history.patch` para que
+  deshacer/rehacer siga siendo un solo paso.
+- **Motor** (`src/engine/core.rs`): `native_sizes_version()` avisa a la UI de
+  cuándo cambiaron los tamaños originales (y `set_native_size` sólo en
+  pruebas).
+- **Edición** (`src/ui/main_view.rs`): el arrastre de esquina conserva la
+  proporción del contenido visible (incluido el recorte) cuando se conoce el
+  tamaño original; Mayús sigue permitiendo deformar libremente y Alt/lados
+  recortan. «Ajustar al lienzo» (`fit_to_canvas`) usa el tamaño original y,
+  sin él, no altera ni registra un paso en fuentes de imagen.
+- **Sincronización**: `sync_native_sizes` se llama desde `tick` y desde el task
+  de frames de `PreviewView`.
+
+Pruebas: `cargo test -p midulive` completo (215 pasan, 9 ignoradas) con
+`desktop_source_in_vertical_keeps_proportion_and_can_be_adjusted`,
+`image_and_legacy_boxes_fit_when_native_size_arrives`,
+`desktop_and_window_sources_start_with_their_content_proportion` y
+`default_layouts_are_fitted_to_the_content_proportion_once`. Verificado en
+vivo con un perfil temporal (`MIDULIVE_CONFIG_DIR`) y una pantalla 3440×1440
+sobre lienzo 1080×1920: la caja queda en `(0, 734, 1080, 452)` (21:9), se
+puede reducir/ampliar por la esquina conservando la proporción y «Ajustar al
+lienzo» la restaura.
+
 

@@ -120,8 +120,10 @@ fn handles((x, y, w, h): Rect) -> [((f32, f32), u8); 8] {
 #[derive(Clone, Copy, PartialEq)]
 enum DragKind {
     Move,
-    /// Escala la fuente desde los bordes indicados.
-    Resize(u8),
+    /// Escala la fuente desde los bordes indicados. `Some((w, h))` es la
+    /// proporción visible que se conserva al arrastrar una esquina; con `None`
+    /// se conserva la que ya tiene la caja.
+    Resize(u8, Option<(f32, f32)>),
     /// Recorta la fuente (de tamaño original conocido) por los bordes indicados.
     Crop(u8, (f32, f32)),
 }
@@ -159,6 +161,8 @@ pub struct MainView {
     history: History,
     /// Pantallas conectadas en la última comprobación (`sync_displays`).
     displays_seen: Vec<u32>,
+    /// Última versión publicada de los tamaños originales del motor.
+    native_sizes_seen: u64,
     clipboard: Option<Clip>,
     /// Panel con el que se interactuó por última vez: decide qué copia ⌘C.
     target: EditTarget,
@@ -290,6 +294,7 @@ impl MainView {
             system_slider,
             history,
             displays_seen: Vec::new(),
+            native_sizes_seen: 0,
             clipboard: None,
             target: EditTarget::Sources,
             countdowns_shown,
@@ -317,6 +322,7 @@ impl MainView {
 
     pub(super) fn tick(&mut self, cx: &mut Context<Self>) {
         self.sync_displays(cx);
+        self.sync_native_sizes(cx);
         let stats = self.engine.stats();
         // Los dispositivos se consultan en segundo plano: AVFoundation puede
         // tardar mientras se conecta uno (Bluetooth, USB) y aquí congelaría la
@@ -656,6 +662,49 @@ impl MainView {
             return;
         }
         self.history.patch(|source| source.sync_display(&displays));
+        self.engine.set_scenes(&self.config.scenes);
+        self.engine.set_scene(self.config.active_scene());
+        self.dirty = true;
+        cx.notify();
+    }
+
+    /// Cuando llega el tamaño original de una fuente de imagen (o cambia), si su
+    /// caja sigue siendo la de por defecto (todo el lienzo, sin recorte) se
+    /// encaja centrada con la proporción del contenido. Pasa con imágenes y
+    /// vídeos recién añadidos, y repara configuraciones guardadas con la caja
+    /// del lienzo entero en otra proporción. No es una edición del usuario: se
+    /// aplica también a los pasos de deshacer para que deshacer «añadir» siga
+    /// dejando la fuente como estaba.
+    pub fn sync_native_sizes(&mut self, cx: &mut Context<Self>) {
+        let version = self.engine.native_sizes_version();
+        if version == self.native_sizes_seen {
+            return;
+        }
+        self.native_sizes_seen = version;
+        let (main, vertical) = (self.config.canvas_size(Canvas::Main), self.config.canvas_size(Canvas::Vertical));
+        let mut sizes: HashMap<u64, (f32, f32)> = HashMap::new();
+        for source in self.config.scenes.iter_mut().flat_map(|s| &mut s.sources) {
+            if !source.kind.fits_content_to_canvas() {
+                continue;
+            }
+            let Some(native) = self.engine.native_size(source.id).filter(|n| n.0 >= 1.0 && n.1 >= 1.0) else {
+                continue;
+            };
+            let mut fitted = source.fit_default_layout(Canvas::Main, main, vertical, native);
+            fitted |= source.fit_default_layout(Canvas::Vertical, main, vertical, native);
+            if fitted {
+                sizes.insert(source.id, native);
+            }
+        }
+        if sizes.is_empty() {
+            return;
+        }
+        self.history.patch(|source| {
+            let Some(&native) = sizes.get(&source.id) else { return false };
+            let mut fitted = source.fit_default_layout(Canvas::Main, main, vertical, native);
+            fitted |= source.fit_default_layout(Canvas::Vertical, main, vertical, native);
+            fitted
+        });
         self.engine.set_scenes(&self.config.scenes);
         self.engine.set_scene(self.config.active_scene());
         self.dirty = true;
@@ -1074,6 +1123,23 @@ impl MainView {
 
     pub fn add_source(&mut self, name: String, kind: SourceKind, cx: &mut Context<Self>) -> u64 {
         let source = self.config.new_source(name, kind);
+        self.push_source(source, cx)
+    }
+
+    /// Añade una fuente cuyo tamaño de contenido ya se conoce (pantalla o
+    /// ventana): la caja inicial conserva su proporción en cada lienzo.
+    pub fn add_source_with_content(
+        &mut self,
+        name: String,
+        kind: SourceKind,
+        content: Option<(u32, u32)>,
+        cx: &mut Context<Self>,
+    ) -> u64 {
+        let source = self.config.new_source_with_content(name, kind, content);
+        self.push_source(source, cx)
+    }
+
+    fn push_source(&mut self, source: Source, cx: &mut Context<Self>) -> u64 {
         let id = source.id;
         self.config.active_scene_mut().sources.push(source);
         self.selected = Some(id);
@@ -1127,16 +1193,22 @@ impl MainView {
     pub fn fit_to_canvas(&mut self, id: u64, cx: &mut Context<Self>) {
         let (cw, ch) = (self.canvas().0 as f32, self.canvas().1 as f32);
         let native = self.engine.native_size(id);
+        // Sin tamaño original no se puede encajar una fuente de imagen sin
+        // deformar ni usar el aspecto de una caja que puede estar mal.
+        if native.is_none() && self.source(id).is_some_and(|s| s.kind.fits_content_to_canvas()) {
+            return;
+        }
         let fitted = self.edit_source(id, |source| {
             // Con recorte se ajusta la parte visible, no la imagen completa.
             let (nw, nh) = native.map(|n| source.crop.visible(n)).unwrap_or((source.w.max(1.), source.h.max(1.)));
             let scale = (cw / nw).min(ch / nh);
-            source.w = (nw * scale).round();
-            source.h = (nh * scale).round();
-            source.x = ((cw - source.w) / 2.).round();
-            source.y = ((ch - source.h) / 2.).round();
+            let (w, h) = ((nw * scale).round().max(1.), (nh * scale).round().max(1.));
+            let rect = (((cw - w) / 2.).round(), ((ch - h) / 2.).round(), w, h);
+            let before = source.rect();
+            source.set_rect(rect);
+            source.rect() != before
         });
-        if fitted.is_some() {
+        if fitted == Some(true) {
             self.scene_changed(cx);
         }
     }
@@ -1259,9 +1331,14 @@ impl MainView {
                 let corner = edges.count_ones() == 2;
                 // Sin un frame todavía no se conoce el tamaño original y no se puede recortar.
                 let native = self.engine.native_size(source.id).filter(|_| source.kind.supports_crop());
+                // En una fuente de imagen, la esquina sin ⌥ conserva la proporción
+                // de lo que se ve, aunque la caja guardada tenga otra.
+                let aspect = native
+                    .filter(|_| source.kind.preserves_content_aspect())
+                    .map(|n| source.crop.visible(n));
                 let kind = match native {
                     Some(native) if !corner || crop_modifier => DragKind::Crop(edges, native),
-                    _ => DragKind::Resize(edges),
+                    _ => DragKind::Resize(edges, aspect),
                 };
                 self.drag = Some(Drag {
                     id: source.id,
@@ -1317,7 +1394,7 @@ impl MainView {
                 let (x, y) = if free { (x, y) } else { (snap_axis(x, sw, cw), snap_axis(y, sh, ch)) };
                 (x.round(), y.round(), sw, sh)
             }
-            DragKind::Resize(edges) if edges.count_ones() == 1 => {
+            DragKind::Resize(edges, _) if edges.count_ones() == 1 => {
                 // Lateral: cambia un solo eje.
                 let (mut x, mut y, mut w, mut h) = (sx, sy, sw, sh);
                 match edges {
@@ -1328,11 +1405,12 @@ impl MainView {
                 }
                 (x.round(), y.round(), w.round(), h.round())
             }
-            DragKind::Resize(edges) => {
+            DragKind::Resize(edges, aspect) => {
                 let right = edges & RIGHT != 0;
                 let bottom = edges & BOTTOM != 0;
                 let w = (sw + if right { dx } else { -dx }).max(16.);
-                let h = if free { (sh + if bottom { dy } else { -dy }).max(16.) } else { w * sh / sw.max(1.) };
+                let (aw, ah) = aspect.unwrap_or((sw.max(1.), sh.max(1.)));
+                let h = if free { (sh + if bottom { dy } else { -dy }).max(16.) } else { w * ah / aw.max(1.) };
                 let x = if right { sx } else { sx + sw - w };
                 let y = if bottom { sy } else { sy + sh - h };
                 (x.round(), y.round(), w.round(), h.round())
@@ -2299,26 +2377,34 @@ impl PreviewView {
         // En los tests headless el planificador es determinista y no admite
         // despertares desde el hilo del compositor.
         #[cfg(not(test))]
-        cx.spawn(async move |this, cx| {
-            let mut n = 0u64;
-            while frames.recv().await.is_ok() {
-                n += 1;
-                if n % 30 == 0 && debug_ui() {
-                    eprintln!("[ui] preview frame {n}");
+        {
+            let main_frames = main.downgrade();
+            cx.spawn(async move |this, cx| {
+                let mut n = 0u64;
+                while frames.recv().await.is_ok() {
+                    n += 1;
+                    if n % 30 == 0 && debug_ui() {
+                        eprintln!("[ui] preview frame {n}");
+                    }
+                    // Los tamaños originales llegan con los primeros frames:
+                    // encaja las fuentes de imagen que sigan con la caja por defecto.
+                    if main_frames.update(cx, |m, cx| m.sync_native_sizes(cx)).is_err() {
+                        break;
+                    }
+                    // Los vúmetros se leen en el mismo repintado que el frame.
+                    if this.update(cx, |_, cx| {
+                        cx.notify();
+                        meters.update(cx, |m, cx| m.preview_frame(cx));
+                    }).is_err() {
+                        break;
+                    }
                 }
-                // Los vúmetros se leen en el mismo repintado que el frame.
-                if this.update(cx, |_, cx| {
-                    cx.notify();
-                    meters.update(cx, |m, cx| m.preview_frame(cx));
-                }).is_err() {
-                    break;
+                if debug_ui() {
+                    eprintln!("[ui] preview loop ended after {n} frames");
                 }
-            }
-            if debug_ui() {
-                eprintln!("[ui] preview loop ended after {n} frames");
-            }
-        })
-        .detach();
+            })
+            .detach();
+        }
         #[cfg(test)]
         drop((frames, meters));
         Self {
